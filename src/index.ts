@@ -17,7 +17,10 @@ import s from '@deepseek-ai/schemastery';
 import type z from '@deepseek-ai/schemastery';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import type { Agent } from '@deepseek-ai/dsh-agent';
-import type { GenericCallView, ToolCallKind } from '@deepseek-ai/dsh-tools/presentation';
+// 主入口而非 `./presentation` 子路径：内核 0.2.3 线删掉了该子路径的 exports 条目（文件仍在、
+// 主入口 `lib/types/index.d.ts` 仍 `export * from './presentation.ts'`），走子路径会在 0.2.3
+// 上编译期 module not found（issue #213）。两代主入口都导出这两个类型，type-only 无运行时影响。
+import type { GenericCallView, ToolCallKind } from '@deepseek-ai/dsh-tools';
 import type {} from '@deepseek-ai/dsh-session-projection';
 // Type-only：把 ctx.settings 的 Context merge 引入本程序（两代内核都有该包）。
 import type {} from '@deepseek-ai/dsh-settings';
