@@ -1356,3 +1356,81 @@ npm run build && node scripts/run-tests.mjs --require-no-skip
 明细 `.verify/across-kernels-*.json` 无论绿/红/未判定都上传 artifact（`if: always()` +
 `include-hidden-files`，因为 `.verify` 是点目录）。前置条件（真起内核要装包、要磁盘、
 要 registry 网络；`--steps type` 要临时 worktree + `pnpm install`）写在该 yml 的注释里。
+
+
+
+## `0.2.3` 线的前置修复：`dsh-tools` 删掉 `./presentation` 子路径（issue #213，2026-11-30）
+
+### 结论
+
+- **已修一行**：`src/index.ts` 的 `GenericCallView` / `ToolCallKind` 改从 `@deepseek-ai/dsh-tools`
+  **主入口**导入。全工作区只有这一处命中该子路径。
+- **没有放开上界**：`engines.dsh` 与逐代 peer 仍是 `<0.2.3-0`，`KERNEL_GENERATIONS` 未登记 0.2.3
+  任何一代。已发布版本与当前代码的用户侧行为**零变化**（`lib/` 产物逐字节未变，见下）。
+- **0.2.3-alpha.3 五面实测（改后）**：type / mount+function / UI 三面绿，gate 面按声明 reject。
+  也就是说**入表只差一个决定，不缺证据**——但那是「要不要支持一条 alpha 线」的产品判断。
+
+### 事实核对（对 registry 发布产物直接取证，不转抄 issue 叙述）
+
+| 取证 | 结果 |
+|---|---|
+| `npm view @deepseek-ai/dsh-tools@0.2.2-rc.5 exports` | 含 `"./presentation"` |
+| `npm view @deepseek-ai/dsh-tools@0.2.3-alpha.3 exports` | **不含**（`.` / `./src/*` / `./package.json` / `./locale/*.json` / `./pipeline`） |
+| 0.2.3-alpha.3 tarball `lib/types/index.d.ts:246` | 仍 `export * from './presentation.ts';` |
+| 0.2.3-alpha.3 tarball `lib/types/presentation.d.ts:13` / `:47` | `ToolCallKind` / `GenericCallView` 定义仍在原处 |
+
+→ 这是**入口面收缩**，不是类型迁移：文件在、主入口还导着，只有 exports 表少了一行。两代主入口都
+导出这两枚符号，所以换导入路径对已支持的 0.2.2 线没有代价（回归对照见下表最后一行）。
+
+### 为什么这个洞只在放开上界时才暴露
+
+`import type` 被 tsc / esbuild 完全擦除：`npm run build` 之后 `grep -rn 'dsh-tools/presentation' lib/`
+**零命中**，构建面与产物面都不响。唯一会响的是类型检查，而它跑在本仓 devDependencies 那一版
+（0.2.2-rc.2，仍有子路径）上——于是本地全绿，放开上界才红。
+
+直接复现（探针文件放进 `~/dsh-versions/0.2.3-alpha.3/` 内，用该代次自己的树解析）：
+
+```
+子路径导入：error TS2307: Cannot find module '@deepseek-ai/dsh-tools/presentation' or its corresponding type declarations.   (exit 2)
+主入口导入：exit 0
+```
+
+### 五面实测（0.2.3-alpha.3，插件 1.15.1-beta.0 + 本次修复）
+
+| 面 | 命令 | 结论 |
+|---|---|---|
+| type | `node scripts/verify-across-kernels.mjs --versions 0.2.3-alpha.3 --steps type` | **GREEN**：换线 19 处，两个 tsconfig 通过 |
+| mount + function | 同上 `--steps mount,function`，**临时**把 `engines.dsh` 上界写成 `<0.2.4-0`（跑完 `git checkout -- package.json`） | **GREEN**：`同源=same`、投递 `spliced=2 dispatch=Y`、已关闭会话同样、子会话(depth=1) 不该投=Y、`at` 形状 5/5 |
+| gate | 同上 `--steps mount,function,gate`（**未**放开声明） | **reject**（本代与最新语义一致），拒绝理由就是 `<0.2.3-0` 那一条 |
+| UI | `PLAYWRIGHT_MODULE=… PLAYWRIGHT_CHROMIUM_PATH=… npm run verify:ui -- --versions 0.2.3-alpha.3`（同样临时放开上界） | **通过**：按钮在 / dock 行=1 / 面板打开 / 侧栏 badge=1（matched 15）/ 控制台错误=0 |
+| 回归对照 | `--versions 0.2.2-rc.5 --steps type` | **GREEN**：换线 19 处通过——改动对已支持代次无影响 |
+
+UI 证据（四张图 + `matrix.html` / `matrix.json`）落在
+`~/workspace/.artifacts/sessions/<本会话>/ui-023/`，属会话临时产物（7 天后由 `.artifacts/prune.sh`
+回收）；要长期保留就移进 `docs/media/ui-matrix/` 并纳入提交。dock 截图里那一行是真的
+（`13:42 剩 30:00 截图矩阵 0.2.3-alpha.3:这条会出现在 dock 里`）。矩阵首帧探测打的是 `HTTP 401`
+（那一次 GET 没带 token），不影响结论：四项判据全都要真数据流起来才可能为 Y。
+
+### 口径：「RED」与「被门禁挡住」在这套脚本里同形
+
+`--steps mount,function,gate` 对**任何声明未放开的代次**一定报红：内核在加载前就拒绝
+（`Plugin dsh-later@1.15.1-beta.0 is incompatible with dsh 0.2.3-alpha.3`），插件代码根本没跑，
+于是 `at 形状 0/5`、装配报 `Cannot read properties of undefined (reading 'slice')`。
+**这些不是运行时不兼容的证据**，只是声明被忠实地执行了。要判运行时必须二选一：临时放开上界，
+或按内核提示 `dsh plugin allow-version` 授精确版本豁免——并在结论里写明用的是哪一种，
+否则后来人会把门禁当成「该代次不支持」的实测。
+
+### 放开 0.2.3 上界前还要知道的三处上游变更（本仓均未引用）
+
+| 变更 | 实测 | 对本仓 |
+|---|---|---|
+| `dsh-tool-executor-native` / `-ptc` → `dsh-tool-registry-native` / `-ptc` | 旧包在 `0.2.3-alpha.3` 已 `E404`，新包在 `0.2.2-rc.5` 尚不存在（逐包 `npm view` 对拍） | 不 import，无影响 |
+| `dsh-llm` 与 `dsh-commands` 的 `./brand` 子路径并入 `./types` | 两包 `0.2.2-rc.5` 的 exports 有 `./brand`，`0.2.3-alpha.3` 没有；`./types` 两代都在 | 全仓 `grep` 零命中 `/brand` |
+| `dsh-agent-tool-presentation` 弃用 | 包**仍发布**、registry 元数据**没有** `deprecated` 字段；弃用是 `lib/types/index.d.ts:4` 的 JSDoc `@deprecated`（指向 registry-native / registry-ptc） | 不 import，无影响 |
+
+### 尚未做的
+
+- 0.2.3 未入 `KERNEL_GENERATIONS`，peer / `engines.dsh` 未同步，`sync:tags` 的 alpha 通道未跟随；
+- 已支持代次的 mount / function 全量回归未重跑（本次改动是 type-only 导入路径，`lib/` 产物逐字节
+  未变，`npm test` 1069 用例全过）；
+- UI 面只跑了 0.2.3-alpha.3 一代 + 上述对照，没有重跑 12 代全量矩阵。
