@@ -12,18 +12,33 @@
  *
  * `freshOwnershipDir()` 仍保留，用于需要在单个测试内**再次**重置目录的场景。
  */
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { recordOwnership, resetCacheForTests } from '../../lib/ownership-store.js';
 
+/** 本进程当前持有的状态目录；换新时旧的立即删除。 */
+let currentDir = null;
+
+function dropCurrentDir() {
+  if (!currentDir) return;
+  rmSync(currentDir, { recursive: true, force: true });
+  currentDir = null;
+}
+
 /** 新建一次性状态目录并让插件指向它；返回目录路径。 */
 export function freshOwnershipDir() {
+  dropCurrentDir();
   const dir = mkdtempSync(join(tmpdir(), 'sched-ownership-'));
+  currentDir = dir;
   process.env.DSH_LATER_STATE_DIR = dir;
   resetCacheForTests();
   return dir;
 }
+
+// 退出时回收（含异常退出）。此前这里只建不删：跑一轮测试留下十几个，
+// 11-11 到 11-26 两周就在 /tmp 攒出 5 万个 sched-ownership-* 目录。
+process.on('exit', dropCurrentDir);
 
 // 导入即隔离：先于任何被测模块的实际调用发生。
 freshOwnershipDir();
