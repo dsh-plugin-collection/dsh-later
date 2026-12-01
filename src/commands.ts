@@ -1049,6 +1049,45 @@ function resolveChain(
 }
 
 /**
+ * 落点上界的**唯一**校验点（`after` 与 `at` 都过这里）。
+ *
+ * ## 为什么必须集中在一处
+ *
+ * 产生 `after` 的路径有三条（单条 `resolveTarget`、`repeats` 展开、`sequence` 累加），
+ * 产生 `at` 的路径有四五条（显式年、月日顺延、日偏移、时刻顺延、锚点序列）；
+ * 逐条拦必然漏。这里是它们**全部汇合之后**、返回之前，一次覆盖。
+ *
+ * ## 不拦的后果是抛异常，不是给错误
+ *
+ * `+999999999999m` 折出来的 epoch 超出 `Date` 的合法区间（约 ±8.64e15 ms），
+ * 下游 `toISOString()` 抛 `RangeError`，而那条链路上没有任何一处 try 住它。
+ * 详见 `MAX_AFTER_SECONDS` 的注释。
+ *
+ * ## 为什么 `at` 也要拦（原先只拦了 `after`）
+ *
+ * `at` 侧从来**没有**上界：`9999-12-31 23:59` 能建成（≈291 万天后），而相对时长的
+ * 口径是 100 年 —— 同一条产品规则（"最长能排多久"）在两半上取值不同，用户只会
+ * 在切到写具体日期时才撞到它。现在两种落点用同一个上界、同一句回执。
+ *
+ * @param targets - 已落定的目标（1..MAX_OCCURRENCES 个）。
+ * @param now - 解析基准时刻（`at` 用它折算剩余天数）。
+ * @returns 超界时的回执文本；全部合法返回 undefined。
+ */
+function upperBoundViolation(targets: readonly ResolvedTarget[], now: number): string | undefined {
+  for (const target of targets) {
+    if (target.kind === 'after') {
+      if (target.afterSeconds > MAX_AFTER_SECONDS) return tf('parseAfterTooLong', { maxDays: Math.floor(MAX_AFTER_SECONDS / 86400) });
+      continue;
+    }
+    // `at`：按「目标时刻距 now 的毫秒差」折算成秒，与 `after` 同一个尺子。
+    // 负值（已过去）不在此处判——那条由 resolveTarget 的分支各自报「已过去」。
+    const remainingSeconds = (target.epoch - now) / 1000;
+    if (remainingSeconds > MAX_AFTER_SECONDS) return tf('parseAfterTooLong', { maxDays: Math.floor(MAX_AFTER_SECONDS / 86400) });
+  }
+  return undefined;
+}
+
+/**
  * 解析 `/schedule` 与 `/later` 的完整输入：开头的时间表达式 + 剩余内容。
  *
  * 支持格式（示例）：
@@ -1194,11 +1233,8 @@ function parseScheduleInputIn(
    * 合法区间（约 ±8.64e15 ms），下游 `toISOString()` 抛 `RangeError`，而那条链路上
    * 没有任何一处 try 住它。详见 `MAX_AFTER_SECONDS` 的注释。
    */
-  for (const target of targets) {
-    if (target.kind === 'after' && target.afterSeconds > MAX_AFTER_SECONDS) {
-      return { ok: false, error: tf('parseAfterTooLong', { maxDays: Math.floor(MAX_AFTER_SECONDS / 86400) }) };
-    }
-  }
+  const outOfRange = upperBoundViolation(targets, now);
+  if (outOfRange !== undefined) return { ok: false, error: outOfRange };
 
   const content = rest.trim();
   // ⚠️ 这条与 `user-tools.ts` 的 `errToolPromptEmpty` 是**同一句话的两处实现**：
@@ -1252,6 +1288,11 @@ export function parseScheduleSpec(spec: string, now: number, timeZone: string): 
   }
   const resolved = resolveTarget(matched, now, timeZone);
   if (resolved.status === 'error') return { ok: false, error: resolved.error };
+  // 上界与 `parseScheduleInput` 共用同一个校验点：这个导出面也是对外契约，
+  // 不拦的话 `parseScheduleSpec('+999999999999m')` 会回 `{ok:true}` 而下游
+  // `toISOString()` 抛 RangeError（实测过）。
+  const outOfRange = upperBoundViolation([resolved.target], now);
+  if (outOfRange !== undefined) return { ok: false, error: outOfRange };
   if (s.slice(matched.consumed).trim().length > 0) {
     return { ok: false, error: tr().parseUnrecognizedSpec };
   }
