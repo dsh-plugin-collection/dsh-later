@@ -594,8 +594,14 @@ function matchWordClock(
     const m = re.exec(text);
     if (m === null) continue;
     const rawHour = Number(m[1]);
-    // 契约：第 1 组小时、第 2 组分钟（德语 `9 Uhr 30` 的分钟落在第 3 组，见 time-words.ts）。
-    const minRaw = m[2] ?? m[3];
+    // 契约：第 1 组小时、第 2 组分钟。
+    //
+    // 这里曾经写成 `m[2] ?? m[3]`，注释说「德语 `9 Uhr 30` 的分钟落在第 3 组」——
+    // 实测三条 de 正则最多只有 2 组（`9 Uhr 30` 的分钟就在第 2 组，因为正则里
+    // `\s*uhr\s*` 不是捕获组），`m[3]` 恒为 undefined、是死代码。
+    // 保留单一契约（第 2 组）而不是继续留着 `m[3]`：多一个永远不命中的分支，
+    // 下一个人加新语言时就会以为"分钟可以放第 3 组"，而 `matchWordClock` 并不知道这件事。
+    const minRaw = m[2];
     const minute = minRaw === undefined ? 0 : Number(minRaw);
     // 12 小时制：带 am/pm 时把 12 折成 0（12am = 0 点），pm 加 12（12pm = 12 点）。
     // am/pm 的捕获组位置随语言不同（德语没有这一组），所以从整个匹配里取最后一个词。
