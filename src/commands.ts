@@ -568,6 +568,60 @@ function matchWordClock(
   return undefined;
 }
 
+/**
+ * 语言无关的 `am`/`pm` 兜底：`9:30pm` / `9 pm` / `9点pm` / `12am`。
+ *
+ * ## 为什么需要它（这不是重复实现）
+ *
+ * 词表里 en/de 的 `clock` 已经带 am/pm 分支，看起来够用。但**默认路径不走词表**：
+ * `wordsFor(undefined)` 回退 zh，而 zh 表的 `clock` 是空数组（中文写「9点半」）。
+ * 于是用户在默认语言下写 `9:30pm`，裸 `HH:MM` 正则先吃掉 `9:30`，`pm` 留在正文里 ——
+ * 时刻错 12 小时、内容还多出一截 `pm 开会`。实测确认过这个洞（中文界面下必现）。
+ *
+ * 判据刻意收得很窄，避免和词表抢词：
+ *  - 只在**词表没有给出结果**时被调用（调用点保证）；
+ *  - 只接受紧跟在时刻后面的 `am`/`pm`（可带一处空白），**不接受** `a.m.` 这类带点写法
+ *    （那一类歧义多，宁可留给正文）；
+ *  - 中文的 `9点pm` 也收 —— 用户混写中文时刻与英文标记是真实存在的输入。
+ *
+ * 12 小时制折算是 am/pm 最容易写错的地方：`12am` 是 0 点、`12pm` 是 12 点。
+ */
+function matchAmPmSuffix(text: string): { hour: number; minute: number; consumed: number } | undefined {
+  // 时刻部分只认三种：`HH:MM`、`HH`、汉字 `H点/時 ...`；后面必须跟 am/pm。
+  const m = /^(?:(\d{1,2}):(\d{2})|(\d{1,2})|(?:[零一二两三四五六七八九十]+|\d{1,2})\s*[点时時]\s*(?:(?:半|\d{1,2}|[一二三四五]+)\s*[分份]?)?)\s*(am|pm)(?![a-z])/i.exec(text);
+  if (m === null) return undefined;
+  const marker = (m[4] ?? '').toLowerCase();
+
+  /** 从「时刻」那一段里取小时与分钟；取不到返回 undefined。 */
+  const parseClockPart = (raw: string): { hour: number; minute: number } | undefined => {
+    const colon = /^(\d{1,2}):(\d{2})/.exec(raw);
+    if (colon !== null) return { hour: Number(colon[1]), minute: Number(colon[2]) };
+    const pointMatch = /^(?:([零一二两三四五六七八九十]+)|(\d{1,2}))\s*[点时時]\s*(?:(半|\d{1,2}|[一二三四五]+)\s*[分份]?)?/.exec(raw);
+    if (pointMatch !== null) {
+      const h = pointMatch[1] === undefined ? Number(pointMatch[2]) : cnToNumber(pointMatch[1]);
+      if (h === undefined) return undefined;
+      const minRaw = pointMatch[3];
+      const minute = minRaw === undefined ? 0 : minRaw === '半' ? 30 : (cnToNumber(minRaw) ?? -1);
+      if (minute < 0) return undefined;
+      return { hour: h, minute };
+    }
+    const bare = /^(\d{1,2})/.exec(raw);
+    if (bare !== null) return { hour: Number(bare[1]), minute: 0 };
+    return undefined;
+  };
+
+  const clockPart = m[0].replace(/\s*(am|pm)$/i, '');
+  const parsed = parseClockPart(clockPart);
+  if (parsed === undefined) return undefined;
+  let hour = parsed.hour;
+  if (marker === 'am') hour = parsed.hour === 12 ? 0 : parsed.hour;
+  else hour = parsed.hour === 12 ? 12 : parsed.hour + 12;
+  if (!Number.isInteger(hour) || hour < 0 || hour > 23) return undefined;
+  if (!Number.isInteger(parsed.minute) || parsed.minute < 0 || parsed.minute > 59) return undefined;
+  // 吃掉标记之间的空白（`9 pm` 的空格是写法的一部分，不该漏进正文）。
+  return { hour, minute: parsed.minute, consumed: m[0].length };
+}
+
 /** 单个时间表达式的匹配（不含锚点序列扩展）。 */
 function matchSingleTimeExpr(s: string, words: TimeWords = wordsFor('zh')): TargetMatch | undefined {
   // 1. 拉丁相对时长：+30m / +1h30m / +90s / +1w / +2.5h，
@@ -718,10 +772,19 @@ function matchSingleTimeExpr(s: string, words: TimeWords = wordsFor('zh')): Targ
   // ⚠️ 词表时钟必须排在 `colonTime` **前面**：`9:30pm` 会被裸 `HH:MM` 正则先吃掉前半截，
   // 把 `pm` 剩在后面，于是 21:30 被解析成 09:30 —— 这正是本轮实测踩到的坑。
   const wordClock = words.clock.length > 0 ? matchWordClock(rest2, words) : undefined;
+  // `am`/`pm` 的**语言无关**兜底，见 {@link matchAmPmSuffix}。
+  // 为什么不能只靠词表：zh 表的 `clock` 是空数组（中文用「9点半」），而**未收录的 locale
+  // 与拿不到 locale 服务时都回退 zh**，于是默认路径根本不走词表时钟 —— `9:30pm` 就被
+  // 裸 `HH:MM` 吃掉前半截，`pm` 掉进正文，21:30 被排成 09:30。同一形状还有 `9点pm`。
+  const ampm = wordClock === undefined ? matchAmPmSuffix(rest2) : undefined;
   if (wordClock !== undefined) {
     hour = wordClock.hour;
     minute = wordClock.minute;
     timeLen = wordClock.consumed;
+  } else if (ampm !== undefined) {
+    hour = ampm.hour;
+    minute = ampm.minute;
+    timeLen = ampm.consumed;
   } else if (colonTime !== null) {
     hour = Number(colonTime[1]);
     minute = Number(colonTime[2]);
