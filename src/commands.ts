@@ -325,7 +325,7 @@ const REPEAT_SUFFIX_RE = /^\s*[*×xX]\s*(\d+)\s*(?:次|回|遍)?(?=\s|$)/;
  * `\.{2,3}\s*\d` / `…\s*\d` 是同一个洞的另一个入口（`+1h..3h` → 内容 `..3h`）。
  * 要求点后**必须跟数字**才判为残片：正文以省略号开头（`+1h … 记得带伞`）不受影响。
  */
-const DANGLING_TIME_RE = /^\s*(?:[*×]\s*\d|[xX]\s*\d(?![0-9])|\+\s*\d|(?:\.{2,}|…)\s*\d)/;
+const DANGLING_TIME_RE = /^\s*(?:[*×]\s*\d|[xX]\s*\d(?![0-9])|\+\s*\d|(?:\.{2,}|…)\s*\d|[::]\d{1,2}|\d{2}\s*[分秒]\s|(?:am|pm)\b)/i;
 
 /** 时长段 → 秒（`1h30m` → 5400）；无有效单位或总值 ≤0 返回 undefined。 */
 function latinSegmentSeconds(segment: string): number | undefined {
@@ -1174,10 +1174,18 @@ function parseScheduleInputIn(
 export function parseScheduleSpec(spec: string, now: number, timeZone: string): ParsedScheduleSpec {
   // 同 {@link parseScheduleInput} 的时区守卫：这个导出面同样是纯函数契约。
   if (!isValidIanaZone(timeZone)) {
-    return { ok: false, error: hostFormat(hostDictFor('zh').parseTimeZoneInvalid, { timeZone }) };
+    return { ok: false, error: tf('parseTimeZoneInvalid', { timeZone }) };
   }
   const s = normalizeInput(spec);
-  const matched = matchTimeExpr(s);
+  // ⚠️ 词表必须与回执走同一个语言作用域。
+  //
+  // 旧实现这里是 `matchTimeExpr(s)`，词表回退 zh，而错误回执 `tr()` 读作用域栈 ——
+  // 于是 de 作用域下 `morgen 9 Uhr` 被 zh 词表拒掉，再回一句**德语**的
+  // `parseUnrecognizedSpec`。那句德语提示里列的示例（`in 30 Minuten`、`morgen 9 Uhr`）
+  // 恰恰是解析器自己在那个作用域下不认的：提示承诺了做不到的写法。
+  // `parseScheduleInput` 一直是正确的（它显式 `wordsFor(options.locale)`），
+  // 只有这个兼容入口漏了这一步。
+  const matched = matchTimeExpr(s, wordsFor(currentCommandLocale()));
   if (matched === undefined) {
     return { ok: false, error: tr().parseUnrecognizedSpec };
   }
