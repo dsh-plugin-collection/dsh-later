@@ -130,6 +130,7 @@ const dict: { [K in keyof typeof zh]: string } = {
   parseTimePassed: 'Der Zielzeitpunkt liegt bereits in der Vergangenheit.',
   parseTimePassedToday: 'Diese Uhrzeit ist heute schon vorbei; nutze „morgen“ oder ein konkretes Datum.',
   parseTimeUnresolvable: 'Der Zielzeitpunkt lässt sich nicht bestimmen.',
+  parseTimeZoneInvalid: 'Die Zeitzone {timeZone} ist ungültig; prüfe die Zeitzone der Sitzung oder der Einstellungen.',
   parseAnchorNotAbsolute: 'Der Anker muss ein absoluter Zeitpunkt sein.',
   parseDstSkipped: '{date} {hhmm} gibt es in {timeZone} nicht (die Zeitumstellung hat diesen Zeitpunkt übersprungen); wähle eine andere Uhrzeit oder Zeitzone.',
   parseChainStepInvalid: 'Ungültige Zeit in der Sequenz.',

@@ -99,6 +99,7 @@ export declare const zh: {
     readonly parseTimePassed: "目标时间已过去。";
     readonly parseTimePassedToday: "该时刻今天已过去，可改用「明天」或具体日期。";
     readonly parseTimeUnresolvable: "无法解析目标时间。";
+    readonly parseTimeZoneInvalid: "时区 {timeZone} 无效，请检查会话或设置里的时区。";
     readonly parseAnchorNotAbsolute: "锚点必须是绝对时刻。";
     readonly parseDstSkipped: "{date} 的 {hhmm} 在 {timeZone} 不存在（夏令时切换跳过了这个时刻），请换一个时刻或时区。";
     readonly parseChainStepInvalid: "序列里的时刻写法无效。";

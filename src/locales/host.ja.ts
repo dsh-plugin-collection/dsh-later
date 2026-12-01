@@ -129,6 +129,7 @@ const dict: { [K in keyof typeof zh]: string } = {
   parseTimePassed: '指定した時刻はすでに過ぎています。',
   parseTimePassedToday: 'その時刻は今日すでに過ぎています。「明日」か具体的な日付を使ってください。',
   parseTimeUnresolvable: '目標時刻を判定できません。',
+  parseTimeZoneInvalid: 'タイムゾーン {timeZone} が無効です。セッションまたは設定のタイムゾーンを確認してください。',
   parseAnchorNotAbsolute: 'アンカーは絶対時刻である必要があります。',
   parseDstSkipped: '{date} の {hhmm} は {timeZone} に存在しません（夏時間の切り替えでこの時刻が飛ばされました）。別の時刻かタイムゾーンを指定してください。',
   parseChainStepInvalid: 'シーケンス内の時刻の書き方が無効です。',

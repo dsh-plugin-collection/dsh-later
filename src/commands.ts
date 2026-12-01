@@ -30,6 +30,7 @@ import { addLocalDays, epochFromLocal, localDateOf, localFieldsOf } from './smar
 import { detectTimeZone, formatAbsolute, formatHhmm, formatRelative } from './time-utils.js';
 import type { TextLocale } from './time-utils.js';
 import { hostDictFor, hostFormat } from './strings.js';
+import { isValidIanaZone } from './user-tools.js';
 import { wordsFor, normalizeNumber, type TimeWords } from './time-words.js';
 import { MAX_AFTER_SECONDS } from './due.js';
 import type { HostUIKey } from './locales/host.js';
@@ -1019,6 +1020,15 @@ export function parseScheduleInput(
    */
   const exitLocale = options.locale === undefined ? undefined : enterCommandLocale(options.locale);
   try {
+    // 时区守卫：本函数是**导出的纯函数**，对外契约是「返回 ok:false + 一句可读回执」。
+    // 但 `Intl.DateTimeFormat` 对非法时区会抛 `RangeError`（"Invalid time zone specified"），
+    // 而它是在 `localFieldsOf` 里被间接调用的 —— 于是任何一句带日期的写法都会把异常
+    // 泄给调用方（命令 handler 那侧没有 try，会变成一次未捕获的失败）。
+    // 放在入口守卫一次，而不是让 `epochFromLocal` 也 try 一遍：这一层不需要知道
+    // "时区怎么用"，只需要保证"非法输入不出这个函数"。
+    if (!isValidIanaZone(timeZone)) {
+      return { ok: false, error: tf('parseTimeZoneInvalid', { timeZone }) };
+    }
     return parseScheduleInputIn(raw, now, timeZone, limits, options);
   } finally {
     exitLocale?.();
@@ -1141,6 +1151,10 @@ function parseScheduleInputIn(
  * 静默取第一条等于把用户的「3 次」吃掉。
  */
 export function parseScheduleSpec(spec: string, now: number, timeZone: string): ParsedScheduleSpec {
+  // 同 {@link parseScheduleInput} 的时区守卫：这个导出面同样是纯函数契约。
+  if (!isValidIanaZone(timeZone)) {
+    return { ok: false, error: hostFormat(hostDictFor('zh').parseTimeZoneInvalid, { timeZone }) };
+  }
   const s = normalizeInput(spec);
   const matched = matchTimeExpr(s);
   if (matched === undefined) {

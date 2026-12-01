@@ -130,6 +130,7 @@ const dict: { [K in keyof typeof zh]: string } = {
   parseTimePassed: 'Указанное время уже прошло.',
   parseTimePassedToday: 'Это время сегодня уже прошло; используйте «завтра» или конкретную дату.',
   parseTimeUnresolvable: 'Не удалось определить целевое время.',
+  parseTimeZoneInvalid: 'Часовой пояс {timeZone} недействителен; проверьте его в сессии или настройках.',
   parseAnchorNotAbsolute: 'Якорь должен быть абсолютным моментом времени.',
   parseDstSkipped: '{date} {hhmm} не существует в {timeZone} (переход на летнее/зимнее время пропустил этот момент); выберите другое время или часовой пояс.',
   parseChainStepInvalid: 'Недопустимое время в цепочке.',
