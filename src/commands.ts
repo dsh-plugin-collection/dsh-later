@@ -871,20 +871,35 @@ function resolveTarget(matched: TargetMatch, now: number, timeZone: string): Tar
   // 显式完整日期（含年）
   if (t.year !== undefined && t.month !== undefined && t.day !== undefined) {
     const date = `${String(t.year).padStart(4, '0')}-${String(t.month).padStart(2, '0')}-${String(t.day).padStart(2, '0')}`;
-    if (epochOf(date) === undefined) return { status: 'error', error: tr().parseDateNotExist };
-    if ((epochOf(date) as number) <= now) return { status: 'error', error: tr().parseTimePassed };
+    // ⚠️ 这里只算**一次** epoch：旧实现先 `epochOf(date)` 判存在性、再 `epochOf(date)` 判
+    // 是否已过、`atOk()` 里又算第三遍。同一个日期要三次 `Intl` 投影，纯浪费。
+    const epoch = epochOf(date);
+    if (epoch === undefined) return { status: 'error', error: tr().parseDateNotExist };
+    if (epoch <= now) return { status: 'error', error: tr().parseTimePassed };
     return atOk(date);
   }
 
   // 显式月日（今年，已过则明年）
   if (t.month !== undefined && t.day !== undefined) {
     const thisYear = localFieldsOf(now, timeZone).year;
+    // ⚠️ 失败原因要分开报：`2月30日`、`4月31日` 这类**日期本身不存在**的写法，
+    // 两年都 `epochOf → undefined`，旧实现统一落到 `parseTimePassed`，于是用户看到
+    // 「目标时间已过去」——他改时刻没用，问题在日期。`parseInvalidField` 又不能直接复用
+    // （那个键还承担「13 月」「15:61」这类越界数值），所以新增一个键。
+    let sawAnyRealDate = false;
     for (const y of [thisYear, thisYear + 1]) {
       const date = `${y}-${String(t.month).padStart(2, '0')}-${String(t.day).padStart(2, '0')}`;
       const epoch = epochOf(date);
-      if (epoch !== undefined && epoch > now) return atOk(date);
+      if (epoch === undefined) continue;
+      sawAnyRealDate = true;
+      if (epoch > now) return atOk(date);
     }
-    return { status: 'error', error: tr().parseTimePassed };
+    // 两年都解不出日期 ⇒ 「这个月日本身不存在」；否则只是「今年已过、明年也被挤掉」
+    // 这种罕见的双重失败，仍按「已过去」报。
+    return {
+      status: 'error',
+      error: sawAnyRealDate ? tr().parseTimePassed : tr().parseDateNotExist,
+    };
   }
 
   // 今天/明天/后天/大后天（显式指定，不自动顺延）
