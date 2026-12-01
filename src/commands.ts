@@ -489,7 +489,7 @@ function latinDurationStep(segment: string): ChainStep | undefined {
  * 只允许「绝对锚点 → 往后累加」这一个方向。`+1h+15:32`（相对段后面接绝对时刻）
  * 故意不支持：那样会出现 `16:32+1h+15:00` 这种要猜意图的来回跳，宁可在残片守卫里报错。
  */
-function extendAnchorChain(s: string, base: TargetMatch): TargetMatch | undefined {
+function extendAnchorChain(s: string, base: TargetMatch, words: TimeWords = wordsFor('zh')): TargetMatch | undefined {
   const anchor = base.target;
   if (anchor.kind !== 'at') return undefined;
 
@@ -513,8 +513,14 @@ function extendAnchorChain(s: string, base: TargetMatch): TargetMatch | undefine
       continue;
     }
 
-    // b) 绝对时刻步：+16:32 / +1732 / +9点半 / +8月22日 10点
-    const stepMatch = matchSingleTimeExpr(s.slice(from));
+    // b) 绝对时刻步：+16:32 / +1732 / +9点半 / +8月22日 10点 / +morgen 9 Uhr
+    //
+    // ⚠️ 必须把 `words` 传进来：序列里的每一步都是**同一个语言作用域**下的写法。
+    // 旧实现漏传，`matchSingleTimeExpr` 于是回退 zh 词表 —— `明天9点+20点`（纯中文）
+    // 能过，而 `morgen 9 Uhr+20 Uhr` 在 de 下被拒，报的却是「时间写法后面还跟着一段
+    // 时长/次数」这种指错地方的话。锚点第一步走的是外层 `matchTimeExpr(words)`，
+    // 第二步却换了语言，等于同一个短语被两套文法解释。
+    const stepMatch = matchSingleTimeExpr(s.slice(from), words);
     if (stepMatch === undefined || stepMatch.target.kind !== 'at') break;
     steps.push({ kind: 'at', target: stepMatch.target });
     i = trimTrailingSpace(s, from + stepMatch.consumed, from);
@@ -530,7 +536,7 @@ function matchTimeExpr(s: string, words: TimeWords = wordsFor('zh')): TargetMatc
   if (single === undefined) return undefined;
   if (single.target.kind !== 'at') return single;
   // 绝对时刻可以单独用（历史行为），也可以作锚点向右串 `+` 序列
-  return extendAnchorChain(s, single) ?? single;
+  return extendAnchorChain(s, single, words) ?? single;
 }
 
 /**
