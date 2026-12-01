@@ -15,6 +15,7 @@ import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import type { CommandDefinition, CommandInvocation, CommandResult } from '@deepseek-ai/dsh-commands';
 import {
+  DEFAULT_MAX_PROMPT_CHARS,
   userScheduleCreate,
   userScheduleDelete,
   userScheduleEditPrompt,
@@ -283,10 +284,18 @@ function normalizeInput(raw: string): string {
     .trim();
 }
 
-/** 相对时长的中文单位秒数。 */
-const CN_UNIT_SECONDS: Record<string, number> = {
-  秒: 1, 秒钟: 1, 分: 60, 分钟: 60, 小时: 3600, 个小时: 3600, 钟头: 3600, 天: 86400, 日: 86400, 周: 604800,
-};
+/**
+ * 相对时长的中文单位秒数。
+ *
+ * ⚠️ **从 `time-words.ts` 的 zh 表派生**，不再各写一份。
+ * 本仓曾经有三份「秒数映射」：这张表、`zh.unit`（词表，`words.unit` 只在 relative 分支读，
+ * 而 zh 的 relative 是空数组 ⇒ 它是死数据）、以及拉丁段的
+ * `s/m/h/d/w → 秒`（`latinSegmentSeconds` / `latinDurationStep` 各写一遍）。
+ * 三份都要改的时候必然漂：加一个中文单位忘了加进另一张，行为只在某个写法上变。
+ * 现在中文单位只活在 `zh.unit` 里，这里只是给「中文相对时长」那条路径起个别名。
+ * 字面量与词表逐项相同（有测试钉着，见 `tests/unit-table-sources.test.mjs`）。
+ */
+const CN_UNIT_SECONDS: Readonly<Record<string, number>> = wordsFor('zh').unit;
 
 /** 一次命令最多展开出的任务条数（`+1h*11`、11 段序列一律拒绝）。 */
 export const MAX_OCCURRENCES = 10;
@@ -1025,7 +1034,7 @@ export function parseScheduleInput(
   raw: string,
   now: number,
   timeZone: string,
-  limits: PromptLimits = { allowLong: false, maxChars: 1000 },
+  limits: PromptLimits = { allowLong: false, maxChars: DEFAULT_MAX_PROMPT_CHARS },
   options: ScheduleSyntaxOptions = { advancedSyntax: true },
 ): ParsedScheduleInput {
   /**
@@ -1303,7 +1312,7 @@ export function userScheduleCommands(
     if (typeof getSettings === 'function') {
       const value = getSettings();
       if (typeof value === 'number') {
-        return { maxSchedules: value, limits: { allowLong: false, maxChars: 1000 }, advancedSyntax: true };
+        return { maxSchedules: value, limits: { allowLong: false, maxChars: DEFAULT_MAX_PROMPT_CHARS }, advancedSyntax: true };
       }
       const maxSchedules = value?.maxSchedules ?? DEFAULT_MAX_SCHEDULES;
       const limits = resolvePromptLimits({
@@ -1312,7 +1321,7 @@ export function userScheduleCommands(
       });
       return { maxSchedules, limits, advancedSyntax: value?.advancedSyntax !== false };
     }
-    return { maxSchedules: getSettings, limits: { allowLong: false, maxChars: 1000 }, advancedSyntax: true };
+    return { maxSchedules: getSettings, limits: { allowLong: false, maxChars: DEFAULT_MAX_PROMPT_CHARS }, advancedSyntax: true };
   };
   /**
    * 重驱该 agent 的调度器并回答"是否在位"。
