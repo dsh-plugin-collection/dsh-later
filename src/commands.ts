@@ -197,7 +197,18 @@ export type ParsedScheduleSpec =
  *
  * `targets` 恒为 1..MAX_OCCURRENCES 个未来时刻：单条写法就是 1 个；
  * `+1h*3` / `+1h+30m` 这类多次写法给出多个，由命令层展开成同等数量的任务。
- * `target` 恒等于 `targets[0]`，为既有调用方保留。
+ *
+ * ## `target` 与 `targets[0]` 的关系（契约，不是巧合）
+ *
+ * `target` 是 `targets[0]` 的**别名**，为多次写法落地之前的旧调用方保留：那时一次
+ * 只可能有一个目标，字段就叫 `target`。加 `targets` 以后两个字段同时存在，
+ * 于是多了一条没人写下来的约定 —— 它由 `tests/occurrences.test.mjs` 的
+ * 「target 恒等于 targets[0]」那条断言钉着，改成不等价就会立刻红。
+ *
+ * 生产代码只用 `targets`（命令 handler 按它逐条建任务）；`target` 只被测试与旧调用方读。
+ * 之所以不删：它在对外导出的类型里，删掉是 breaking change；而保留一个"必须是另一个
+ * 字段首元素"的冗余字段，代价是**必须有一条断言守住**，否则某次重构只更新一侧，
+ * 两个字段会在无声处指向不同时刻。这条注释与那条断言是同一个决定的两半。
  */
 export type ParsedScheduleInput =
   | {
