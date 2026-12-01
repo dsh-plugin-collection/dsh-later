@@ -275,10 +275,31 @@ function cnToNumber(text: string): number | undefined {
   return total;
 }
 
-/** 归一化：全角冒号/数字 → 半角，压缩空白。 */
+/**
+ * 归一化：全角标点/数字 → 半角，压缩空白。
+ *
+ * ## 为什么收这几类（每一类都有实测输入）
+ *
+ *  - `：` → `:`：中文输入法下打时刻几乎不切换半角，`15：32` 是最常见的手误。
+ *    这条一直都在。
+ *  - 全角数字 `０-９` → 半角：同一条来源，`1532` 打成 `１５３２`。
+ *  - **全角加号 `＋` → `+`**：相对时长的分隔符。用户从文档里复制 `＋30m` 时带过来的是
+ *    全角加号，旧实现直接判"无法识别"——而它看起来和 `+30m` 一模一样。
+ *  - **全角连字符 `－`/`—` → `-`**：日期写法 `2026－08－21`。破折号 `—`（U+2014）
+ *    也收：中文输入法里「长按减号」出来的常常是它，用户以为自己打的是连字符。
+ *
+ * ## 为什么**不**折算所有全角字符
+ *
+ * 把 `Ａ`→`A`、`％`→`%` 一并折下去看似更宽容，但正文也会被一起改：`/later +30m 注意Ａ股`
+ * 原样发出去才符合预期。归一化只该覆盖**语法用到的字符**，不是全文重写。
+ * 逗号同理有意不收：德语 `in 1,5 Stunden` 的逗号是小数分隔符（`normalizeNumber`
+ * 自己处理），中文逗号 `，` 出现在正文里很常见，折成半角会改到正文。
+ */
 function normalizeInput(raw: string): string {
   return raw
     .replace(/[：]/g, ':')
+    .replace(/＋/g, '+')
+    .replace(/[－—]/g, '-')
     .replace(/[０-９]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
     .replace(/\s+/g, ' ')
     .trim();
@@ -315,7 +336,7 @@ export const MIN_OCCURRENCE_INTERVAL_SECONDS = 60;
  * 单个「时长段」：段内可多单位连写（`1h30m` = 90 分钟），段内累加。
  * 尾部的 `s*` 会吃掉紧跟的空格，段与段之间靠 `+` 分隔。
  */
-const LATIN_SEGMENT_RE = /^(?:\d+(?:\.\d+)?\s*[smhdw]\s*)+/i;
+const LATIN_SEGMENT_RE = /^(?:\d+(?:[.,]\d+)?\s*[smhdw]\s*)+/i;
 
 /**
  * 重复次数后缀：`*3` / `×3` / `x3`，可带中文量词（`*3次`）。
@@ -339,9 +360,13 @@ const DANGLING_TIME_RE = /^\s*(?:[*×]\s*\d|[xX]\s*\d(?![0-9])|\+\s*\d|(?:\.{2,}
 /** 时长段 → 秒（`1h30m` → 5400）；无有效单位或总值 ≤0 返回 undefined。 */
 function latinSegmentSeconds(segment: string): number | undefined {
   let total = 0;
-  const unitRe = /(\d+(?:\.\d+)?)\s*([smhdw])/gi;
+  const unitRe = /(\d+(?:[.,]\d+)?)\s*([smhdw])/gi;
   for (const match of segment.matchAll(unitRe)) {
-    const n = Number(match[1]);
+    // 小数逗号与小数点是同一种写法的两种拼法（德语/俄语/法语都用逗号）：
+    // `+1,5h` 与 `+1.5h` 必须等价，否则「in 1,5 Stunden 能过、+1,5h 不能过」这种
+    // 同一写法在两条路径上不对称，会让用户以为相对时长不支持小数。
+    const n = normalizeNumber(match[1] ?? '');
+    if (n === undefined) continue;
     const u = (match[2] ?? 'm').toLowerCase();
     total += n * (u === 's' ? 1 : u === 'm' ? 60 : u === 'h' ? 3600 : u === 'd' ? 86400 : 604800);
   }
@@ -476,9 +501,11 @@ function trimTrailingSpace(s: string, i: number, from: number): number {
 function latinDurationStep(segment: string): ChainStep | undefined {
   let days = 0;
   let seconds = 0;
-  const unitRe = /(\d+(?:\.\d+)?)\s*([smhdw])/gi;
+  const unitRe = /(\d+(?:[.,]\d+)?)\s*([smhdw])/gi;
   for (const match of segment.matchAll(unitRe)) {
-    const n = Number(match[1]);
+    // 同上：`+1,5d` 与德国用户习惯的 `1,5` 写法必须与 `1.5` 等价。
+    const n = normalizeNumber(match[1] ?? '');
+    if (n === undefined) continue;
     const u = (match[2] ?? 'm').toLowerCase();
     if (u === 'd') days += n;
     else if (u === 'w') days += n * 7;
@@ -747,9 +774,14 @@ function matchSingleTimeExpr(s: string, words: TimeWords = wordsFor('zh')): Targ
   let dayOffset: number | undefined;
   // 日词来自当前语言的词表（`src/time-words.ts`）：zh 有「明天/后天」，en 有 `tomorrow`，
   // de 有 `morgen/übermorgen`……按表内顺序 `startsWith` 匹配，长的在前。
+  // 日词匹配**大小写不敏感**：词表里的 `tomorrow` / `morgen` 是小写，而用户常写
+  // `Tomorrow` / `MORGEN`（句首大写、或语音输入）。旧实现是裸 `startsWith`，
+  // 于是同一句在大小写不同时一个能过一个不能，而错误提示还说"支持的写法里就有 tomorrow"。
+  // 只在比较时折叠大小写，消费的长度仍取词表词长（等长，不会错位）。
   const dayWords = words.day;
+  const sLower = s.toLowerCase();
   for (const [word, offset] of dayWords) {
-    if (s.startsWith(word)) {
+    if (sLower.startsWith(word.toLowerCase())) {
       dayOffset = offset;
       i += word.length;
       break;
