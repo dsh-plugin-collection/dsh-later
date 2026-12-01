@@ -119,7 +119,9 @@ const dict: { [K in keyof typeof zh]: string } = {
   replyQuoted: '„{content}“',
   parseUsage: 'Verwendung: /schedule <Zeit> <Text>, z. B. /schedule 1532 Build-Ergebnis prüfen',
   parseUnrecognized: 'Zeitformat nicht erkannt. Unterstützt: +30m, 1532, 15:32, in 30 Minuten, morgen 9 Uhr, sowie absolutes Datum <JJJJ-MM-TT> <HH:MM>; Wiederholung +1h*3; Sequenz +1h+1h+0.5h.',
-  parseUnrecognizedSpec: 'Zeitformat nicht erkannt. Unterstützt: +30m, 1532, 15:32, 30分钟后, 明天9点 usw.',
+  // 示例按 de 词表写，别照抄 zh 段（语言隔离：de 下 `明天9点` 会被拒，
+  // 而 `morgen 9 Uhr` 才是本门写法）。详见 host.ts 里同一键上方的注释。
+  parseUnrecognizedSpec: 'Zeitformat nicht erkannt. Unterstützt: +30m, 1532, 15:32, in 30 Minuten, morgen 9 Uhr usw.',
   parseDanglingSuffix: 'Nach dem Zeitausdruck folgt eine weitere Dauer/Anzahl, die nicht angewendet wurde. Für mehrere Zeiten schreibe +1h*3 (3-mal im gleichen Abstand) oder 15:32+16:32, 9:00+1d (Sequenz, mit + getrennt); nach der Anzahl gehört ein Leerzeichen. Ist dieser Teil dein Text, formuliere ihn anders.',
   parseSpecMultiOnly: 'Mehrfach-/Sequenzformen werden zu mehreren Aufgaben und nur von /schedule und /later unterstützt; für einen einzelnen Eintrag schreibe nur eine Zeit wie +1h.',
   parseSpecChainOnly: 'Eine verankerte Sequenz wird zu mehreren Aufgaben und nur von /schedule und /later unterstützt; für einen einzelnen Eintrag schreibe nur eine Zeit.',
