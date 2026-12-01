@@ -26,7 +26,7 @@ import {
 import type { PromptLimits } from './user-tools.js';
 import { DEFAULT_MAX_SCHEDULES } from './user-tools.js';
 import type { CommandInputWithAttachments } from './upstream-shims.js';
-import { epochFromLocal, localFieldsOf } from './smart-window.js';
+import { addLocalDays, epochFromLocal, localDateOf, localFieldsOf } from './smart-window.js';
 import { detectTimeZone, formatAbsolute, formatHhmm, formatRelative } from './time-utils.js';
 import type { TextLocale } from './time-utils.js';
 import { hostDictFor, hostFormat } from './strings.js';
@@ -482,19 +482,6 @@ function latinDurationStep(segment: string): ChainStep | undefined {
   return { kind: 'duration', days: wholeDays, seconds: roundedSeconds };
 }
 
-/** 本地日期字符串 `YYYY-MM-DD`。 */
-function localDateOf(epoch: number, timeZone: string): string {
-  const f = localFieldsOf(epoch, timeZone);
-  return `${f.year}-${String(f.month).padStart(2, '0')}-${String(f.day).padStart(2, '0')}`;
-}
-
-/** 纯日历日加减（用 UTC 字段做日期运算，与时区无关，不受夏令时切日影响）。 */
-function addLocalDays(date: string, days: number): string {
-  const [year, month, day] = date.split('-').map(Number);
-  const shifted = new Date(Date.UTC((year ?? 1970) as number, ((month ?? 1) as number) - 1, ((day ?? 1) as number) + days));
-  return `${shifted.getUTCFullYear()}-${String(shifted.getUTCMonth() + 1).padStart(2, '0')}-${String(shifted.getUTCDate()).padStart(2, '0')}`;
-}
-
 /**
  * 把绝对时刻锚点向右扩展成 `+` 序列：`15:32+16:32+17:32`、`9:00+1d+1d`、`明天9点+1h`。
  *
@@ -830,9 +817,14 @@ function resolveTarget(matched: TargetMatch, now: number, timeZone: string): Tar
   }
 
   // 今天/明天/后天/大后天（显式指定，不自动顺延）
+  //
+  // ⚠️ 日期必须由**日历加法**得到，不能写 `localFieldsOf(now + n*86400_000, tz)`。
+  // 那个式子把「n 天后」理解成「n*24 小时后」，而夏令时切换当天只有 23 小时
+  // （秋季回拨那天 25 小时）：跨过春令时那一刻之后，读出来的日期已经跳到后天，
+  // 于是 `明天9点` 在 America/Los_Angeles 上会排成**后天**的 9 点。
+  // `addLocalDays` 在纯日历域里做加法，与时区无关，不受这类切换影响。
   if (t.dayOffset !== undefined) {
-    const f = localFieldsOf(now + t.dayOffset * 24 * 3600 * 1000, timeZone);
-    const date = `${f.year}-${String(f.month).padStart(2, '0')}-${String(f.day).padStart(2, '0')}`;
+    const date = addLocalDays(localDateOf(now, timeZone), t.dayOffset);
     const epoch = epochOf(date);
     if (epoch === undefined) return { status: 'error', error: tr().parseTimeUnresolvable };
     if (epoch <= now) return { status: 'error', error: tr().parseTimePassedToday };
@@ -840,9 +832,13 @@ function resolveTarget(matched: TargetMatch, now: number, timeZone: string): Tar
   }
 
   // 仅时刻：从今天起顺延，最多 7 天
+  //
+  // 同上：走日历加法而不是 `now + add*86400_000`。顺延窗口是「今天起 8 个日历日」，
+  // 而不是「8 * 24 小时之内」——后者在夏令时那天会少一天或跨过一天，
+  // 表现为用户在 23:59 写 `00:30` 却拿到**后天**的时刻。
+  const base = localDateOf(now, timeZone);
   for (let add = 0; add < 8; add += 1) {
-    const f = localFieldsOf(now + add * 24 * 3600 * 1000, timeZone);
-    const date = `${f.year}-${String(f.month).padStart(2, '0')}-${String(f.day).padStart(2, '0')}`;
+    const date = add === 0 ? base : addLocalDays(base, add);
     const epoch = epochOf(date);
     if (epoch !== undefined && epoch > now) return atOk(date);
   }
