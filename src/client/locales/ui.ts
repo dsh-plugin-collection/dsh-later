@@ -168,6 +168,13 @@ export const zh = {
   bubbleMarkerOption_left: '气泡左侧',
   bubbleMarkerOption_meta: '气泡上方',
   bubbleMarkerOption_hover: '悬停显示',
+  /** 侧栏状态装饰的开关（issue #193）：只有两端，中间那档要等 #153 拍板。 */
+  presenceLabel: '侧栏状态显示',
+  presenceHint:
+      '控制侧栏会话行上的定时状态标记，以及会话悬停卡里那一行定时信息。关闭后这两处都不再出现，'
+      + '宿主原本的显示保持不变；定时提醒照常创建与触发，待发送列表与面板不受影响。保存后立即生效。',
+  presenceOption_sidebarAndHover: '显示（含悬停卡）',
+  presenceOption_off: '关闭',
   /** 标记的 a11y 文案与 tooltip（{time} 是送达时刻）。 */
   laterMarkerAria: '定时发送的消息，{time} 送达',
   laterMarkerTooltip: '定时发送 · {time} 送达',
@@ -271,6 +278,13 @@ const en: { [K in keyof typeof zh]: string } = {
       + 'meta adds a small line above, hover reveals it when the row is hovered; off leaves the '
       + 'official renderer untouched. Only available on kernel 0.2.1 and later.',
   bubbleMarkerOption_off: 'Off',
+  presenceLabel: 'Sidebar status display',
+  presenceHint:
+      'Controls the schedule mark on sidebar session rows and the schedule line inside the session hover card. '
+      + 'When off, neither appears and the official presentation stays exactly as shipped; reminders are still '
+      + 'created and fired, and the pending list and panel are unaffected. Applies as soon as you save.',
+  presenceOption_sidebarAndHover: 'Show (with hover card)',
+  presenceOption_off: 'Off',
   bubbleMarkerOption_left: 'Beside bubble',
   bubbleMarkerOption_meta: 'Above bubble',
   bubbleMarkerOption_hover: 'On hover',

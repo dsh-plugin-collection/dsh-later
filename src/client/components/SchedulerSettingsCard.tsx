@@ -64,6 +64,8 @@ export interface SchedulerSettings {
   clockIconStyle?: 'auto' | 'modern' | 'classic';
   /** 定时消息气泡标记档位（issue #112）。 */
   bubbleMarker?: 'off' | 'left' | 'meta' | 'hover';
+  /** 侧栏 presence 档位（issue #193）：关掉后侧栏 badge 与悬停卡状态行都不再出现。 */
+  presence?: 'sidebar-and-hover' | 'off';
   /** 高级语法（Beta）：多次写法开关，默认开。 */
   advancedSyntax?: boolean;
   /** 是否解除提示字符的默认上限（1000）。**默认关**，开启后 maxPromptChars 才生效。 */
@@ -94,7 +96,24 @@ type FieldDef =
       readonly requiresEnabled?: 'allowLongPrompts';
     }
   | { readonly kind: 'time'; readonly key: 'workStart' | 'workEnd' | 'lunchStart' | 'lunchEnd' | 'eveningEnd'; readonly labelKey: string; readonly hintKey?: string }
-  | { readonly kind: 'enum'; readonly key: 'steerDelivery' | 'onUnconfirmed' | 'clockIconStyle' | 'bubbleMarker'; readonly labelKey: string; readonly hintKey?: string; readonly options: readonly string[]; readonly defaultValue: string };
+  | { readonly kind: 'enum'; readonly key: 'steerDelivery' | 'onUnconfirmed' | 'clockIconStyle' | 'bubbleMarker' | 'presence'; readonly labelKey: string; readonly hintKey?: string; readonly options: readonly string[]; readonly defaultValue: string };
+
+
+/**
+ * 把枚举值折成文案 key 的后缀（issue #193）。
+ *
+ * 约定是 `` `${field.key}Option_${value}` ``，而 `presence` 的取值按 issue 原文是
+ * `sidebar-and-hover`（带连字符）。字典 key 带连字符既难读又容易在模板里拼错，
+ * 所以这里只对这一个字段做一次「`-` + 首字母大写」的折叠：`sidebar-and-hover` →
+ * `sidebarAndHover`，于是文案 key 是 `presenceOption_sidebarAndHover`。
+ *
+ * 只对含连字符的取值生效，其余取值原样返回 —— 这条映射的适用范围越窄越好，
+ * 否则 `bubbleMarker` 那四个值一旦有连字符就会静默改名。
+ */
+function optionLabelToken(fieldKey: string, option: string): string {
+  if (!option.includes('-')) return option;
+  return option.replace(/-([a-z])/g, (_all, ch: string) => ch.toUpperCase());
+}
 
 /** Section 分组（对齐官方插件设置页的 section 结构）。 */
 interface SectionDef {
@@ -144,6 +163,23 @@ const SECTIONS: readonly SectionDef[] = [
         hintKey: 'bubbleMarkerHint',
         options: ['left', 'meta', 'hover', 'off'],
         defaultValue: 'left',
+      },
+      {
+        /**
+         * 侧栏 presence 档位（issue #193）。
+         *
+         * 只给两端（现状 / 全关）：中间那档「只挂 badge、不动宿主悬停卡」依赖 #153
+         * 「把宿主空闲文案换成插件文案」那条产品决策是否保留，没拍板之前不实现。
+         *
+         * `off` 是**保存即生效**的：客户端订阅这条轨道后立刻卸载
+         * （`index.tsx` 的 `syncPresenceMount`），不依赖刷新页面。
+         */
+        kind: 'enum',
+        key: 'presence',
+        labelKey: 'presenceLabel',
+        hintKey: 'presenceHint',
+        options: ['sidebar-and-hover', 'off'],
+        defaultValue: 'sidebar-and-hover',
       },
       { kind: 'number', key: 'maxSchedules', labelKey: 'maxSchedulesLabel', hintKey: 'maxSchedulesHint', defaultValue: 100 },
       {
@@ -732,7 +768,7 @@ function SchedulerSettingsForm({ scope, t, surface, snapshot, failed, setFailed 
                     >
                       {field.options.map((option) => (
                         <option value={option} key={option}>
-                          {t(`${field.key}Option_${option}`)}
+                          {t(`${field.key}Option_${optionLabelToken(field.key, option)}`)}
                         </option>
                       ))}
                     </select>

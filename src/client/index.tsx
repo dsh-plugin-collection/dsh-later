@@ -46,7 +46,7 @@ import { SchedulerSettingsCard } from './components/SchedulerSettingsCard.js';
 import type { SchedButtonInjected } from './components/SchedButton.js';
 import type { ScheduleDockInjected } from './components/ScheduleDock.js';
 import type { ClientAttachment } from './types.js';
-import { mountSessionPresence, type ClockIconStyle, type PresenceLocaleLike } from './session-presence.js';
+import { mountSessionPresence, type ClockIconStyle, type PresenceLocaleLike, type PresenceMode } from './session-presence.js';
 import { mountBubbleMarker } from './marker-controller.js';
 import type { LocaleFaceLike } from './useSchedT.js';
 import {
@@ -148,6 +148,25 @@ function apply(ctx: Context): void {
   };
 
   /**
+   * 侧栏 presence 的档位：`sidebar-and-hover` | `off`（issue #193）。
+   *
+   * 与 {@link currentClockIconStyle} 同一个读法（同一份 `readClockIconStyle` 式的三行），
+   * 但它决定的是**挂不挂载**，不是挂载后重画什么——所以消费点不是扫描器，是
+   * {@link attachPresence} 的订阅回调（要能真卸掉，见那里的注释）。
+   *
+   * 默认 `sidebar-and-hover`，与 host `Config.presence` 的默认同源：两条设置轨道都还没
+   * 绑上时（宿主没有 settings 服务、或快照还在 loading）照旧挂载——一个还没读到的设置
+   * 不该有「把用户的东西变没」这种权力，与 `getShowInGroupBadge` 同口径。
+   */
+  const readPresenceMode = (scope: ClientSettingsScope | ClientConfigForm | undefined): PresenceMode => {
+    if (scope === undefined) return 'sidebar-and-hover';
+    const snap = scope.getSnapshot();
+    if (snap.status !== 'ready') return 'sidebar-and-hover';
+    const value = (snap.value ?? {}) as Record<string, unknown>;
+    return value['presence'] === 'off' ? 'off' : 'sidebar-and-hover';
+  };
+
+  /**
    * 「在分组徽标中显示定时任务」当前取值（issue #83）。
    *
    * 默认 `true`，与 host `Config.showInGroupBadge` 的默认同源：两条设置轨道都还没绑上时
@@ -198,16 +217,57 @@ function apply(ctx: Context): void {
   // （store 内部订阅 sessions.list 的行级 projectionValues——session.list 基线
   // 覆盖全会话，当前会话由投影帧实时推进——并周期 refresh() 读 RPC 补时效）。
   // 服务缺失时静默跳过。
-  ctx.effect(
-    () =>
-      mountSessionPresence({
+  /**
+   * 侧栏 presence 的**可挂/可卸**容器（issue #193）。
+   *
+   * ## 为什么要做成可卸，而不是「挂载时判一次」
+   *
+   * `presence: 'off'` 的语义是「DOM 上不出现 badge、不改写宿主节点、也没有 tick 与
+   * observer」。只在加载时判一次的话，用户把开关拨到 off 之后要**刷新页面**才生效；
+   * 而本插件其余设置（`clockIconStyle`、`showInGroupBadge`、`showButton`）全是保存即生效。
+   * 一条设置的行为方式跟别的都不一样，用户只会记住「这个开关不灵」。
+   *
+   * ## 为什么不能把它塞进 `mountSessionPresence` 内部
+   *
+   * mount 的职责是「挂载后怎么维护」，它已经持有一个 30s interval 与一个 observer；
+   * 让它在内部「假装不工作」等于多一条空转路径，且卸载时那些资源还在。关掉就应该是
+   * **真的不挂**：没有 disposeserver、没有 observer、DOM 上一个节点都没有。
+   *
+   * ## 时序（与 `attachClockIconStyle` 同一个坑）
+   *
+   * 设置轨道由 `ctx.inject([...])` 的回调建立，**晚于**这一段代码。所以这里先按默认值
+   * 挂上，等轨道绑上后由 {@link attachPresence} 重判——那也是唯一能读到真实设置的时刻。
+   */
+  let disposePresence: (() => void) | undefined;
+  const syncPresenceMount = (): void => {
+    const wanted = readPresenceMode(clockIconScope) === 'off' ? false : true;
+    if (wanted && disposePresence === undefined) {
+      disposePresence = mountSessionPresence({
         summary,
         ...(locale === undefined ? {} : { locale: locale as unknown as PresenceLocaleLike }),
         // 现读而不是传真值：扫描随时可能被设置订阅 / DOM 变化 / 30s tick 触发，
         // 每次都要拿到那一刻的设置。
         getClockIconStyle: currentClockIconStyle,
         settings: presenceSettings,
-      }),
+      });
+      return;
+    }
+    if (!wanted && disposePresence !== undefined) {
+      // 卸载函数自己会：移除全部已注入节点、把被接管的宿主行还原、断开 observer、
+      // 清掉 interval 与三条订阅（见 `mountSessionPresence` 的返回注释）。所以这里
+      // 只需要调它并清掉句柄 —— 不必（也不该）在外部再擦一遍 DOM。
+      disposePresence();
+      disposePresence = undefined;
+    }
+  };
+  ctx.effect(
+    () => {
+      syncPresenceMount();
+      return () => {
+        disposePresence?.();
+        disposePresence = undefined;
+      };
+    },
     'dsh-later: presence',
   );
 
@@ -324,6 +384,23 @@ function apply(ctx: Context): void {
     );
     // 绑定这一刻的快照可能是 loading（→ auto）；它变 ready 时会经订阅再扫一次。
     notifyPresenceSettings();
+  };
+
+  /**
+   * 把 `presence: off` 的开关接到设置轨道上（issue #193）：保存即生效，不依赖刷新。
+   *
+   * 与 {@link attachClockIconStyle} 分开一条 effect 而不是合并：那条的订阅者是**扫描器**
+   * （重画已注入的 badge），这条的订阅者是**挂载器**（决定还挂不挂）。两件事的失败方式
+   * 不同——前者失效是「图标不换」，后者失效是「开关不灵」——合成一条会让排查时看不出
+   * 是哪一半坏了。
+   */
+  const attachPresence = (scope: ClientSettingsScope | ClientConfigForm): void => {
+    ctx.effect(
+      () => scope.subscribe(syncPresenceMount),
+      'dsh-later: presence mode setting',
+    );
+    // 绑定这一刻的真实值可能已经是 off（用户上次就关掉了，而上面那次是按默认值挂的）。
+    syncPresenceMount();
   };
 
   /**
@@ -527,7 +604,7 @@ function apply(ctx: Context): void {
     inject: () => ({ scope, t: cardT, surface }),
   });
 
-  /** 接一条设置轨道的四件活：两条轨道因此只差「scope 从哪来、代次记成什么」。 */
+  /** 接一条设置轨道的五件活：两条轨道因此只差「scope 从哪来、代次记成什么」。 */
   const mountSettingsRail = (scope: ClientSettingsScope | ClientConfigForm): void => {
     // 这条轨道成为 `clockIconStyle` 的读数来源；`auto` 落到上面探测出的代次。
     // 保存后立刻重扫 badge：风格只影响已注入节点的 innerHTML，没这条订阅就得刷新（#200）。
@@ -535,6 +612,19 @@ function apply(ctx: Context): void {
     attachClockIconStyle(scope);
     // 徽标显隐开关接到这条设置轨道上（issue #83）：保存即生效，不依赖刷新页面。
     attachBadgeVisibility(scope);
+    /**
+     * 侧栏 presence 的开关（issue #193）：**必须挂在同一条轨道上**。
+     *
+     * 与上面两条不同，这条的副作用不是「重画」，而是「挂载/卸载整块 presence」——
+     * 所以它是唯一一条不能只在 load 时判一次就作数的设置：用户把开关拨到 off，
+     * 要的是 DOM 上**立刻**不再有 `.ss-presence` / `.ss-hover-status`，而不是刷新后才没有。
+     * `attachPresence` 内部做的正是这件事（见它的注释）。
+     *
+     * ⚠️ 顺序无所谓（它只读 `clockIconScope` 与本 scope 的快照），但**必须**在这条
+     * 轨道上被调用：漏了它，`presence: off` 就退回「只在加载时判一次」的旧行为——
+     * 那正是 issue #193 要修的那一半。
+     */
+    attachPresence(scope);
     mountComposer(scope);
     mountMarker(scope);
   };

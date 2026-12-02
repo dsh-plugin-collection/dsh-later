@@ -144,6 +144,37 @@ const configSchema: z = s.object({
    */
   clockIconStyle: s.union([s.const('auto'), s.const('modern'), s.const('classic')]).default('auto'),
   /**
+   * 侧栏 presence（行内 badge + 宿主悬停卡状态行）的档位（issue #193）。
+   *
+   * - `sidebar-and-hover`：现状。行内 badge + 悬停卡状态行，**包含**把宿主空闲行的
+   *   「空闲」文案替换成本插件文案（issue #153 的产品决策）。默认。
+   * - `off`：完全不挂 `mountSessionPresence`。DOM 上不出现 `.ss-presence` /
+   *   `.ss-hover-status`、不改写任何宿主节点、也没有那条 30s tick 与 MutationObserver。
+   *   提醒照常创建与触发，dock 与面板不受影响——关掉的只是**侧栏那一层装饰**。
+   *
+   * ## 为什么必须有这一档 (issue #193)
+   *
+   * `mountSessionPresence` 一直是**无条件挂载**的，而它包含本插件侵入性最强的一处：
+   * 把宿主侧栏空闲行的文案换成「下次 {时间}」。本插件其余配置面相当完整（14 个字段
+   * 双向闭合，见 `tests/settings-schema-coverage.test.mjs`），偏偏这一处不可撤销——
+   * 「关键行为尽量可配置，把选择权交给用户」是审计当时判它为硬伤的唯一理由。
+   *
+   * ## 为什么默认仍是 `sidebar-and-hover`
+   *
+   * 默认值改变用户已经看到的东西，而那属于产品决策、不属于本 issue 的范围。
+   * 这一档加的是**出口**，不是新默认。与 `showInGroupBadge` 同口径：没读到设置时按
+   * 默认开——一个尚未读到的设置不该有「把用户的东西变没」这种权力。
+   *
+   * ## 为什么不在这里再加 `sidebar-only`
+   *
+   * issue #193 原本提了三档，中间那档（「只挂 badge、不动宿主悬停卡」）依赖 #153
+   * 「替换空闲文案」那条产品决策是否保留。那条没拍板之前实现它，等于用代码替产品
+   * 做决定。所以这一批只做两端：现状 与 全关。
+   */
+  presence: s
+    .union([s.const('sidebar-and-hover'), s.const('off')])
+    .default('sidebar-and-hover'),
+  /**
    * 定时消息气泡标记的档位（issue #112）。
    *
    * - `off`：不注册渲染器，官方 user/steering 行原样工作。
