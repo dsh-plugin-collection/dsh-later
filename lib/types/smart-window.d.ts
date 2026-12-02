@@ -27,6 +27,8 @@ export declare const SMART_WINDOW_ORDER: ReadonlyArray<readonly [keyof SmartWind
 export declare function firstOrderViolation(window: SmartWindowConfig): readonly [keyof SmartWindowConfig, keyof SmartWindowConfig] | null;
 export declare function isValidWindow(window: SmartWindowConfig): boolean;
 export declare function floorToMinute(epoch: number): number;
+export declare function localDateOf(epoch: number, timeZone: string): string;
+export declare function addLocalDays(date: string, days: number): string;
 export declare function localFieldsOf(epoch: number, timeZone: string): LocalFields;
 export declare function resolveWallClock(epochOnDay: number, timeZone: string, hour: number, minute: number, second?: number): number | undefined;
 export declare function nextSmartTarget(now: number, timeZone: string, window?: SmartWindowConfig): number;

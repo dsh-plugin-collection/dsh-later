@@ -132,6 +132,22 @@ export const zh = {
   replyPartsJoined: '｜',
   replyQuoted: '「{content}」',
   parseUsage: '用法：/schedule <时间> <内容>，如 /schedule 1532 检查构建结果',
+  // 两条拒绝回执各管一个入口，**示例的口径不同，改的时候别互抄**：
+  //  - `parseUnrecognized` 是 `parseScheduleInput`（/schedule、/later）的，那条入口收多次
+  //    与序列写法，示例里可以出现 `+1h*3`；
+  //  - `parseUnrecognizedSpec` 是 `parseScheduleSpec`（GUI 一次性通道）的，**只收单一时刻**，
+  //    列多次写法等于教用户写一个先被 `parseSpecMultiOnly` 拒掉的输入。
+  //
+  // ⚠️ 示例必须按**本门词表**选，且每条都要真跑通（钉在 `tests/spec-hint-consistency.test.mjs`）。
+  // 解析器的语言隔离语义是「词表按 locale 选，未收录的写法直接拒」：`明天9点` 在 zh 能过，
+  // 在 en / de / es / fr / ru / pt 一律被拒（对照实测：de 下 `morgen 9 Uhr` 能过、`明天9点`
+  // 不能）。所以中文示例**不能照抄**到别的门 —— 那样提示就承诺了一个它自己做不到的写法，
+  // 比不给示例更糟：用户照着抄，每次都被拒，还看不出是提示写错了。
+  //
+  // 这里还有一条**例外**值得记住：`30分钟后` 在 en 下其实也能过，因为中文相对时长走的是
+  // 写死的正则，不随口语言关闭。但它仍然不该出现在 en 的提示里 —— 那一行是给英文用户
+  // 看的，要列的是英文写法；混进中文词条既不是英文用户会写的东西，也会把「照抄提示」
+  // 重新变成碰运气（这条正则哪天按 locale 收口，提示就当场变成假话）。
   parseUnrecognized: '无法识别的时间格式。支持：+30m、1532、15:32、30分钟后、明天9点，以及绝对日期 <年-月-日> <时:分>；重复 +1h*3；序列 +1h+1h+0.5h。',
   parseUnrecognizedSpec: '无法识别的时间格式。支持：+30m、1532、15:32、30分钟后、明天9点 等。',
   parseDanglingSuffix: '时间写法后面还跟着一段时长/次数，没有生效。多时刻请写成 +1h*3（等间隔 3 次）或 15:32+16:32、9:00+1d（序列，用 + 分隔）；次数后面要留一个空格。若那部分是正文，请换个说法。',
@@ -144,6 +160,7 @@ export const zh = {
   parseTimePassed: '目标时间已过去。',
   parseTimePassedToday: '该时刻今天已过去，可改用「明天」或具体日期。',
   parseTimeUnresolvable: '无法解析目标时间。',
+  parseTimeZoneInvalid: '时区 {timeZone} 无效，请检查会话或设置里的时区。',
   parseAnchorNotAbsolute: '锚点必须是绝对时刻。',
   parseDstSkipped: '{date} 的 {hhmm} 在 {timeZone} 不存在（夏令时切换跳过了这个时刻），请换一个时刻或时区。',
   parseChainStepInvalid: '序列里的时刻写法无效。',
@@ -279,7 +296,9 @@ const en: { [K in keyof typeof zh]: string } = {
   replyQuoted: '"{content}"',
   parseUsage: 'Usage: /schedule <time> <text>, e.g. /schedule 1532 check the build result',
   parseUnrecognized: 'Unrecognized time format. Supported: +30m, 1532, 15:32, in 30 minutes, tomorrow 9am, and absolute <YYYY-MM-DD> <HH:MM>; repeat +1h*3; sequence +1h+1h+0.5h.',
-  parseUnrecognizedSpec: 'Unrecognized time format. Supported: +30m, 1532, 15:32, 30分钟后, 明天9点, and similar.',
+  // 示例是英文写法，不是中文那两条的译文：解析器只认 en 词表里的 `in 30 minutes` /
+  // `tomorrow 9am`（`30分钟后` 虽能过，但它不是英文用户的语言，理由见 zh 段同一键的注释）。
+  parseUnrecognizedSpec: 'Unrecognized time format. Supported: +30m, 1532, 15:32, in 30 minutes, tomorrow 9am, and similar.',
   parseDanglingSuffix: 'The time expression is followed by another duration/count that was not applied. For several times write +1h*3 (3 times at an even interval) or 15:32+16:32, 9:00+1d (sequence, separated by +); leave a space after the count. If that part is your text, please reword it.',
   parseSpecMultiOnly: 'Repeat/sequence forms expand into several tasks and are only supported by /schedule and /later; for a single item write one time such as +1h.',
   parseSpecChainOnly: 'An anchored sequence expands into several tasks and is only supported by /schedule and /later; for a single item write only one time.',
@@ -290,6 +309,7 @@ const en: { [K in keyof typeof zh]: string } = {
   parseTimePassed: 'The target time has already passed.',
   parseTimePassedToday: 'That time has already passed today; use "tomorrow" or a specific date.',
   parseTimeUnresolvable: 'Cannot resolve the target time.',
+  parseTimeZoneInvalid: 'The timezone {timeZone} is invalid; check the session or settings timezone.',
   parseAnchorNotAbsolute: 'The anchor must be an absolute time.',
   parseDstSkipped: '{date} {hhmm} does not exist in {timeZone} (daylight saving skipped it); pick another time or timezone.',
   parseChainStepInvalid: 'Invalid time in the sequence.',

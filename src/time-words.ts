@@ -64,13 +64,26 @@ export function normalizeNumber(raw: string): number | undefined {
   return Number.isFinite(value) ? value : undefined;
 }
 
-/** 西里尔/拉丁词边界：避免 `morgen` 吃掉 `morgenfrüh` 之后又去匹配。 */
+/** 中文词表（也是 `ja` 的复用对象，见 `wordsFor`）。
+ *
+ * 注意：日词的匹配是**裸 `startsWith`，没有词边界**。这里曾经写着「西里尔/拉丁词边界：
+ * 避免 `morgen` 吃掉 `morgenfrüh`」，但实现从来没有做过边界判定 —— 实际行为是
+ * `morgenfrüh 9 Uhr` 解不出来（`morgen` 被吃掉后剩下的 `früh 9 Uhr` 不是合法时刻），
+ * 而不是"被错误地当成明天"。加词时别指望边界，指望的是剩余部分能不能解析。
+ * 结构护栏见 `tests/multilang-time-words.test.mjs` 的「长词不能以短词开头」那条。 */
 const zh: TimeWords = {
   day: [['大后天', 3], ['后天', 2], ['明天', 1], ['明日', 1], ['今天', 0], ['今日', 0]],
   unit: { 秒: 1, 秒钟: 1, 分: 60, 分钟: 60, 小时: 3600, 个小时: 3600, 钟头: 3600, 天: 86400, 日: 86400, 周: 604800 },
   // 中文不在这里处理：它的数词（半/两/一）与「×3」次数后缀跟其他语言完全不同，
   // 仍由 commands.ts 的 `cnRel` 那条正则负责，避免两条规则抢同一段输入。
+  //
+  // ⚠️ `relative: []` 的副作用：`words.unit` 只在 relative 分支被读，所以中文表里的
+  // `unit` 在这条路径上是**读不到的** —— 真正用它的地方在 `commands.ts` 的
+  // `CN_UNIT_SECONDS`（它直接引用本表，见那里的注释）。改单位请只改这里。
   relative: [],
+  // `clock` 空着是因为中文时刻写法（`9点半`/`15时32分`）走 `commands.ts` 的 `cnTime`。
+  // 但 **`am`/`pm` 不是中文写法**，它由语言无关的 `matchAmPmSuffix` 兜底处理
+  // （否则 `9:30pm` 在默认回退 zh 的路径上会被裸 HH:MM 吃掉前半截）。见那里的注释。
   clock: [],
 };
 

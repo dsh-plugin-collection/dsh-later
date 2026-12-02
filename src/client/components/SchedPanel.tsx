@@ -17,7 +17,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { JSX } from 'react';
 import { createPortal } from 'react-dom';
 import { IconClose } from '../primitives-compat.js';
-import { epochFromLocal, localFieldsOf, nextSmartAt, DEFAULT_SMART_WINDOW, type SmartWindowConfig } from '../../smart-window.js';
+import { addLocalDays, epochFromLocal, localDateOf, localFieldsOf, nextSmartAt, DEFAULT_SMART_WINDOW, type SmartWindowConfig } from '../../smart-window.js';
 import type { TextLocale } from '../../time-utils.js';
 import { canonicalLocalClock, formatAbsolute, formatRelative } from '../../time-utils.js';
 import { relPhrases } from '../rel-phrases.js';
@@ -87,8 +87,10 @@ function atOnDay(dayOffset: number, hhmm: string, timeZone: string, now: number)
   // 这类手动输入也进得来。
   const time = canonicalLocalClock(hhmm);
   if (time === undefined) return null;
-  const fields = localFieldsOf(now + dayOffset * 24 * 3600 * 1000, timeZone);
-  const date = `${String(fields.year).padStart(4, '0')}-${String(fields.month).padStart(2, '0')}-${String(fields.day).padStart(2, '0')}`;
+  // 「明天早上 9:00」的**日期**走日历加法，不是 `now + 24h`：后者在夏令时切换那天
+  // 会落到后天（春令时当天只有 23 小时），于是面板芯片写着「明天 09:00」而实际排的是
+  // 后天 —— 与 `/later 明天9点` 的解析器共用同一份工具，两个入口才对得上。
+  const date = addLocalDays(localDateOf(now, timeZone), dayOffset);
   const epoch = epochFromLocal(date, time, timeZone);
   if (epoch === undefined || Number.isNaN(epoch)) return null;
   return { at: { date, time, time_zone: timeZone }, epoch };

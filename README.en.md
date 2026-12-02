@@ -108,19 +108,22 @@ Pause, resume, text editing and send-now are not in the panel: they are per-row 
 
 ### Time formats
 
-All of these are accepted (`/schedule`, `/later`, and the panel's custom time share the same parser; the rows marked *commands only* are rejected by the panel):
+All of these are accepted (`/schedule`, `/later`, and the panel's custom time share the same parser; the rows marked *commands only* are rejected by the panel; the rows marked *follows the UI language* accept only the language the UI is currently in):
 
 | Kind | Examples |
 |---|---|
-| Relative duration | `+30m` · `+1h30m` · `+90s` · `+1w` · `30分钟后` · `半小时后` · `in 30 minutes` · `in 30 Minuten` · `dans 30 minutes` · `en 30 minutos` · `через 30 минут` · `em 30 minutos` |
-| Time today | `15:32` · `9点` · `9点半` · `1532` |
-| Relative day + time | `明天9点` · `明日9時` · `tomorrow 9am` · `morgen 9 Uhr` · `demain 9:00` · `mañana 9:00` · `завтра 9:00` · `amanhã 9:00` |
+| Relative duration | `+30m` · `+1h30m` · `+90s` · `+1w` · `30分钟后` · `半小时后` · `1天以后` · `30分後` |
+| Time today | `15:32` · `9点` · `9点半` · `1532` · `9:30pm` (`am`/`pm` works in every UI language) |
+| Relative duration (natural language, follows the UI language) | English: `in 30 minutes`; Deutsch: `in 30 Minuten`; Français: `dans 30 minutes`; Español: `en 30 minutos`; Русский: `через 30 минут`; Português: `em 30 minutos` |
+| Relative day + time (follows the UI language) | 中文 / 日本語: `明天9点` · `明日9時`; English: `tomorrow 9am`; Deutsch: `morgen 9 Uhr`; Français: `demain 9:00`; Español: `mañana 9:00`; Русский: `завтра 9:00`; Português: `amanhã 9:00` |
 | Date + time | `8月21日 15:32` · `2026-08-21 15:32` · `0821-1532` |
 | Repeat, fixed interval (*commands only*) | `+1h*3 drink water` · `+30m×2 check build` |
 | Repeat, chained sequence (*commands only*) | `+1h+1h+0.5h watch the rollout` · `+1h +30m submit report` |
 | Anchor sequence (*commands only*) | `15:32+16:32+17:32 three meetings` · `9:00+1d+1d standup` · `明天9点+1h` |
 
 The three bolded rows above are **[Advanced syntax (Beta)](#configuration)** and can be switched off together in settings; every other form is unaffected.
+
+**What "follows the UI language" means**: a row marked that way is accepted only when the UI language is exactly that language — `in 30 minutes` on a Chinese UI, or `明天9点` on an English UI, is rejected ("time format not recognized") rather than half-parsed by coincidence. With no UI language available the parser falls back to Chinese, the same rule as the UI copy; the exception is Chinese relative durations (`30分钟后`, `1天以后`) and Chinese character clock times (`9点`, `9点半`), which do not consult the word table and are accepted in every UI language. This language isolation is deliberate, not a defect: each language has its own word table (`src/time-words.ts` header: only the frequent, unambiguous forms of each language are collected; `src/commands.ts`'s `ScheduleSyntaxOptions.locale` comment: deliberately not "accept all eight") so that a German user's `morgen` is not stolen by another language and the error message can still say what your language supports. When your own form fails, use the language-independent forms above (`+30m`, `15:32`, `1532`, `9:30pm`, `8月21日 15:32` behave the same in every UI language).
 
 A bare time (like `1532`) rolls over to tomorrow if it has already passed today (up to 7 days). Writing `明天`/`后天` is taken literally — if that time has passed you are told to use a concrete date instead. A month/day only (like `8月21日`) rolls over to next year when this year's has passed.
 

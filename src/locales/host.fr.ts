@@ -119,7 +119,9 @@ const dict: { [K in keyof typeof zh]: string } = {
   replyQuoted: '«{content}»',
   parseUsage: 'Utilisation : /schedule <heure> <texte>, par ex. /schedule 1532 vérifier le résultat du build',
   parseUnrecognized: 'Format d’heure non reconnu. Acceptés : +30m, 1532, 15:32, dans 30 minutes, demain 9:00, et date absolue <AAAA-MM-JJ> <HH:MM> ; répétition +1h*3 ; séquence +1h+1h+0.5h.',
-  parseUnrecognizedSpec: 'Format d’heure non reconnu. Acceptés : +30m, 1532, 15:32, 30分钟后, 明天9点, etc.',
+  // 示例按 fr 词表写，别照抄 zh 段（语言隔离：fr 下 `明天9点` 会被拒）。
+  // 详见 host.ts 里同一键上方的注释。
+  parseUnrecognizedSpec: 'Format d’heure non reconnu. Acceptés : +30m, 1532, 15:32, dans 30 minutes, demain 9:00, etc.',
   parseDanglingSuffix: 'L’expression d’heure est suivie d’une durée ou d’un nombre de répétitions qui n’a pas été appliqué. Pour plusieurs heures, écrivez +1h*3 (3 fois à intervalle régulier) ou 15:32+16:32, 9:00+1d (séquence séparée par +) ; laissez une espace après le nombre. Si cette partie est votre texte, reformulez-la.',
   parseSpecMultiOnly: 'Les formes multiples/séquence se développent en plusieurs tâches et ne sont prises en charge que par /schedule et /later ; pour un seul élément, n’écrivez qu’une heure comme +1h.',
   parseSpecChainOnly: 'Une séquence ancrée se développe en plusieurs tâches et n’est prise en charge que par /schedule et /later ; pour un seul élément, n’écrivez qu’une seule heure.',
@@ -130,6 +132,7 @@ const dict: { [K in keyof typeof zh]: string } = {
   parseTimePassed: 'L’heure cible est déjà passée.',
   parseTimePassedToday: 'Cette heure est déjà passée aujourd’hui ; utilisez « demain » ou une date précise.',
   parseTimeUnresolvable: 'Impossible de déterminer l’heure cible.',
+  parseTimeZoneInvalid: 'Le fuseau horaire {timeZone} n’est pas valide ; vérifiez celui de la session ou des réglages.',
   parseAnchorNotAbsolute: 'L’ancre doit être une heure absolue.',
   parseDstSkipped: 'Le {date} à {hhmm} n’existe pas en {timeZone} (le changement d’heure a sauté ce moment) ; choisissez une autre heure ou un autre fuseau.',
   parseChainStepInvalid: 'Heure invalide dans la séquence.',

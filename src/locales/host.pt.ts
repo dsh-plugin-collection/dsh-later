@@ -119,7 +119,9 @@ const dict: { [K in keyof typeof zh]: string } = {
   replyQuoted: '«{content}»',
   parseUsage: 'Utilização: /schedule <hora> <texto>, por ex. /schedule 1532 verificar o resultado da compilação',
   parseUnrecognized: 'Formato de hora não reconhecido. Aceites: +30m, 1532, 15:32, em 30 minutos, amanhã 9:00, e data absoluta <AAAA-MM-DD> <HH:MM>; repetição +1h*3; sequência +1h+1h+0.5h.',
-  parseUnrecognizedSpec: 'Formato de hora não reconhecido. Aceites: +30m, 1532, 15:32, 30分钟后, 明天9点, etc.',
+  // 示例按 pt 词表写，别照抄 zh 段（语言隔离：pt 下 `明天9点` 会被拒）。
+  // 详见 host.ts 里同一键上方的注释。
+  parseUnrecognizedSpec: 'Formato de hora não reconhecido. Aceites: +30m, 1532, 15:32, em 30 minutos, amanhã 9:00, etc.',
   parseDanglingSuffix: 'Depois da expressão de hora vem outro troço de duração/contagem que não foi aplicado. Para várias horas escreva +1h*3 (3 vezes a intervalo regular) ou 15:32+16:32, 9:00+1d (sequência separada por +); deixe um espaço depois da contagem. Se essa parte for o seu texto, reformule-a.',
   parseSpecMultiOnly: 'As formas múltiplas/sequência expandem-se em várias tarefas e só são aceites por /schedule e /later; para um único item escreva uma só hora como +1h.',
   parseSpecChainOnly: 'Uma sequência ancorada expande-se em várias tarefas e só é aceite por /schedule e /later; para um único item escreva só uma hora.',
@@ -130,6 +132,7 @@ const dict: { [K in keyof typeof zh]: string } = {
   parseTimePassed: 'A hora de destino já passou.',
   parseTimePassedToday: 'Essa hora já passou hoje; use «amanhã» ou uma data concreta.',
   parseTimeUnresolvable: 'Não é possível determinar a hora de destino.',
+  parseTimeZoneInvalid: 'O fuso horário {timeZone} é inválido; verifique o fuso da sessão ou dos ajustes.',
   parseAnchorNotAbsolute: 'A âncora tem de ser uma hora absoluta.',
   parseDstSkipped: '{date} {hhmm} não existe em {timeZone} (a mudança de hora saltou este momento); escolha outra hora ou fuso horário.',
   parseChainStepInvalid: 'Hora inválida na sequência.',

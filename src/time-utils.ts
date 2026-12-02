@@ -109,10 +109,43 @@ export function formatRelative(
 const MINUTE_MS = 60 * 1000;
 
 /**
+ * 格式化器缓存：`<kind>|<locale>|<timeZone>` → formatter。
+ *
+ * ## 为什么（不是顺手优化）
+ *
+ * `Intl.DateTimeFormat` 构造函数要建 ICU 对象，单次约 70µs；而真正干活的 `format`
+ * 只要 1–2µs。这两个函数在**客户端每帧**都会被调到：
+ *  - dock 的每一行各调一次 `formatHhmm`（`ScheduleDock.tsx` 的 `renderRow`，每 tick 重画）；
+ *  - 面板的芯片与确认文案调 `formatAbsolute`；
+ *  - 命令回执的成功文案也调。
+ *
+ * 实测：20k 次 `formatHhmm` 1.45s、20k 次 `formatAbsolute` 0.94s，几乎全是构造开销。
+ * 缓存后这些调用退化成一次 Map 查询。键里的 `locale` 只有 8 门、`timeZone` 通常 1–2 个，
+ * 不存在无界增长。
+ *
+ * ## 为什么不改签名或换库
+ *
+ * 签名是对外契约（`tests` 与客户端组件都按 `(epoch, timeZone, locale)` 调），
+ * 换实现则会牵动 8 门语言的排版口径。缓存是**唯一零风险**的改法。
+ */
+const FORMAT_CACHE = new Map<string, Intl.DateTimeFormat>();
+
+/** 取（或建）一个按需配置的 formatter。 */
+function formatterOf(kind: string, key: string, build: () => Intl.DateTimeFormat): Intl.DateTimeFormat {
+  const cacheKey = `${kind}|${key}`;
+  const cached = FORMAT_CACHE.get(cacheKey);
+  if (cached !== undefined) return cached;
+  const formatter = build();
+  FORMAT_CACHE.set(cacheKey, formatter);
+  return formatter;
+}
+
+/**
  * 完整时间文案：zh "{M}月{d}日 {周X} HH:mm"、en "Wed, Aug 26, 14:45"（按指定时区）。
  */
 export function formatAbsolute(epoch: number, timeZone: string, locale: TextLocale = 'zh'): string {
-  const formatter = new Intl.DateTimeFormat(INTL_LOCALE[locale] ?? 'zh-CN', {
+  const intlLocale = INTL_LOCALE[locale] ?? 'zh-CN';
+  const formatter = formatterOf('abs', `${intlLocale}|${timeZone}`, () => new Intl.DateTimeFormat(intlLocale, {
     timeZone,
     month: 'numeric',
     day: 'numeric',
@@ -120,18 +153,18 @@ export function formatAbsolute(epoch: number, timeZone: string, locale: TextLoca
     hour: '2-digit',
     minute: '2-digit',
     hourCycle: 'h23',
-  });
+  }));
   return formatter.format(epoch).replace(/\s+/g, ' ');
 }
 
 /** 仅时间部分 "HH:mm"（按指定时区）。 */
 export function formatHhmm(epoch: number, timeZone: string): string {
-  const formatter = new Intl.DateTimeFormat('en-GB-u-ca-iso8601-nu-latn', {
+  const formatter = formatterOf('hhmm', timeZone, () => new Intl.DateTimeFormat('en-GB-u-ca-iso8601-nu-latn', {
     timeZone,
     hour: '2-digit',
     minute: '2-digit',
     hourCycle: 'h23',
-  });
+  }));
   return formatter.format(epoch);
 }
 
