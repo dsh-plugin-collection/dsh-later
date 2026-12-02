@@ -373,9 +373,32 @@ test('悬浮卡片：有活动定时任务时追加状态行，无任务时不�
         },
       },
     };
+    /**
+     * 会**真的通知**的会话列表桩（issue #192 第 3 条）。
+     *
+     * 旧桩写成 `subscribe: () => () => {}`——永不回调。而 `scan()` 原来每次都
+     * `summary.reload()`，所以「清空任务后追加行消失」这条断言一直靠 reload 撑着，
+     * 订阅通道根本没被测到。删掉 reload 之后它立刻红了：不是因为行为坏了，而是
+     * 因为这个桩从第一天起就没模拟生产的事实（store 的数据变化由 `list.subscribe`
+     * 驱动，见 `schedule-summary-store.ts:126`）。
+     *
+     * 现在桩真的会通知：`notifyList()` 模拟宿主列表变化，store 的订阅回调触发
+     * `reload()` → `notify()` → 我们的 `scheduleScan()`。这样测的是**端到端行为**
+     * （数据变了 → DOM 更新），而不是「scan 里有没有那一行 reload」的实现细节。
+     */
+    const listListeners = new Set();
     const sessions = {
-      list: { getSnapshot: () => stores, subscribe: () => () => {} },
+      list: {
+        getSnapshot: () => stores,
+        subscribe: (fn) => {
+          listListeners.add(fn);
+          return () => listListeners.delete(fn);
+        },
+      },
       refresh: async () => {},
+    };
+    const notifyList = () => {
+      for (const fn of [...listListeners]) fn();
     };
 
     const disposers = [];
@@ -427,7 +450,9 @@ test('悬浮卡片：有活动定时任务时追加状态行，无任务时不�
       // 生产环境由 MutationObserver / store 订阅触发重扫；本测的 MO 是惰性桩，
       // 故显式发一次 DOM 变更来驱动同一路径（与真实触发等效）。
       stores.byId[SESSION].projectionValues.userSchedules.schedules = [];
-      fireMutation();
+      // 走**生产的那条**更新通道：会话列表变化 → store 订阅回调 → scheduleScan。
+      // 不再靠 `fireMutation()` + reload 的巧合（见上面 listListeners 的注释）。
+      notifyList();
       await new Promise((r) => setTimeout(r, 150));
       assert.equal(rowsNow().length, 0, '无任务时不应残留追加行');
       assert.equal(content.children.length, 3, '无任务时应恢复为宿主原有三行');
