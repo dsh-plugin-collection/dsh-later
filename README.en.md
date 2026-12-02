@@ -281,6 +281,7 @@ Works out of the box. Adjust in **DSH Settings → Plugins → Session Scheduler
 |---|---|---|
 | Show schedule button | Whether the timer button shows on the input bar (hiding it never affects existing reminders or the dock) | Shown |
 | Show scheduled in group badge | Whether the "Scheduled" cell appears on the folded-group badge of dsh-group-status; off = **we do not register the facet**, reminders still fire | Shown |
+| Sidebar status display | The schedule mark on sidebar session rows plus the schedule line inside the session hover card. Off makes both disappear and touches not a single byte of the host DOM (the observer and timer go away with it); reminders still fire, and the pending list and panel are unaffected | Shown |
 | Max schedules per session | Max reminders allowed in one conversation | 100 |
 | Allow long prompts | Lift the 1000-character default cap | Off |
 | Custom cap | Character cap when `allowLongPrompts` is on | 1000 |
