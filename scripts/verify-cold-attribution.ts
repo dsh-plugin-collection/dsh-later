@@ -61,21 +61,24 @@ import {
   rmSync,
   symlinkSync,
   writeFileSync,
+  type Dirent,
 } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { zstdDecompressSync } from 'node:zlib';
-import { auditPluginSources } from './kernel-assembly.mjs';
+import { auditPluginSources } from './kernel-assembly.ts';
 import { KERNEL_SCOPED_PACKAGES } from '../lib/upstream-compat.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const argv = process.argv.slice(2);
-const opt = (name, dflt) => {
+const opt = (name: string, dflt: string | number): string => {
   const i = argv.indexOf(`--${name}`);
-  return i >= 0 && argv[i + 1] !== undefined && !argv[i + 1].startsWith('--') ? argv[i + 1] : dflt;
+  const value = i >= 0 ? argv[i + 1] : undefined;
+  if (value !== undefined && !value.startsWith('--')) return value;
+  return String(dflt);
 };
-const flag = (name) => argv.includes(`--${name}`);
+const flag = (name: string): boolean => argv.includes(`--${name}`);
 
 const VERSION = opt('version', '0.2.1-rc.4');
 const VERSIONS_ROOT = resolve(opt('versions-root', join(homedir(), 'dsh-versions')));
@@ -86,10 +89,111 @@ const WAIT_SECONDS = Number(opt('wait-seconds', 90));
 const KEEP_HOME = flag('keep-home');
 const HOME = resolve(opt('home', join(OUT, 'home')));
 
-/** 本文件名：phase 2 / 3 由本文件带 `--phase` 重新调用自己，保证"另一个进程"。 */
+/**
+ * 会话日志里的一条事件（原样透传 JSON，另加读取时补的定位字段）。
+ *
+ * 判据只用 `type` / `data` / `raw` / `seq` / `sessionDir`，其余字段保留是为了把
+ * 证据原样写进报告时不丢信息。
+ */
+interface ColdEvent {
+  /** 事件顺序号（内核写入的）。 */
+  seq?: number;
+  /** 事件类型（如 `agent/inbox/spliced`、`schedule/change`）。 */
+  type?: string;
+  /** 事件负载。 */
+  data?: {
+    /** 被 splice 进来的条目数。 */
+    inserted?: { length?: number } | unknown[];
+    /** `schedule/change` 的操作名。 */
+    operation?: string;
+    /** `schedule/change` 的 schedule id。 */
+    id?: string;
+  };
+  /** 原始 JSONL 行（判据用 `includes(nonce)` 做归属）。 */
+  raw: string;
+  /** 该日志所属的会话目录名。 */
+  sessionDir: string;
+  /** 日志文件绝对路径。 */
+  file: string;
+  /** 其余字段原样保留。 */
+  [key: string]: unknown;
+}
+
+/** {@link judge} 要核对的归属三要素。 */
+interface JudgeTarget {
+  /** 会话目录名。 */
+  sessionId: string;
+  /** 本用例的 nonce。 */
+  nonce: string;
+  /** 本用例的 schedule id。 */
+  scheduleId: string;
+}
+
+/** {@link judge} 的结论。 */
+interface JudgeResult {
+  /** 会话目录名。 */
+  sessionId: string;
+  /** 本用例的 nonce。 */
+  nonce: string;
+  /** 本用例的 schedule id。 */
+  scheduleId: string;
+  /** 该会话里读到的事件总数。 */
+  eventsInSession: number;
+  /** 命中 splice 判据的条数。 */
+  splicedCount: number;
+  /** 命中 dispatch 判据的条数。 */
+  dispatchCount: number;
+  /** 两个判据同时成立才算投递成功。 */
+  ok: boolean;
+  /** 前几条证据（原样截断）。 */
+  evidence: {
+    spliced: Array<{ seq: number | undefined; type: string | undefined; inserted: number; raw: string }>;
+    dispatch: Array<{ seq: number | undefined; type: string | undefined; data: unknown; raw: string }>;
+  };
+}
+
+/**
+ * 内核 boot 之后拿到的上下文（只声明本脚本实际用到的成员）。
+ *
+ * 真正的形状由 `@deepseek-ai/dsh-app-boot` 决定，但那是个**按代次下载**的可选依赖，
+ * 把它拖进类型图会让「本机没装版本树」的环境连类型检查都跑不起来。这里按用到的成员
+ * 声明，形态漂移由运行期（`verify-across-kernels` 的 mount/function 两面）兜住。
+ */
+interface BootContext {
+  /** 按会话 id 创建 agent。 */
+  agents: {
+    create(input: { sessionId: string; meta?: Record<string, unknown> }): Promise<{
+      agent?: unknown;
+    }>;
+  };
+  /** 执行命令（内核 0.2.x 的签名是 4 参：agent、命令文本、argv、signal）。 */
+  commands: {
+    execute(
+      agent: unknown,
+      command: string,
+      argv: string[],
+      signal: AbortSignal,
+    ): Promise<{ result?: { text?: unknown; kind?: unknown } }>;
+  };
+  /** 释放上下文。 */
+  dispose?(): unknown;
+}
+
+/**
+ * boot 时传入的**插件上下文**（只声明本脚本用到的成员）。
+ *
+ * 与 {@link BootContext} 是两回事：那个是 `boot()` 的返回值（宿主侧句柄），
+ * 这个是 boot 回调里给插件的注册面。
+ */
+interface BootPluginContext {
+  /** 注册一个服务/对象到内核容器。 */
+  provide(name: string, value: Record<string, unknown>): void;
+}
+
+/** 本文件名：phase 2 / 3 由本文件带 `--phase` 重新调用自己，保证"另一个进程"。 *//** 本文件名：phase 2 / 3 由本文件带 `--phase` 重新调用自己，保证"另一个进程"。 */
 const SELF = fileURLToPath(import.meta.url);
 
-const log = (...args) => console.log(...args);
+const log = (...args: unknown[]): void => console.log(...args);
 
 /**
  * 会话日志是**多帧 zstd 拼接**（每次 flush 追加一帧），而 `zstdDecompressSync` 只解第一帧。
@@ -98,16 +202,17 @@ const log = (...args) => console.log(...args);
  * 不 import 那边的实现是刻意的：本判据要能独立复跑、独立演进，而且 zstd 这个细节
  * 一旦两边共用就会"一处改坏两边一起瞎"。代价是代码重复，已在 module 注释里写明。
  */
-function unzstdAllFrames(buf) {
+function unzstdAllFrames(buf: Buffer): string {
   const MAGIC = [0x28, 0xb5, 0x2f, 0xfd];
-  const cuts = [0];
+  const cuts: number[] = [0];
   for (let i = 0; i + 4 <= buf.length; i += 1) {
     if (buf[i] === MAGIC[0] && buf[i + 1] === MAGIC[1] && buf[i + 2] === MAGIC[2] && buf[i + 3] === MAGIC[3]) cuts.push(i);
   }
-  const parts = [];
+  const parts: string[] = [];
   for (let k = 0; k < cuts.length; k += 1) {
     const from = cuts[k];
     const to = cuts[k + 1] ?? buf.length;
+    if (from === undefined) continue; // cuts 以 0 开头，这里只为类型收窄
     if (to <= from) continue;
     try {
       parts.push(zstdDecompressSync(buf.subarray(from, to)).toString('utf8'));
@@ -124,12 +229,13 @@ function unzstdAllFrames(buf) {
  * 与 `verify-across-kernels.mjs` 的 `readEvents` 同一口径，**不 import 它**：那边是
  * 跨代次矩阵的私有实现，这里的判据要能独立复跑、独立演进，耦合只会让两边都不敢改。
  */
-function readEvents(home) {
-  const events = [];
-  const stack = [home];
+function readEvents(home: string): ColdEvent[] {
+  const events: ColdEvent[] = [];
+  const stack: string[] = [home];
   while (stack.length > 0) {
     const dir = stack.pop();
-    let entries = [];
+    if (dir === undefined) break; // while 条件已保证非空，这里只为类型收窄
+    let entries: Dirent[] = [];
     try {
       entries = readdirSync(dir, { withFileTypes: true });
     } catch {
@@ -143,7 +249,7 @@ function readEvents(home) {
       }
       if (!/\.(jsonl|log)(\.zstd)?$/.test(entry.name)) continue;
       const sessionDir = basename(dir);
-      let text;
+      let text: string;
       try {
         // 内核默认把会话日志压成多帧 zstd（实测 0.2.1-rc.4 是 session.v4.jsonl.zstd）。
         // 早先这里直接跳过 .zstd，于是判定读到 0 条事件、给出一个假红 —— 已修。
@@ -153,13 +259,13 @@ function readEvents(home) {
       }
       for (const line of text.split('\n')) {
         if (!line.trim().startsWith('{')) continue;
-        let parsed;
+        let parsed: Record<string, unknown>;
         try {
-          parsed = JSON.parse(line);
+          parsed = JSON.parse(line) as Record<string, unknown>;
         } catch {
           continue;
         }
-        events.push({ ...parsed, raw: line, sessionDir, file: path });
+        events.push({ ...parsed, raw: line, sessionDir, file: path } as ColdEvent);
       }
     }
   }
@@ -167,7 +273,10 @@ function readEvents(home) {
 }
 
 /** 判据本体：只看事件形状 +「本行含本用例 nonce / 本条 schedule id」。 */
-function judge(events, { sessionId, nonce, scheduleId }) {
+function judge(
+  events: readonly ColdEvent[],
+  { sessionId, nonce, scheduleId }: JudgeTarget,
+): JudgeResult {
   const mine = events.filter((e) => e.sessionDir === sessionId);
   const spliced = mine.filter(
     (e) => e.type === 'agent/inbox/spliced' && e.raw.includes(nonce) && (e.data?.inserted?.length ?? 0) > 0,
@@ -258,7 +367,7 @@ function prepareHome() {
 }
 
 /** 起内核并 boot（与 verify-across-kernels 同一套 boot 调用）。 */
-async function bootKernel(versionRoot) {
+async function bootKernel(versionRoot: string): Promise<BootContext> {
   const bootEntry = join(versionRoot, 'node_modules', '@deepseek-ai', 'dsh-app-boot', 'lib', 'index.js');
   if (!existsSync(bootEntry)) throw new Error(`找不到 dsh-app-boot：${bootEntry}`);
   process.env.DSH_HOME = HOME;
@@ -284,7 +393,7 @@ async function bootKernel(versionRoot) {
   if (basePatch === null) throw new Error('树里找不到 @deepseek-ai/dsh-base 的 cordis.patch.yml，少一层补丁的装配不作数');
   const layers = [basePatch, join(profile, 'node_modules', 'dsh-later', 'cordis.patch.yml'), off];
   const patches = layers.flatMap((f) => (existsSync(f) ? bootModule.loadOverlayPatches('cold-attr', f) : []));
-  const ctx = await bootModule.boot('cold-attr', rootConfig, patches, (c) => {
+  const ctx = await bootModule.boot('cold-attr', rootConfig, patches, (c: BootPluginContext) => {
     c.provide('profileContext', {
       name: 'x',
       dir: profile,
@@ -412,7 +521,7 @@ async function phaseWait() {
 }
 
 /** phase 3：仅在 phase 2 判绿后才连浏览器，只产出人眼材料，不参与判定。 */
-async function phaseBrowser(playwrightDir) {
+async function phaseBrowser(playwrightDir: string | undefined): Promise<unknown> {
   const p1 = JSON.parse(readFileSync(join(OUT, 'phase1.json'), 'utf8'));
   const p2 = JSON.parse(readFileSync(join(OUT, 'phase2.json'), 'utf8'));
   if (p2.dispatchBeforeBrowser?.ok !== true) {
@@ -454,14 +563,16 @@ async function phaseBrowser(playwrightDir) {
       // 「端口通了」不等于「登录了」：没 cookie 时首页会渲染一句
       // `dsh web authentication required; reopen the URL printed by dsh web.`
       // 那也是一张能截的图，但它不是 GUI。不判这一句，phase3 就会安静地交出一张假画面。
-      const authWall = await page.evaluate(() => /authentication required/i.test(document.body?.innerText ?? ''));
+      const authWall: boolean = await page.evaluate(() => /authentication required/i.test(document.body?.innerText ?? ''));
       if (authWall) {
         guiOk = false;
         authWallSeen = true;
       }
       await page.evaluate(() => {
-        const label = (b) => (b.textContent || '').trim();
-        [...document.querySelectorAll('button')].find((b) => label(b) === 'Continue' || label(b) === '继续')?.click();
+        const label = (b: Element): string => (b.textContent || '').trim();
+        const buttons = [...document.querySelectorAll('button')];
+        const hit = buttons.find((b) => label(b) === 'Continue' || label(b) === '继续') as { click?: () => void } | undefined;
+        hit?.click?.();
       });
       await page.waitForTimeout(2000);
       await page.screenshot({ path: shot });
@@ -495,7 +606,6 @@ async function phaseBrowser(playwrightDir) {
     guiRendered: guiOk,
     authWallSeen,
     shots,
-    /** 仅供对照：连浏览器**之后**的计数。为 true 不代表 phase2 成立。 */
     countsAfterBrowser: { spliced: after.splicedCount, dispatch: after.dispatchCount },
     note: '本阶段不参与判定（issue #144：判定只认 phase2 的 dispatchBeforeBrowser）',
   };
@@ -506,17 +616,21 @@ async function phaseBrowser(playwrightDir) {
 
 /* ------------------------------------------------------------------ main */
 
-async function main() {
+async function main(): Promise<unknown> {
   const phase = opt('phase', 'all');
   mkdirSync(OUT, { recursive: true });
   if (phase === 'create') return phaseCreate();
   if (phase === 'wait') return phaseWait();
-  if (phase === 'browser') return phaseBrowser(opt('playwright-module'));
+  // `opt` 一律返回 string；空串表示调用方没给，按「未指定」交给 phaseBrowser。
+  if (phase === 'browser') {
+    const playwrightDir = opt('playwright-module', '');
+    return phaseBrowser(playwrightDir === '' ? undefined : playwrightDir);
+  }
 
   log(`冷投递可归因判据（issue #144）· 内核 ${VERSION} · 输出 ${OUT}`);
   // 三个阶段各起一个**独立进程**：phase2 必须是「没有任何内核进程活着」的时刻，
   // 否则它读到的东西就可能来自本进程自己的补投。
-  const run = (args) => {
+  const run = (args: string[]): void => {
     const r = spawnSync(process.execPath, [SELF, ...args], { encoding: 'utf8', stdio: 'inherit' });
     if (r.status !== 0) throw new Error(`phase 退出码 ${r.status}：${args.join(' ')}`);
   };
@@ -558,10 +672,11 @@ async function main() {
   if (!KEEP_HOME) {
     const keep = join(OUT, 'session-log');
     mkdirSync(keep, { recursive: true });
-    const stack = [HOME];
+    const stack: string[] = [HOME];
     while (stack.length > 0) {
       const dir = stack.pop();
-      let entries = [];
+      if (dir === undefined) break; // 同上，仅类型收窄
+      let entries: Dirent[] = [];
       try {
         entries = readdirSync(dir, { withFileTypes: true });
       } catch {
@@ -599,7 +714,39 @@ async function main() {
   process.exit(caught ? 0 : 1);
 }
 
-main().catch((error) => {
-  console.error(error);
-  process.exit(1);
-});
+/**
+ * 判断本模块是否应该执行 CLI 分支。
+ *
+ * 不能只比 `import.meta.url === argv[1]`：迁移期 `scripts/x.mjs` 是一行再导出 shim
+ * （`export * from './x.ts'`），此时 `argv[1]` 指向 **shim**，而被求值的是 `.ts` 本体，
+ * 两者的 `import.meta.url` 不同 —— 直接比会让 `node scripts/x.mjs` **静默退出、什么都
+ * 不做**（实测踩到：`check:lib-reach` 打不出结论但退出码 0，是最坏的形状）。
+ *
+ * 所以同时认两种身份：
+ *  1. 本体被 `node scripts/x.ts` 直接执行；
+ *  2. 本体是 shim 的**目标**（`argv[1]` 的 `.mjs` 改成 `.ts` 后与本模块同名）。
+ *
+ * @param moduleUrl 本模块的 `import.meta.url`。
+ * @param argv1 `process.argv[1]`。
+ * @returns 是否作为脚本入口运行。
+ */
+function isScriptEntry(moduleUrl: string, argv1: string | undefined): boolean {
+  if (argv1 === undefined) return false;
+  const self = pathToFileURL(resolve(argv1)).href;
+  if (moduleUrl === self) return true;
+  // shim 形态：`x.mjs` → `x.ts`（同一目录、同一基名）。
+  const asSource = new URL(moduleUrl).href.replace(/\.ts$/, '.mjs');
+  return asSource === self;
+}
+
+// 只在被当作脚本直接运行时执行。
+//
+// ⚠️ 本文件**不能**被 import：`main()` 会真的起内核、写 home、跑 90s 的 phase2。
+// 原先它是无条件执行的（转 TS 前也是这样），于是任何 `import './verify-cold-attribution.js'`
+// 都会真的启动一轮冷投递验证——实测一次就这么发生过。这里加 guard，让 import 保持零副作用。
+if (isScriptEntry(import.meta.url, process.argv[1])) {
+  main().catch((error) => {
+    console.error(error);
+    process.exit(1);
+  });
+}
