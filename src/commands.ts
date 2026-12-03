@@ -240,19 +240,6 @@ export interface ScheduleSyntaxOptions {
   readonly locale?: string;
 }
 
-/**
- * 关闭高级语法时的统一提示（**兼容导出**，恒为中文）。
- *
- * 为什么保留而不是删掉：`docs/ui/08-microcopy.md` 与 `CHANGELOG.md` 按名字引用它，
- * 删常量会牵出作用域外的文档改动，收益不值风险。
- *
- * 为什么它是「恒为中文」而不是「跟随 locale」：它是个**模块级常量**，在任何 locale
- * 作用域之外求值；让它跟随语言只能做成函数，那就等于改了对外的符号形状。
- * 真正的回执（`parseScheduleInput` 被拒时）走 `tr().parseAdvancedDisabled`，
- * 跟随宿主语言；这个常量只留给文档与依赖它的旧调用方。
- */
-export const ADVANCED_SYNTAX_DISABLED: string = hostDictFor('zh').parseAdvancedDisabled;
-
 /** 该时间写法是否属于高级语法（等间隔重复 / 相对序列 / 绝对锚点序列）。 */
 function isMultiForm(target: TargetMatch['target']): boolean {
   return target.kind === 'repeats' || target.kind === 'sequence' || target.kind === 'chain';

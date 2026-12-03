@@ -18,8 +18,6 @@ import type { zh } from './settings.js';
 const dict: { [K in keyof typeof zh]: string } = {
   title: 'Recordatorios programados',
   description: 'Configura los parámetros de los recordatorios programados dentro de la sesión.',
-  pendingBadge: 'Sin guardar',
-  expand: 'Mostrar ajustes',
   collapse: 'Ocultar ajustes',
   readOnly: 'Los ajustes de esta instalación son de solo lectura.',
   sectionDisplay: 'Visualización',

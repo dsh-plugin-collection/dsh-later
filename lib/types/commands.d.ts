@@ -52,7 +52,6 @@ export interface ScheduleSyntaxOptions {
     readonly advancedSyntax?: boolean;
     readonly locale?: string;
 }
-export declare const ADVANCED_SYNTAX_DISABLED: string;
 export declare const MAX_OCCURRENCES = 10;
 export declare const MIN_OCCURRENCE_INTERVAL_SECONDS = 60;
 type ResolvedTarget = {

@@ -39,7 +39,6 @@ const dict: { [K in keyof typeof zh]: string } = {
   cmdSteerDesc: 'Отправить сейчас: немедленно передаёт agent напоминание с указанным id (только one-shot; внутренний канал GUI).',
   errEmptyPrompt: 'Содержимое напоминания не может быть пустым.',
   errInvalidSelector: 'Нужно указать одно из after_seconds, at или every_seconds.',
-  errMultipleSelectors: 'Можно указать только одно из after_seconds, at или every_seconds.',
   errNotFuture: 'Время должно быть в будущем.',
   errTimeOutOfRange: 'Время выходит за допустимый диапазон.',
   errFrequencyTooHigh: 'Слишком высокая частота.',
@@ -48,10 +47,8 @@ const dict: { [K in keyof typeof zh]: string } = {
   errScheduleNotFound: 'Напоминание не существует.',
   errAlreadyOverdue: 'Напоминание уже просрочено.',
   errQuotaExceeded: 'Достигнут предел задач ({max} шт.).',
-  errPersistenceUncertain: 'Сохранение не подтверждено.',
   errUnsupportedKind: 'Неподдерживаемый тип операции.',
   errNotPaused: 'Напоминание не приостановлено.',
-  errInternalError: 'Операция не выполнена.',
   warnSchedulerNotArmed: 'Внимание: в этой сессии планировщик не подключён, поэтому напоминание НЕ сработает. Перезапустите процесс хоста или откройте новую сессию и создайте его заново (сессии, существовавшие до горячей перезагрузки плагина, могут не подключиться повторно).',
 
   // ─── 工具错误回执（task-7，src/user-tools.ts）— machine-translated block ──

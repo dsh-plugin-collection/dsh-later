@@ -39,7 +39,6 @@ const dict: { [K in keyof typeof zh]: string } = {
   cmdSteerDesc: 'Enviar agora: entrega imediatamente ao agent o lembrete com o id indicado (somente one-shot; canal interno da GUI).',
   errEmptyPrompt: 'O conteúdo do lembrete não pode ficar vazio.',
   errInvalidSelector: 'É preciso fornecer um de after_seconds, at ou every_seconds.',
-  errMultipleSelectors: 'Só é possível fornecer um de after_seconds, at ou every_seconds.',
   errNotFuture: 'A hora precisa estar no futuro.',
   errTimeOutOfRange: 'A hora está fora do intervalo permitido.',
   errFrequencyTooHigh: 'A frequência é alta demais.',
@@ -48,10 +47,8 @@ const dict: { [K in keyof typeof zh]: string } = {
   errScheduleNotFound: 'O lembrete não existe.',
   errAlreadyOverdue: 'O lembrete já venceu.',
   errQuotaExceeded: 'Limite de tarefas atingido ({max} itens).',
-  errPersistenceUncertain: 'Persistência incerta.',
   errUnsupportedKind: 'Tipo de operação não suportado.',
   errNotPaused: 'O lembrete não está pausado.',
-  errInternalError: 'A operação falhou.',
   warnSchedulerNotArmed: 'Atenção: esta sessão não tem o agendador montado, então este lembrete NÃO vai disparar. Reinicie o processo do host ou abra uma sessão nova e recrie-o (sessões que existiam antes de um recarregamento a quente do plugin podem não ser remontadas).',
 
   // ─── 工具错误回执（task-7，src/user-tools.ts）— machine-translated block ──

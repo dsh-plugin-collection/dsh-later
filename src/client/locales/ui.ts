@@ -78,8 +78,6 @@ export const zh = {
   /** 主动插话发送：立即把提醒内容推给 agent（QueueDock「插话发送」语义） */
   steerTask: '插话发送',
   steerAlreadySent: '已插话',
-  steerFailed: '插话失败：{message}',
-  steerUnsupportedKind: '周期提醒暂不支持插话',
   /** 投递未确认（宿主保留条目，可重试） */
   steerUnconfirmed: '投递未确认，提醒已保留，可重试',
   steerRetry: '重试',
@@ -87,8 +85,6 @@ export const zh = {
   pauseTask: '暂停提醒',
   resumeTask: '恢复提醒',
   pausedLabel: '已暂停',
-  pauseFailed: '暂停失败：{message}',
-  resumeFailed: '恢复失败：{message}',
   pauseUnsupportedKind: '仅支持暂停「再等 N 分钟」类提醒',
   /** dock 折叠头计数（QueueDock「N 条排队消息」样式） */
   panelCount: '{n} 条定时提醒',
@@ -223,16 +219,12 @@ const en: { [K in keyof typeof zh]: string } = {
   editErrCommandFailed: 'Command failed',
   steerTask: 'Send now',
   steerAlreadySent: 'Steered',
-  steerFailed: 'Steer failed: {message}',
-  steerUnsupportedKind: 'Recurring reminders can\'t be steered',
   /** Delivery unconfirmed (host kept the item; retryable) */
   steerUnconfirmed: 'Delivery unconfirmed — reminder kept, you can retry',
   steerRetry: 'Retry',
   pauseTask: 'Pause reminder',
   resumeTask: 'Resume reminder',
   pausedLabel: 'Paused',
-  pauseFailed: 'Pause failed: {message}',
-  resumeFailed: 'Resume failed: {message}',
   pauseUnsupportedKind: 'Only "wait N minutes" (after) reminders can be paused',
   panelCount: '{n} scheduled reminders',
   countdownLeft: 'in',

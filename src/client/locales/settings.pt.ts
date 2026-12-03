@@ -18,8 +18,6 @@ import type { zh } from './settings.js';
 const dict: { [K in keyof typeof zh]: string } = {
   title: 'Lembretes agendados',
   description: 'Configure os parâmetros dos lembretes agendados dentro da sessão.',
-  pendingBadge: 'Não salvo',
-  expand: 'Mostrar configurações',
   collapse: 'Ocultar configurações',
   readOnly: 'As configurações desta instalação são somente leitura.',
   sectionDisplay: 'Exibição',

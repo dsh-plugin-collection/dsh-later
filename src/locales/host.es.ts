@@ -39,7 +39,6 @@ const dict: { [K in keyof typeof zh]: string } = {
   cmdSteerDesc: 'Enviar ahora: entrega de inmediato al agent el recordatorio con el id indicado (solo one-shot; canal interno de la GUI).',
   errEmptyPrompt: 'El contenido del recordatorio no puede estar vacío.',
   errInvalidSelector: 'Debes proporcionar uno de after_seconds, at o every_seconds.',
-  errMultipleSelectors: 'Solo puedes proporcionar uno de after_seconds, at o every_seconds.',
   errNotFuture: 'La hora debe estar en el futuro.',
   errTimeOutOfRange: 'La hora está fuera del rango permitido.',
   errFrequencyTooHigh: 'La frecuencia es demasiado alta.',
@@ -48,10 +47,8 @@ const dict: { [K in keyof typeof zh]: string } = {
   errScheduleNotFound: 'El recordatorio no existe.',
   errAlreadyOverdue: 'El recordatorio ya venció.',
   errQuotaExceeded: 'Se alcanzó el límite de tareas ({max} elementos).',
-  errPersistenceUncertain: 'Persistencia incierta.',
   errUnsupportedKind: 'Tipo de operación no admitido.',
   errNotPaused: 'El recordatorio no está en pausa.',
-  errInternalError: 'La operación falló.',
   warnSchedulerNotArmed: 'Aviso: esta sesión no tiene el planificador montado, así que este recordatorio NO se activará. Reinicia el proceso del host o abre una sesión nueva y vuelve a crearlo (las sesiones que ya existían antes de una recarga en caliente del plugin pueden no remontarse).',
 
   // ─── 工具错误回执（task-7，src/user-tools.ts）— machine-translated block ──

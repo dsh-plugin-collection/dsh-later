@@ -39,7 +39,6 @@ const dict: { [K in keyof typeof zh]: string } = {
   cmdSteerDesc: 'Envoyer maintenant : transmet immédiatement à l’agent le rappel dont l’id est indiqué (one-shot uniquement ; canal interne de l’interface).',
   errEmptyPrompt: 'Le contenu du rappel ne peut pas être vide.',
   errInvalidSelector: 'Il faut fournir l’un de after_seconds, at ou every_seconds.',
-  errMultipleSelectors: 'Un seul de after_seconds, at ou every_seconds peut être fourni.',
   errNotFuture: 'L’heure doit être dans le futur.',
   errTimeOutOfRange: 'L’heure est hors de la plage autorisée.',
   errFrequencyTooHigh: 'La fréquence est trop élevée.',
@@ -48,10 +47,8 @@ const dict: { [K in keyof typeof zh]: string } = {
   errScheduleNotFound: 'Le rappel n’existe pas.',
   errAlreadyOverdue: 'Le rappel est déjà échu.',
   errQuotaExceeded: 'Limite de tâches atteinte ({max} éléments).',
-  errPersistenceUncertain: 'Persistance incertaine.',
   errUnsupportedKind: 'Type d’opération non pris en charge.',
   errNotPaused: 'Le rappel n’est pas en pause.',
-  errInternalError: 'L’opération a échoué.',
   warnSchedulerNotArmed: 'Attention : aucun planificateur n’est monté dans cette session, ce rappel ne se déclenchera donc PAS. Redémarrez le processus hôte ou ouvrez une nouvelle session et recréez-le (les sessions qui existaient avant un rechargement à chaud de l’extension peuvent ne pas se remonter).',
 
   // ─── 工具错误回执（task-7，src/user-tools.ts）— machine-translated block ──

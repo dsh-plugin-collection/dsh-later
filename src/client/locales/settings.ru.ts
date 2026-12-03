@@ -18,8 +18,6 @@ import type { zh } from './settings.js';
 const dict: { [K in keyof typeof zh]: string } = {
   title: 'Запланированные напоминания',
   description: 'Настройки запланированных напоминаний внутри сессии.',
-  pendingBadge: 'Не сохранено',
-  expand: 'Показать настройки',
   collapse: 'Скрыть настройки',
   readOnly: 'Настройки этой установки доступны только для чтения.',
   sectionDisplay: 'Отображение',
