@@ -1,0 +1,116 @@
+/**
+ * 测试共享桩件：**假的 `Agent`**（8 个测试文件原先各写了一份）。
+ *
+ * ## 收成一份的理由
+ *
+ * 原先有三种互不相同的写法同时存在：
+ *  - `class FakeAgent`（`later-attachments` / `slash-command-input`），带 `messages`/
+ *    `steered` 台账与 `followup`/`steer`/`whenIdle`/`runMaintenance`；
+ *  - 裸对象 `{ id, session, ctx: {} }`（`pause` / `user-tools` / `edit-uid-resolution` /
+ *    `user-tools-i18n`）；
+ *  - 内联在 `fakeAgent()` 里的对象字面量（`command-i18n` / `user-tools-prompt-limits`）。
+ *
+ * 三者对被测代码的契约并不一致 —— 比如 `later-attachments` 的 `followup`/`steer` 会把
+ * `user/message` **回写进会话**（送达确认路径真的读得到），而 `slash-command-input` 的
+ * 只记账不回写。这种差异此前没有名字，只能靠逐文件读代码才能发现；现在它是
+ * {@link FakeAgentOptions.echo} 这一项显式开关。
+ *
+ * ## 与真 `Agent` 的关系（刻意的）
+ *
+ * 真 `Agent`（`@deepseek-ai/dsh-agent`）有 `options`/`model`/`inbox`/`status`…
+ * 一大串成员。被测代码在测试里只走这几条：`id`、`session`、`followup`、`steer`、
+ * `whenIdle`、`runMaintenance`，外加 `ctx`（本仓 `Agent` 形状之外的自定义体）。
+ * 所以这里是 `Partial<Agent>` 的**明确子集**，转型集中在 {@link asAgent} 一处。
+ *
+ * 为什么不用 `implements Agent`：那要求把 `inbox`/`status`/`model` 等也造出来，
+ * 而造出来的假 `inbox` 就是「半成品假件冒充真实接口」。测试的价值是捕获回归，
+ * 不是自身类型完美 —— 这里选择诚实的最小面。
+ *
+ * @module tests/helpers/fake-agent
+ */
+import { FakeSession } from './fake-session.ts';
+
+/** 宿主消息的宽松形状（测试只关心 `content`/`id`）。 */
+export interface FakeMessage {
+  content?: unknown;
+  id?: string;
+  [key: string]: unknown;
+}
+
+/** `new FakeAgent(...)` 的选项。 */
+export interface FakeAgentOptions {
+  id?: string;
+  session?: FakeSession;
+  /**
+   * `followup`/`steer` 是否把 `user/message` 回写进会话。
+   *
+   * `later-attachments` 走的是「送达确认」路径（{@link FakeSession.append} 写进去的
+   * 事件被 `delivery` 读回来判已确认），那一类是 `true`；只验入参落账的用 `false`。
+   */
+  echo?: boolean;
+  /** 部分测试把 `ctx` 挂在 agent 上（本仓自定义形状），默认空对象。 */
+  ctx?: Record<string, unknown>;
+}
+
+/**
+ * 假 `Agent`：`id` / `session` / `messages` / `steered` + 六个被测方法。
+ *
+ * `messages` 与 `steered` 是**入参台账**（测试断言「交付成了什么」），与是否回写会话
+ * 无关；`echo: true` 只是额外把消息写进 `session`。
+ */
+export class FakeAgent {
+  readonly id: string;
+  readonly session: FakeSession;
+  readonly messages: FakeMessage[];
+  readonly steered: FakeMessage[];
+  readonly ctx: Record<string, unknown>;
+  readonly echoIntoSession: boolean;
+
+  constructor(options: FakeAgentOptions = {}) {
+    this.id = options.id ?? 'agent-fake';
+    this.session = options.session ?? new FakeSession();
+    this.echoIntoSession = options.echo ?? false;
+    this.ctx = options.ctx ?? {};
+    this.messages = [];
+    this.steered = [];
+  }
+
+  /** 把消息回写成会话里的 `user/message`（仅供送达确认路径）。 */
+  #echo(message: FakeMessage): void {
+    this.session.append('user/message', {
+      content: message.content,
+      source: { kind: 'user' },
+      role: 'user',
+      id: message.id,
+    });
+  }
+
+  followup(message: FakeMessage): void {
+    this.messages.push(message);
+    if (this.echoIntoSession) this.#echo(message);
+  }
+
+  steer(message: FakeMessage): void {
+    this.steered.push(message);
+    if (this.echoIntoSession) this.#echo(message);
+  }
+
+  /** 假件永远「已经空闲」，被测的等待直接放行。 */
+  async whenIdle(): Promise<void> {}
+
+  /** 直接同步跑掉维护作业（真宿主会排队调度）。 */
+  async runMaintenance<T>(job: () => T): Promise<T> {
+    return job();
+  }
+}
+
+/**
+ * 把桩件交给**期望真 `Agent`** 的被测 API。
+ *
+ * 放宽理由：本桩件只实现测试路径用到的 id/session/followup/steer/whenIdle/
+ * runMaintenance（外加本仓自定义的 ctx）；真 Agent 的 options/model/inbox/status
+ * 等不参与被测逻辑，不伪造。
+ */
+export function asAgent(agent: FakeAgent): any {
+  return agent as unknown as any;
+}

@@ -23,18 +23,20 @@ import {
 } from '../lib/commands.js';
 import { getOwnership } from '../lib/ownership-store.js';
 import { freshOwnershipDir } from './helpers/ownership-state.ts';
+import { FakeAgent, asAgent } from './helpers/fake-agent.ts';
+import { FakeSession, asSession } from './helpers/fake-session.ts';
 
 const NOW = Date.parse('2026-10-13T06:00:00.000Z');
 const TZ = 'Asia/Shanghai';
 
 /** 取多次写法的累计秒数（单条写法同样返回长度为 1 的数组）。 */
-function secondsOf(raw) {
+function secondsOf(raw: string) {
   const r = parseScheduleInput(`${raw} 内容`, NOW, TZ);
   if (!r.ok) throw new Error(`unexpected error for ${raw}: ${r.error}`);
-  return r.targets.map((t) => (t.kind === 'after' ? t.afterSeconds : -1));
+  return r.targets.map((t: any) => (t.kind === 'after' ? t.afterSeconds : -1));
 }
 
-function errorOf(raw) {
+function errorOf(raw: string) {
   const r = parseScheduleInput(`${raw} 内容`, NOW, TZ);
   assert.ok(!r.ok, `应当拒绝：${raw}`);
   return r.error;
@@ -133,45 +135,8 @@ test('parseScheduleSpec（GUI 单次通道）明确拒绝多次写法', () => {
 
 // ── 3. 端到端：命令真的建出 N 条 ────────────────────────────────────────────
 
-let fakeSessionSeq = 0;
-
-class FakeSession {
-  constructor() {
-    this.header = { id: `session-occurrences-${++fakeSessionSeq}`, seedLength: 0 };
-    this.events = [];
-    this.appended = [];
-  }
-
-  append(type, data) {
-    const event = { type, seq: this.events.length, time: Date.now(), data };
-    this.events.push(event);
-    this.appended.push(event);
-    return event;
-  }
-}
-
-class FakeAgent {
-  constructor(session = new FakeSession()) {
-    this.id = 'agent-occurrences';
-    this.session = session;
-    this.messages = [];
-    this.steered = [];
-  }
-
-  followup(message) {
-    this.messages.push(message);
-  }
-
-  steer(message) {
-    this.steered.push(message);
-  }
-
-  async whenIdle() {}
-
-  async runMaintenance(job) {
-    return job();
-  }
-}
+// 假件已收到 `tests/helpers/`（FakeSession / FakeAgent 各只此一份，见两文件头注释）。
+// 这里用 `asSession` / `asAgent` 转型交出去：放宽点集中在一处，不在每个用例里。
 
 /** 命令 handler 只用到 sessions.flush；附件走 invocation 参数（可信通道）。 */
 const commandCtx = { sessions: { flush: async () => true } };
@@ -181,14 +146,14 @@ const IMG = (id = 'att-1') => ({
   attachment: { attachmentId: id, mediaType: 'image/png', bytes: 128, width: 4, height: 4 },
 });
 
-function defOf(name, maxSchedules = 100) {
+function defOf(name: string, maxSchedules = 100) {
   const defs = userScheduleCommands(commandCtx, maxSchedules, () => {});
-  return defs.find((d) => d.name === name);
+  return defs.find((d: { name: string }) => d.name === name);
 }
 
-function createdEvents(agent) {
+function createdEvents(agent: FakeAgent) {
   return agent.session.appended.filter(
-    (e) => e.type === 'schedule/change' && e.data?.operation === 'create',
+    (e) => e.type === 'schedule/change' && (e.data as any)?.operation === 'create',
   );
 }
 
@@ -304,13 +269,13 @@ test('多次写法仍需非空内容，且拒绝时一个事件都不写', async
 // 基准 NOW = 2026-10-13T06:00Z（Asia/Shanghai 14:00）。绝对时刻锚点受既有
 // 「今天已过则顺延」规则影响：`10:00` 落到 10-14、`0821` 落到明年，都是预期。
 
-const atOf = (raw, now = NOW, tz = TZ) => {
+const atOf = (raw: string, now = NOW, tz = TZ) => {
   const r = parseScheduleInput(`${raw} 内容`, now, tz);
   if (!r.ok) throw new Error(`unexpected error for ${raw}: ${r.error}`);
-  return r.targets.map((t) => (t.kind === 'at' ? `${t.at.date} ${t.at.time.slice(0, 5)}` : `+${t.afterSeconds}s`));
+  return r.targets.map((t: any) => (t.kind === 'at' ? `${t.at.date} ${t.at.time.slice(0, 5)}` : `+${t.afterSeconds}s`));
 };
 
-const chainErrorOf = (raw, now = NOW, tz = TZ) => {
+const chainErrorOf = (raw: string, now = NOW, tz = TZ) => {
   const r = parseScheduleInput(`${raw} 内容`, now, tz);
   assert.ok(!r.ok, `应当拒绝：${raw}`);
   return r.error;
@@ -415,10 +380,11 @@ test('/later 明天9点+1h：建出 2 条 at 记录，间隔一小时，内容�
   assert.equal(created.length, 2);
   assert.deepEqual(created.map((e) => e.data.schedule.kind), ['at', 'at']);
   const stamps = created.map((e) => Date.parse(e.data.schedule.scheduledAt));
-  assert.equal((stamps[1] - stamps[0]) / 3600000, 1, '锚点 +1h 就是相差一小时');
-  assert.ok(stamps[0] > Date.now(), '首条必须在未来');
+  // `created.length === 2` 已在上文断言，这里按下标取第 1/第 2 条是安全的。
+  assert.equal((stamps[1]! - stamps[0]!) / 3600000, 1, '锚点 +1h 就是相差一小时');
+  assert.ok(stamps[0]! > Date.now(), '首条必须在未来');
   for (const event of created) {
-    const entry = getOwnership(agent.session.header.id, event.data.schedule.id);
+    const entry = getOwnership(agent.session.header.id, event.data.schedule.id)!;
     assert.equal(entry.delivery, 'user');
     assert.equal(entry.attachments?.[0].attachment.attachmentId, 'att-chain');
   }
@@ -465,7 +431,7 @@ test('/later handler：开关来自 settings，关闭时一条事件都不写', 
   freshOwnershipDir();
   const agent = new FakeAgent();
   const defs = userScheduleCommands(commandCtx, () => ({ maxSchedules: 100, advancedSyntax: false }), () => {});
-  const result = await defs.find((d) => d.name === 'later').handler({
+  const result = await defs.find((d: any) => d.name === 'later').handler({
     commandId: 'c8',
     agent,
     rawInput: '+1h*3 喝水',
@@ -479,7 +445,7 @@ test('/later handler：开关来自 settings，关闭时一条事件都不写', 
   // 同一个 agent 换回默认（getter 省略该字段 = 开），写法应正常展开
   const onDefs = userScheduleCommands(commandCtx, () => ({ maxSchedules: 100 }), () => {});
   const onAgent = new FakeAgent();
-  const onResult = await onDefs.find((d) => d.name === 'later').handler({
+  const onResult = await onDefs.find((d: any) => d.name === 'later').handler({
     commandId: 'c9',
     agent: onAgent,
     rawInput: '+1h*3 喝水',

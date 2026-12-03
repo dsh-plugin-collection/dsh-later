@@ -40,6 +40,37 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+/** 一次构建的收尾结果（`spawnSync` 的 status/signal 与两路输出）。 */
+export interface BuildResult {
+  status: number | null;
+  signal: string | null;
+  stdout: string;
+  stderr: string;
+}
+
+/** {@link runBuildIn} 的可选项。 */
+export interface BuildOptions {
+  argv?: string[];
+  env?: Record<string, string>;
+  timeout?: number;
+}
+
+/**
+ * {@link stageBuildableTree} 交出的夹具句柄。
+ *
+ * `path`/`read`/`write` 都以**暂存树内**的相对路径为参数；`runBuild` 在隔离环境里
+ * 跑一次 `build.mjs`；`dispose` 删掉整棵暂存树。
+ */
+export interface StagedTree {
+  dir: string;
+  path: (rel: string) => string;
+  read: (rel: string) => string;
+  write: (rel: string, content: string) => void;
+  injectTypeError: (rel: string, marker: string) => string;
+  runBuild: (argv?: string[], extraEnv?: Record<string, string>) => BuildResult;
+  dispose: () => void;
+}
+
 /**
  * 本环境能不能真跑构建（缺 esbuild/typescript 时整组端到端用例跳过）。
  *
@@ -48,7 +79,7 @@ import { join } from 'node:path';
  * @param {string} repoRoot - 仓库根。
  * @returns {boolean} 能否构建。
  */
-export function canBuild(repoRoot) {
+export function canBuild(repoRoot: string): boolean {
   return existsSync(join(repoRoot, 'node_modules/esbuild')) && existsSync(join(repoRoot, 'node_modules/typescript'));
 }
 
@@ -73,7 +104,7 @@ export function canBuild(repoRoot) {
  *   dispose: () => void,
  * }} 夹具句柄。
  */
-export function stageBuildableTree(repoRoot, purpose) {
+export function stageBuildableTree(repoRoot: string, purpose: string): StagedTree {
   const dir = mkdtempSync(join(tmpdir(), `dsh-later-${purpose}-`));
   for (const rel of ['build.mjs', 'tsconfig.json', 'tsconfig.client.json', 'package.json']) {
     cpSync(join(repoRoot, rel), join(dir, rel));
@@ -86,9 +117,9 @@ export function stageBuildableTree(repoRoot, purpose) {
   symlinkSync(join(repoRoot, 'node_modules'), join(dir, 'node_modules'), 'dir');
   mkdirSync(join(dir, 'lib'), { recursive: true });
 
-  const path = (rel) => join(dir, rel);
-  const read = (rel) => readFileSync(path(rel), 'utf8');
-  const write = (rel, content) => writeFileSync(path(rel), content);
+  const path = (rel: string): string => join(dir, rel);
+  const read = (rel: string): string => readFileSync(path(rel), 'utf8');
+  const write = (rel: string, content: string): void => writeFileSync(path(rel), content);
 
   return {
     dir,
@@ -105,7 +136,7 @@ export function stageBuildableTree(repoRoot, purpose) {
      * @param {string} marker - 写进文件头的标记（断言里按它认人）。
      * @returns {string} 该文件的相对路径。
      */
-    injectTypeError(rel, marker) {
+    injectTypeError(rel: string, marker: string): string {
       const abs = path(rel);
       const slash = abs.lastIndexOf('/');
       if (slash >= 0) mkdirSync(abs.slice(0, slash), { recursive: true });
@@ -123,7 +154,7 @@ export function stageBuildableTree(repoRoot, purpose) {
      * @param {Record<string, string>} [extraEnv] - 额外环境变量（要开闸的用例显式传）。
      * @returns {{ status: number | null, signal: string | null, stdout: string, stderr: string }}
      */
-    runBuild(argv = [], extraEnv = {}) {
+    runBuild(argv: string[] = [], extraEnv: Record<string, string> = {}): BuildResult {
       return runBuildIn(dir, repoRoot, { argv, env: extraEnv });
     },
     dispose() {
@@ -144,7 +175,7 @@ export function stageBuildableTree(repoRoot, purpose) {
  * @param {{ argv?: string[], env?: Record<string, string>, timeout?: number }} [options]
  * @returns {{ status: number | null, signal: string | null, stdout: string, stderr: string }}
  */
-export function runBuildIn(cwd, repoRoot, options = {}) {
+export function runBuildIn(cwd: string, repoRoot: string, options: BuildOptions = {}): BuildResult {
   const home = join(cwd, 'fake-home');
   mkdirSync(home, { recursive: true });
   const result = spawnSync(process.execPath, ['build.mjs', ...(options.argv ?? [])], {
@@ -179,7 +210,7 @@ export function runBuildIn(cwd, repoRoot, options = {}) {
  * @param {Iterable<{ dispose: () => void }>} staged - 本文件 stage 出来的夹具。
  * @returns {void}
  */
-export function disposeAll(staged) {
+export function disposeAll(staged: Iterable<{ dispose: () => void }>): void {
   for (const tree of staged) {
     try {
       tree.dispose();
