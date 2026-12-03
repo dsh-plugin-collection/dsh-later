@@ -461,12 +461,11 @@ test('插话：直接传日志 scheduleId 仍然可用（向后兼容）', async
 test('本地批次 framing 的固定来源行与上游 dsh-schedule 一致', () => {
   const now = Date.now();
   const upstreamSingle = renderReminderFraming({
-    id: 'probe-1',
-    kind: 'after',
+    // 上游签名只要三个字段：`{ id, prompt, scheduledAt }`（`id` 是 branded `ScheduleId`，
+    // 测试给一个形状对得上的占位值即可）。
+    id: 'probe-1' as any,
     prompt: 'x',
-    afterSeconds: 60,
     scheduledAt: new Date(now + 60_000).toISOString(),
-    title: 'x',
   });
   // 上游 framing 第二行即固定来源行（首行是 [SCHEDULE REMINDER] 标签）
   const upstreamOriginLine = upstreamSingle.split('\n')[1] as string;
