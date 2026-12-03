@@ -59,7 +59,7 @@ export interface FakeSessionHeader {
   seedLength: number;
 }
 
-/** `new FakeSession(...)` 的参数：种子事件数组，或 `(seedLength, seedEvents)`。 */
+/** 种子事件数组（`type`/`data` 由写入方给，`seq`/`time` 缺省时自动补齐）。 */
 export type FakeSessionSeed = readonly Partial<FakeSessionEvent>[];
 
 let defaultSeq = 0;
@@ -79,10 +79,15 @@ export class FakeSession {
   /** 本次生命周期内追加的事件（有的文件用它验「到底写了什么」，没有则省略）。 */
   readonly appended: FakeSessionEvent[];
 
-  constructor(seedOrLength: FakeSessionSeed | number = [], seedEvents: FakeSessionSeed = []) {
+  constructor(seedOrLength: FakeSessionSeed | number | string = [], seedEvents: FakeSessionSeed = []) {
+    // 三种既有构造形状：
+    //  - 数组                       → 种子事件，seedLength 0；
+    //  - (seedLength, seedEvents)   → 显式继承前缀长度；
+    //  - 字符串                     → 显式 session id（投递/所有权路径要按 id 读 sidecar）。
+    const id = typeof seedOrLength === 'string' ? seedOrLength : `session-fake-${++defaultSeq}`;
     const seedLength = typeof seedOrLength === 'number' ? seedOrLength : 0;
-    const seed = typeof seedOrLength === 'number' ? seedEvents : seedOrLength;
-    this.header = { id: `session-fake-${++defaultSeq}`, seedLength };
+    const seed = typeof seedOrLength === 'string' || typeof seedOrLength === 'number' ? seedEvents : seedOrLength;
+    this.header = { id, seedLength };
     // 种子事件补齐 `seq`/`time`，与内核「事件带顺序号」的形状一致；`data` 原样。
     this.events = seed.map((event, index) => ({
       type: event.type ?? '',

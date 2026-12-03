@@ -40,6 +40,8 @@ import { hostDicts, hostDictFor, hostFormat } from '../lib/locales/host.js';
 import { ScheduleInputError } from '@deepseek-ai/dsh-schedule';
 import { LOCALE_IDS } from '../lib/locales/locale-id.js';
 import { freshOwnershipDir } from './helpers/ownership-state.ts';
+import { FakeAgent, asAgent } from './helpers/fake-agent.ts';
+import { FakeSession, asSession } from './helpers/fake-session.ts';
 
 /** 与 user-tools.ts 的 `enterHostLocale` 用法对齐：作用域包住整次调用。 */
 const CALLS = ['errToolPromptEmpty', 'errToolResumeNotFound', 'errToolUidInvalid'];
@@ -48,8 +50,8 @@ const CALLS = ['errToolPromptEmpty', 'errToolResumeNotFound', 'errToolUidInvalid
 const TOOL_KEYS = Object.keys(hostDicts.zh).filter((k) => k.startsWith('errTool'));
 
 /** 从模板里抽出占位符名（`{name}` 语法，与 hostFormat 一致）。 */
-function placeholders(template) {
-  return [...template.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
+function placeholders(template: string): string[] {
+  return [...template.matchAll(/\{(\w+)\}/g)].map((m) => m[1] as string).sort();
 }
 
 /**
@@ -71,7 +73,7 @@ const LATIN = /[A-Za-zÀ-ÿ]/;
 const CYRILLIC = /[\u0400-\u04ff]/;
 
 /** 该语言是否还需要看「有没有被 zh 文案顶替」。 */
-function looksChinese(text) {
+function looksChinese(text: string): boolean {
   if (!/[\u4e00-\u9fff]/.test(text)) return false; // 没有汉字，一定不是中文残留
   if (KANA.test(text)) return false; // 日文
   if (LATIN.test(text)) return false; // 拉丁语系
@@ -208,22 +210,10 @@ test('validateCreateInput：en 作用域下各条回执都是英文', () => {
   }
 });
 
-/** 极简假 Session（与 user-tools.test.mjs 同构，但这里只关心回执）。 */
-let seq = 0;
-class FakeSession {
-  constructor() {
-    this.header = { id: `session-i18n-${++seq}` };
-    this.events = [];
-  }
-  append(type, data) {
-    const event = { type, seq: this.events.length, time: Date.now(), data };
-    this.events.push(event);
-    return event;
-  }
-}
-
+// 假件已收到 `tests/helpers/`（FakeSession / FakeAgent 各只此一份）。
+// 这里只关心回执文案，故用最小构造：`FakeAgent` 默认不回写会话。
 function fakeAgent() {
-  return { id: 'agent-i18n', session: new FakeSession(), ctx: {} };
+  return new FakeAgent({ id: 'agent-i18n' });
 }
 
 const fakeCtx = { sessions: { flush: async () => true } };
@@ -391,14 +381,17 @@ test('#198 toInputError 对 ScheduleInputError 走本地字典，code 原样透�
     { code: 'invalid_time_zone', key: 'errToolTimeZoneInvalid' },
   ];
   for (const { code, key } of cases) {
-    const upstream = new ScheduleInputError(code, `upstream english for ${code}`);
+    // `code` 取自本文件下方那张表，全都合法；ScheduleInputError 的码是联合类型，
+    // 这里按表项结构写死成 string，转型只是为了喂进构造器。
+    const upstream = new ScheduleInputError(code as any, `upstream english for ${code}`);
     const result = toInputError(upstream, hostTextFor('en'));
     assert.equal(result.ok, false);
     assert.equal(result.code, code, `${code}: code 必须原样透出（翻译器不吞码）`);
     assert.equal(result.message, en[key], `${code}: 回执必须走本地字典（不是上游英文）`);
   }
   // 表里没有的码回落上游文案（宁可英文，也不要一条对不上号的本地文案）。
-  const unknown = new ScheduleInputError('brand_new_code', 'upstream english for brand_new_code');
+  // 刻意用一个**不在联合类型里**的码：测的就是「未知码回落上游原文」。
+  const unknown = new ScheduleInputError('brand_new_code' as any, 'upstream english for brand_new_code');
   const fallback = toInputError(unknown, hostTextFor('en'));
   assert.equal(fallback.code, 'brand_new_code');
   assert.equal(fallback.message, 'upstream english for brand_new_code', '未知码必须回落上游原文');

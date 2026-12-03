@@ -22,18 +22,13 @@ import {
 } from '../lib/user-tools.js';
 import { getOwnership } from '../lib/ownership-store.js';
 import { freshOwnershipDir } from './helpers/ownership-state.ts';
+import { FakeAgent, asAgent } from './helpers/fake-agent.ts';
+import { FakeSession, asSession } from './helpers/fake-session.ts';
 
+// 假件已收到 `tests/helpers/`（FakeSession / FakeAgent 各只此一份）。
 let seq = 0;
-class FakeSession {
-  constructor(id) { this.header = { id, seedLength: 0 }; this.events = []; }
-  append(type, data) {
-    const event = { type, seq: this.events.length, time: Date.now(), data };
-    this.events.push(event);
-    return event;
-  }
-}
 function fakeAgent() {
-  return { id: 'agent-test', session: new FakeSession(`session-uid-edit-${++seq}`), ctx: {} };
+  return new FakeAgent({ id: 'agent-test', session: new FakeSession(`session-uid-edit-${++seq}`) });
 }
 const fakeCtx = { sessions: { flush: async () => true } };
 

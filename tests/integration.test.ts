@@ -12,24 +12,16 @@ import { renderReminderFraming } from '@deepseek-ai/dsh-schedule';
 // 「本插件写入的事件，覆盖各代的内核都能折出来」。
 import { foldScheduleEventsLikeUpstream as foldScheduleEvents, userScheduleCreate } from '../lib/user-tools.js';
 import { freshOwnershipDir } from './helpers/ownership-state.ts';
+import { FakeAgent, asAgent } from './helpers/fake-agent.ts';
+import { FakeSession, asSession } from './helpers/fake-session.ts';
 import {
   applyUserScheduleProjection,
   initUserScheduleProjection,
   viewUserScheduleProjection,
 } from '../lib/projection.js';
 
-class FakeSession {
-  constructor(seedLength = 0, seedEvents = []) {
-    this.header = { id: 'session-e2e', seedLength };
-    this.events = seedEvents.map((event, index) => ({ seq: index, time: 0, ...event }));
-  }
-  append(type, data) {
-    const seq = this.events.length;
-    const event = { type, seq, time: Date.now(), data };
-    this.events.push(event);
-  }
-}
-const fakeAgent = () => ({ id: 'agent-e2e', session: new FakeSession(), ctx: {} });
+// 假件已收到 `tests/helpers/`（FakeSession / FakeAgent 各只此一份）。
+const fakeAgent = () => new FakeAgent({ id: 'agent-e2e' });
 const fakeCtx = { sessions: { flush: async () => true } };
 
 test('创建 → dsh-schedule 可渲染 framing → dispatch → 投影移除', async () => {

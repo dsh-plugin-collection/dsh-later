@@ -60,7 +60,12 @@ export interface FakeAgentOptions {
  */
 export class FakeAgent {
   readonly id: string;
-  readonly session: FakeSession;
+  /**
+   * 可写（不是 `readonly`）：有测试在造好 agent 之后**换掉 session** 来模拟
+   * 「日志读不动」（`user-tools-i18n` 的 ownEvents 抛错路径）。真 Agent 的
+   * `session` 也是可替换的，桩件保持同一行为。
+   */
+  session: FakeSession;
   readonly messages: FakeMessage[];
   readonly steered: FakeMessage[];
   readonly ctx: Record<string, unknown>;
