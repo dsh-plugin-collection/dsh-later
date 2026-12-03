@@ -41,9 +41,11 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   DEFAULT_PATTERN,
+  DEFAULT_PATTERNS,
   NoTestFilesError,
   checkNoSkip,
   expandTestFiles,
+  expandTestFileSet,
   parseSummary,
   shouldRequireNoSkip,
 } from '../scripts/run-tests.mjs';
@@ -54,17 +56,20 @@ const read = (rel) => readFileSync(join(root, rel), 'utf8');
 
 /* ---------------- 1. 展开 ---------------- */
 
-test('默认 pattern 展开成全部顶层测试文件，且每个都真实存在', () => {
+test('默认口径展开成全部顶层测试文件（.ts 与 .mjs 两种后缀都在内），且每个都真实存在', () => {
+  // `DEFAULT_PATTERN` 这个常量本身仍是 `tests/*.test.mjs`（那五个字符被本文件另一条断言
+  // 钉住，改它要连带改 CI 里的说明）。但测试正在从 `.mjs` 迁到 `.ts`，迁移期两种后缀并存，
+  // 所以「默认口径」的**实际覆盖面**是 `DEFAULT_PATTERNS` 的并集，不是单个 pattern。
   assert.equal(DEFAULT_PATTERN, 'tests/*.test.mjs', '默认口径就是这五个字符，改它要连带改 CI 里的说明');
-  const files = expandTestFiles(DEFAULT_PATTERN, root);
+  const files = expandTestFileSet(DEFAULT_PATTERNS, root);
   const onDisk = readdirSync(join(root, 'tests'))
-    .filter((name) => name.endsWith('.test.mjs'))
+    .filter((name) => name.endsWith('.test.mjs') || name.endsWith('.test.ts'))
     .map((name) => `tests/${name}`)
     .sort();
   assert.deepEqual(files, onDisk, '展开结果与 tests/ 目录内容不一致');
   assert.ok(files.length >= 50, `只展开出 ${files.length} 个文件，不像全量`);
   for (const file of files) {
-    assert.match(file, /^tests\/[^/]+\.test\.mjs$/, `路径不合规：${file}`);
+    assert.match(file, /^tests\/[^/]+\.test\.(?:mjs|ts)$/, `路径不合规：${file}`);
     assert.ok(existsSync(join(root, file)), `${file} 不存在：展开结果与文件系统不一致`);
   }
 });
