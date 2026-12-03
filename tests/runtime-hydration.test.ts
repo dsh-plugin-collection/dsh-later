@@ -21,7 +21,7 @@ const dock = readFileSync(new URL('../src/client/components/ScheduleDock.tsx', i
 const readDict = readFileSync(new URL('../src/locales/host.ts', import.meta.url), 'utf8');
 
 /** 取锚点后的源码片段。 */
-function sliceAround(source, marker, span = 1200) {
+function sliceAround(source: string, marker: string, span = 1200): string {
   const index = source.indexOf(marker);
   assert.notEqual(index, -1, `源码里找不到锚点：${marker}`);
   return source.slice(index, index + span);

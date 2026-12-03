@@ -16,10 +16,11 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { UserScheduleDelivery } from '../../src/domain.ts';
-// 指向 **lib 产物**而不是 `src/`：`src/` 与 `lib/` 是两份模块。若测试夹具从 `src/`
+// 指向 **lib 产物**而不是 `src/`：`src/` 与 `lib/` 是两份独立模块。若测试夹具从 `src/`
 // 导入、而被测代码从 `lib/` 导入，`resetCacheForTests()` 清的是**另一份**模块级缓存，
-// 残留状态就会跨用例串味（实测让 20+ 条断言红）。所以这里保留 `lib` 路径、靠同目录的
-// `ownership-store.d.ts` 提供类型（`lib/types/` 的声明按源码同名重定向，见该文件）。
+// 残留状态就会跨用例串味（实测让 20 余条断言红）。测试要测的就是产物，所以 import
+// 必须留在 `lib/`；这里的声明缺口（`.d.ts` 在 `lib/types/` 而不在旁边）属已知的
+// TS7016，按约定交给 `tsconfig` 层的 `allowJs` 方案处理，不在 tests 里绕。
 import { recordOwnership, resetCacheForTests } from '../../lib/ownership-store.js';
 
 /** 本进程当前持有的状态目录；换新时旧的立即删除。 */

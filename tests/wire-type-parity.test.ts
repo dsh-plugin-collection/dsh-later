@@ -18,7 +18,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const read = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8');
+const read = (rel: string): string => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8');
 
 /**
  * 从 TS 源文件里抠出一个 interface 的成员名集合。
@@ -26,19 +26,21 @@ const read = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8'
  * 闭合按 `\n}` 判定（interface 体内的成员行都有缩进，收尾的 `}` 顶格），
  * 不用 `};` 之类易变写法。
  */
-function interfaceMembers(source, name, label) {
+function interfaceMembers(source: string, name: string, label: string): Set<string> {
   const start = source.indexOf(`export interface ${name} {`);
   assert.notEqual(start, -1, `${label} 里应能找到 interface ${name}`);
   const end = source.indexOf('\n}', start);
   assert.notEqual(end, -1, `${label} 的 interface ${name} 未正常闭合`);
   const body = source.slice(start, end);
-  const members = [...body.matchAll(/^\s+readonly\s+([A-Za-z_][A-Za-z0-9_]*)\s*\??\s*:/gm)].map((m) => m[1]);
+  const members = [...body.matchAll(/^\s+readonly\s+([A-Za-z_][A-Za-z0-9_]*)\s*\??\s*:/gm)].map(
+    (m) => m[1] as string,
+  );
   assert.ok(members.length > 0, `${label} 的 interface ${name} 没解析到任何成员（正则失配？）`);
   return new Set(members);
 }
 
 /** 两侧都有的成员做集合比较；返回差异描述。 */
-function diff(a, b) {
+function diff(a: Set<string>, b: Set<string>) {
   const onlyA = [...a].filter((x) => !b.has(x));
   const onlyB = [...b].filter((x) => !a.has(x));
   return { onlyA, onlyB, equal: onlyA.length === 0 && onlyB.length === 0 };

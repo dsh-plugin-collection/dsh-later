@@ -32,13 +32,13 @@ const dictFile = () => readFileSync(new URL('../src/client/locales/settings.ts',
  * 进来，后面同名 key 的英文值盖掉中文值，本测试就退化成「en 查两遍」——只在 zh 重复的
  * 标题会漏网。
  */
-function dictSource(src, lang) {
+function dictSource(src: string, lang: string): string {
   // zh 是键的定义来源（`export const zh = {`，`as const`）；en 与 6 门机器初翻都带映射类型
   // 标注（`const en: { [K in keyof typeof zh]: string } = {`），所以不能只认 ` = {` 这一种形状。
   const re = new RegExp(`\\n(?:export )?const ${lang}\\b[^=\\n]*=\\s*\\{`);
   const m = re.exec(src);
   assert.notEqual(m, null, `settings.ts 源码里找不到 ${lang} 字典`);
-  const start = m.index;
+  const start = (m as RegExpExecArray).index;
   assert.notEqual(start, -1, `settings.ts 源码里找不到 ${lang} 字典`);
   const close = src.slice(start + 1).search(/^\};$/m);
   assert.notEqual(close, -1, `${lang} 字典找不到收尾`);
@@ -46,11 +46,11 @@ function dictSource(src, lang) {
 }
 
 /** 字典里字面量取值（`key: 'value'`，含 `\'` 转义）的映射。 */
-function dictValues(src, lang) {
-  const out = new Map();
+function dictValues(src: string, lang: string): Map<string, string> {
+  const out = new Map<string, string>();
   const re = /^\s{2}(\w+):\s*'((?:[^'\\]|\\.)*)',$/gm;
   for (const m of dictSource(src, lang).matchAll(re)) {
-    out.set(m[1], m[2].replace(/\\'/g, "'"));
+    out.set(m[1] as string, (m[2] as string).replace(/\\'/g, "'"));
   }
   return out;
 }
@@ -60,7 +60,7 @@ function renderedHeadingKeys() {
   const c = card();
   assert.match(c, /surface === 'detail' && \(/, '详情页开关段的渲染条件被改动，需同步本测试');
   const keys = ['sectionDisplayToggle'];
-  for (const m of c.matchAll(/titleKey: '(\w+)'/g)) keys.push(m[1]);
+  for (const m of c.matchAll(/titleKey: '(\w+)'/g)) keys.push(m[1] as string);
   return keys;
 }
 

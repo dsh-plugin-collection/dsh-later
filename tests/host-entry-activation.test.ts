@@ -24,7 +24,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const read = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8');
+const read = (rel: string): string => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8');
 
 const host = read('src/index.ts');
 const client = read('src/client/index.tsx');
@@ -34,10 +34,13 @@ const client = read('src/client/index.tsx');
  * 两代入口的写法不同：host 是 `export const inject`，client 是 `const inject`
  * （由文件底部 `export { apply, inject, name }` 汇出）——两种都要认。
  */
-function topLevelInject(source, label) {
+function topLevelInject(source: string, label: string): string[] {
   const match = /(?:export )?const inject = \[([^\]]*)\]/.exec(source);
   assert.ok(match !== null, `${label} 必须有模块级 inject = [...]`);
-  return [...match[1].matchAll(/'([^']+)'|"([^"]+)"/g)].map((m) => m[1] ?? m[2]);
+  // `match` 已被上面的 assert 收窄；`match[1]` 是捕获组，对 `[^\]]*` 的匹配必存在
+  // （空列表也会给出空串），但 noUncheckedIndexedAccess 仍当它可能 undefined。
+  const body = (match as RegExpExecArray)[1] as string;
+  return [...body.matchAll(/'([^']+)'|"([^"]+)"/g)].map((m) => m[1] ?? m[2] ?? '');
 }
 
 /** client 平面独有、host 平面上永远不出现的服务名。 */

@@ -28,7 +28,7 @@ import { readFileSync } from 'node:fs';
 const component = readFileSync(new URL('../src/client/components/ScheduleDock.tsx', import.meta.url), 'utf8');
 
 /** 从 marker 切到下一个 `anchor` 之前；断言切片存在且不短。 */
-function sliceBetween(marker, anchor, label, min = 120) {
+function sliceBetween(marker: string, anchor: string | null, label: string, min = 120): string {
   const start = component.indexOf(marker);
   assert.notEqual(start, -1, `找不到 ${label} 的起点（marker 失配？）`);
   const rest = component.slice(start + marker.length);
