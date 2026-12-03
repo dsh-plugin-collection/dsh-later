@@ -251,6 +251,77 @@ export function userScheduleCommands(
       return false;
     }
   };
+  /**
+   * 载荷门：`coercePayload` + 解析失败即回执。六条命令里只有 `-list` 不看载荷
+   * （它靠 `input.hint` 认领整行、body 忽略 rawInput，见该命令的注释）。
+   *
+   * 抽成闭包而不是让每条 handler 各写一遍：`const parsed = coercePayload(...); if
+   * (!parsed.ok) return renderError(parsed.text);` 原样重复六次，漏改一处就等于
+   * 那条命令在坏载荷下**静默走空值**（下游把 undefined 折成 "缺少 id" 之类），
+   * 报的错与真实原因无关。这里把「先过载荷门、再进业务」写成不可分的一步。
+   */
+  const withPayload = async (
+    invocation: CommandInvocation,
+    run: (value: Record<string, unknown>) => Promise<CommandResult>,
+  ): Promise<CommandResult> => {
+    const parsed = coercePayload(invocation.rawInput);
+    if (!parsed.ok) return renderError(parsed.text);
+    // `coercePayload` 只放行「非 null、非数组的对象」或裸 id 归一化后的对象。
+    return run(parsed.value as Record<string, unknown>);
+  };
+  /**
+   * 失败结果的文本形状：`code: message`。
+   *
+   * 这是**协议**不是措辞：客户端按首个 `: ` 切出 code 做分支（`steer_failed` /
+   * `no_runtime` 等也依赖它），所以形状只能有一份。`failureOf` 直接回命令结果，
+   * 需要字符串的路径（`/schedule` 的部分失败拼段）用 `failureText`。
+   */
+  const failureText = (result: { readonly code: string; readonly message: string }): string =>
+    `${result.code}: ${result.message}`;
+  const failureOf = (result: {
+    readonly ok: false;
+    readonly code: string;
+    readonly message: string;
+  }): CommandResult => ({ kind: 'error', text: failureText(result) });
+  /**
+   * 「这是不是一个可用的 id」：非空、且**未夹带**首尾空白。
+   *
+   * 收紧到「trim 前后一致」而不是「trim 后非空」：`" schedule-x "` 这种带空白的
+   * id 一定不是本插件产生的（id 由 `allocateScheduleId` 生成，见
+   * `schedule-compat.ts`），但下游会把它 trim 后当成合法 id 用掉——于是「用户手里
+   * 那个串」与「实际操作的那个 id」不是同一个，报错还回显不出区别。
+   * 判据与 `user-tools.ts` 的 `isValidScheduleId` 同一口径，两处各自本地实现是为了
+   * 不让命令层反向依赖工具层的领域校验。
+   *
+   * 只给 `-edit` 的 issue #142 分支用。
+   */
+  const isValidId = (id: unknown): id is string =>
+    typeof id === 'string' && id.length > 0 && id.trim() === id;
+  /**
+   * 更松的那条：只要非空即可。
+   *
+   * `-steer-now` 从一开始就只查「串非空」——它把 id 原样交给 `onUserSteer`，
+   * 由投递侧自己判「这条到点没有 / 存不存在」。**不要**把它收紧成 `isValidId`：
+   * 那会让 `{"id":" x "}` 从「交下去、由下游报 not_found」变成「命令层先拒」，
+   * 错误 code 与文案都换了人，`tests/error-code-superset` 的守卫面也跟着漂。
+   */
+  const isNonEmptyId = (id: unknown): id is string => typeof id === 'string' && id.length > 0;
+  /**
+   * 用户改动成功后的「重驱调度器」通知：**只负责通知**，失败一律吞掉。
+   *
+   * 为什么把 `armScheduler` 留在外面、不合并进来：它带返回值（`false` = 调度器
+   * 不在位），`-create` 与 `/schedule` 必须把这个事实写进回执（#71 的真实形态是
+   * 「建成功、dock 正常、到点不响」这种安静失败）。delete/edit/pause/resume 只
+   * 需要「尽力重驱」，把两者合成一个「忽略结果」的函数，就会让创建路径要么丢掉
+   * warning，要么让删除路径凭空多出一句调度器告警。
+   */
+  const notifyUserChange = (agent: Agent): void => {
+    try {
+      onUserChange?.(agent);
+    } catch {
+      /* 通知失败不影响命令成功结果 */
+    }
+  };
   // `input` 描述符是内核认领整行的开关：`matchEnter()` 见到「带参数但没声明
   // input」就放弃认领（0.2.1-rc.5 client.js:1661-1665），整行被当普通聊天消息
   // 发给模型。七条都声明 hint，手敲 `/user-schedule-delete {"id":"…"}` 才走命令。
@@ -261,20 +332,17 @@ export function userScheduleCommands(
       hint: t.cmdCreateHint,
     },
     recordInput: false,
-    handler: withLocale(async (invocation: CommandInvocation): Promise<CommandResult> => {
-      const parsed = coercePayload(invocation.rawInput);
-      if (!parsed.ok) return renderError(parsed.text);
-      const { maxSchedules, limits } = resolveSettings();
-      const result = await userScheduleCreate(parsed.value, invocation.agent, ctx, maxSchedules, undefined, limits);
-      if (!result.ok) {
-        return { kind: 'error', text: `${result.code}: ${result.message}` };
-      }
-      const armed = armScheduler(invocation.agent);
-      return {
-        kind: 'success',
-        text: JSON.stringify(armed ? { ...result } : { ...result, warning: t.warnSchedulerNotArmed }),
-      };
-    }),
+    handler: withLocale(async (invocation: CommandInvocation): Promise<CommandResult> =>
+      withPayload(invocation, async (value) => {
+        const { maxSchedules, limits } = resolveSettings();
+        const result = await userScheduleCreate(value, invocation.agent, ctx, maxSchedules, undefined, limits);
+        if (!result.ok) return failureOf(result);
+        const armed = armScheduler(invocation.agent);
+        return {
+          kind: 'success',
+          text: JSON.stringify(armed ? { ...result } : { ...result, warning: t.warnSchedulerNotArmed }),
+        };
+      })),
   };
 
   const list: CommandDefinition = {
@@ -296,9 +364,7 @@ export function userScheduleCommands(
     recordInput: false,
     handler: withLocale(async (invocation: CommandInvocation): Promise<CommandResult> => {
       const result = await userScheduleList(invocation.agent);
-      if (!result.ok) {
-        return { kind: 'error', text: `${result.code}: ${result.message}` };
-      }
+      if (!result.ok) return failureOf(result);
       return { kind: 'success', text: JSON.stringify(result.schedules) };
     }),
   };
@@ -310,23 +376,13 @@ export function userScheduleCommands(
       hint: t.cmdIdHint,
     },
     recordInput: false,
-    handler: withLocale(async (invocation: CommandInvocation): Promise<CommandResult> => {
-      const parsed = coercePayload(invocation.rawInput);
-      if (!parsed.ok) return renderError(parsed.text);
-      const id = (parsed.value as Record<string, unknown>)['id'];
-      const result = await userScheduleDelete(id, invocation.agent, ctx);
-      if (!result.ok) {
-        return { kind: 'error', text: `${result.code}: ${result.message}` };
-      }
-      if (result.deleted) {
-        try {
-          onUserChange?.(invocation.agent);
-        } catch {
-          /* 通知失败不影响命令成功结果 */
-        }
-      }
-      return { kind: 'success', text: JSON.stringify({ id: result.id, deleted: result.deleted }) };
-    }),
+    handler: withLocale(async (invocation: CommandInvocation): Promise<CommandResult> =>
+      withPayload(invocation, async (value) => {
+        const result = await userScheduleDelete(value['id'], invocation.agent, ctx);
+        if (!result.ok) return failureOf(result);
+        if (result.deleted) notifyUserChange(invocation.agent);
+        return { kind: 'success', text: JSON.stringify({ id: result.id, deleted: result.deleted }) };
+      })),
   };
 
   const edit: CommandDefinition = {
@@ -336,12 +392,10 @@ export function userScheduleCommands(
       hint: t.cmdEditHint,
     },
     recordInput: false,
-    handler: withLocale(async (invocation: CommandInvocation): Promise<CommandResult> => {
-      const parsed = coercePayload(invocation.rawInput);
-      if (!parsed.ok) return renderError(parsed.text);
-      const value = parsed.value as Record<string, unknown>;
-      /**
-       * issue #142：「有 id、无 prompt」必须由命令层自己作答。
+    handler: withLocale(async (invocation: CommandInvocation): Promise<CommandResult> =>
+      withPayload(invocation, async (value) => {
+        /**
+         * issue #142：「有 id、无 prompt」必须由命令层自己作答。
        *
        * 旧路径里裸 id（或只带 id 的 JSON）经 coercePayload 归一后 `prompt` 缺席，
        * 下游 `validatePrompt` 把 undefined 折成空串，回一句「提醒内容不能为空。」——
@@ -362,22 +416,16 @@ export function userScheduleCommands(
        */
       if (value['prompt'] === undefined) {
         const id = value['id'];
-        if (typeof id === 'string' && id.length > 0 && id.trim() === id) {
+        if (isValidId(id)) {
           return renderError(tr().replyEditMissingPrompt);
         }
       }
       const { limits } = resolveSettings();
       const result = await userScheduleEditPrompt(value['id'], value['prompt'], invocation.agent, ctx, limits);
-      if (!result.ok) {
-        return { kind: 'error', text: `${result.code}: ${result.message}` };
-      }
-      try {
-        onUserChange?.(invocation.agent);
-      } catch {
-        /* 通知失败不影响命令成功结果 */
-      }
+      if (!result.ok) return failureOf(result);
+      notifyUserChange(invocation.agent);
       return { kind: 'success', text: JSON.stringify(result) };
-    }),
+    })),
   };
 
   /** 暂停 after 提醒：sidecar 留档 + 日志 delete（GUI ⏸）。 */
@@ -388,21 +436,13 @@ export function userScheduleCommands(
       hint: t.cmdIdHint,
     },
     recordInput: false,
-    handler: withLocale(async (invocation: CommandInvocation): Promise<CommandResult> => {
-      const parsed = coercePayload(invocation.rawInput);
-      if (!parsed.ok) return renderError(parsed.text);
-      const id = (parsed.value as Record<string, unknown>)['id'];
-      const result = await userSchedulePause(id, invocation.agent, ctx);
-      if (!result.ok) {
-        return { kind: 'error', text: `${result.code}: ${result.message}` };
-      }
-      try {
-        onUserChange?.(invocation.agent);
-      } catch {
-        /* 通知失败不影响命令成功结果 */
-      }
-      return { kind: 'success', text: JSON.stringify(result) };
-    }),
+    handler: withLocale(async (invocation: CommandInvocation): Promise<CommandResult> =>
+      withPayload(invocation, async (value) => {
+        const result = await userSchedulePause(value['id'], invocation.agent, ctx);
+        if (!result.ok) return failureOf(result);
+        notifyUserChange(invocation.agent);
+        return { kind: 'success', text: JSON.stringify(result) };
+      })),
   };
 
   /** 恢复暂停项：after_seconds=remaining 重建；uid 不变、日志 id 会变。 */
@@ -413,23 +453,15 @@ export function userScheduleCommands(
       hint: t.cmdResumeHint,
     },
     recordInput: false,
-    handler: withLocale(async (invocation: CommandInvocation): Promise<CommandResult> => {
-      const parsed = coercePayload(invocation.rawInput);
-      if (!parsed.ok) return renderError(parsed.text);
-      const uid = (parsed.value as Record<string, unknown>)['uid']
-        ?? (parsed.value as Record<string, unknown>)['id'];
-      const { maxSchedules } = resolveSettings();
-      const result = await userScheduleResume(uid, invocation.agent, ctx, maxSchedules);
-      if (!result.ok) {
-        return { kind: 'error', text: `${result.code}: ${result.message}` };
-      }
-      try {
-        onUserChange?.(invocation.agent);
-      } catch {
-        /* 通知失败不影响命令成功结果 */
-      }
-      return { kind: 'success', text: JSON.stringify(result) };
-    }),
+    handler: withLocale(async (invocation: CommandInvocation): Promise<CommandResult> =>
+      withPayload(invocation, async (value) => {
+        const uid = value['uid'] ?? value['id'];
+        const { maxSchedules } = resolveSettings();
+        const result = await userScheduleResume(uid, invocation.agent, ctx, maxSchedules);
+        if (!result.ok) return failureOf(result);
+        notifyUserChange(invocation.agent);
+        return { kind: 'success', text: JSON.stringify(result) };
+      })),
   };
 
   // 用户主动插话（GUI「插话发送」按钮）：把已到点的 reminder 立即 steer 进 agent。
@@ -445,24 +477,22 @@ export function userScheduleCommands(
       if (onUserSteer === undefined) {
         return { kind: 'error', text: tr().replySteerNotInjected };
       }
-      const parsed = coercePayload(invocation.rawInput);
-      if (!parsed.ok) return renderError(parsed.text);
-      const id = (parsed.value as Record<string, unknown>)['id'];
-      if (typeof id !== 'string' || id.length === 0) {
-        return { kind: 'error', text: tr().replySteerIdRequired };
-      }
-      try {
-        const result = await onUserSteer(invocation.agent, id);
-        if (!result.ok) {
-          return { kind: 'error', text: `${result.code}: ${result.message}` };
+      return withPayload(invocation, async (value) => {
+        const id = value['id'];
+        if (!isNonEmptyId(id)) {
+          return { kind: 'error', text: tr().replySteerIdRequired };
         }
-        return { kind: 'success', text: JSON.stringify(result) };
-      } catch (error) {
-        return {
-          kind: 'error',
-          text: `steer_failed: ${error instanceof Error ? error.message : String(error)}`,
-        };
-      }
+        try {
+          const result = await onUserSteer(invocation.agent, id);
+          if (!result.ok) return failureOf(result);
+          return { kind: 'success', text: JSON.stringify(result) };
+        } catch (error) {
+          return {
+            kind: 'error',
+            text: `steer_failed: ${error instanceof Error ? error.message : String(error)}`,
+          };
+        }
+      });
     }),
   };
 
@@ -508,7 +538,7 @@ export function userScheduleCommands(
           limits,
         );
         if (!result.ok) {
-          failure = `${result.code}: ${result.message}`;
+          failure = failureText(result);
           break;
         }
         epochs.push(target.kind === 'after' ? now + target.afterSeconds * 1000 : target.epoch);

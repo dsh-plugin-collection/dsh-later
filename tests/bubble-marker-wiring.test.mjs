@@ -83,8 +83,18 @@ test('控制器：影子 priority 是 -10，接管 user 与 steering', () => {
 
 test('入口：两条设置轨道各挂一次 mountMarker', () => {
   const src = read('src/client/index.tsx');
-  const calls = src.split('mountMarker(scope);').length - 1;
-  assert.equal(calls, 2, `mountMarker 应调用两次（实际 ${calls}）`);
+  // 判据从「数同一行抄了两遍」改成「两条轨道各调一次接线函数，而接线函数体内只挂一次」：
+  // 前者是在数重复实现（重构把它删掉后就变成假红），后者守的才是真正的不变式——
+  // 两条轨道都接上，且接线只有一份实现。多挂一次的后果是两颗按钮 / 两次 priority。
+  const railCalls = src.split('mountSettingsRail(scope);').length - 1;
+  assert.equal(railCalls, 2, `两条设置轨道各须调用一次 mountSettingsRail（实际 ${railCalls}）`);
+  const body = src.slice(src.indexOf('const mountSettingsRail ='));
+  const railBody = body.slice(0, body.indexOf('\n  };'));
+  assert.equal(
+    railBody.split('mountMarker(scope);').length - 1,
+    1,
+    '接线函数体内 mountMarker 只能出现一次',
+  );
   assert.match(src, /mountBubbleMarker\(/);
 });
 
