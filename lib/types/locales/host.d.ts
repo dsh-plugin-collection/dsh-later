@@ -1,4 +1,5 @@
 import { type LocaleId } from './locale-id.js';
+import { formatPlaceholders } from '../locale-format.js';
 export declare const zh: {
     readonly toolCreateDesc: "为用户创建一条当前会话内的定时提醒。必须提供非空提示与恰好一个选择器：after_seconds（正整数延时秒）、at（显式偏移时间或 {date,time,time_zone} 本地时间）、every_seconds（≥300 的固定间隔秒）。time_zone 可选，缺省用会话检测时区。创建来源被标记为用户工具，GUI 面板会展示。every_seconds 是**无结束条件**的固定间隔（会一直发下去，直到用户删除）；用户说了次数上限（如「每小时提醒我一次，持续 3 次」）时不要用 every_seconds，改为**逐条调用本工具 N 次**、每次用 at 给出对应的绝对时刻（t+1h、t+2h、t+3h）。";
     readonly toolListDesc: "列出当前会话内用户创建的活动定时提醒（含 id、UTC 目标、scheduled/overdue 状态、投递模式）。";
@@ -138,4 +139,4 @@ export declare const hostDicts: Record<LocaleId, {
 export declare function hostDictFor(localeId: string | undefined): {
     [K in keyof typeof zh]: string;
 };
-export declare function hostFormat(template: string, params: Record<string, string | number>): string;
+export declare const hostFormat: typeof formatPlaceholders;

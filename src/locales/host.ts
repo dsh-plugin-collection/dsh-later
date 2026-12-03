@@ -12,7 +12,8 @@
  * 是**机器初翻、未经母语审校**。
  * @module dsh-later/locales/host
  */
-import { isLocaleId, type LocaleId } from './locale-id.js';
+import { type LocaleId } from './locale-id.js';
+import { pickDict, formatPlaceholders } from '../locale-format.js';
 import jaDict from './host.ja.js';
 import esDict from './host.es.js';
 import frDict from './host.fr.js';
@@ -372,12 +373,14 @@ export const hostDicts: Record<LocaleId, { [K in keyof typeof zh]: string }> = {
  * @returns 该语言字典；未收录回退 `zh`。
  */
 export function hostDictFor(localeId: string | undefined): { [K in keyof typeof zh]: string } {
-  return hostDicts[isLocaleId(localeId) ? localeId : 'zh'];
+  return pickDict(hostDicts, localeId);
 }
 
-/** 把 {maxChars} / {count} 类占位符替换为参数。 */
-export function hostFormat(template: string, params: Record<string, string | number>): string {
-  return template.replace(/\{(\w+)\}/g, (_, key: string) =>
-    key in params ? String(params[key]) : `{${key}}`,
-  );
-}
+/**
+ * 把 {maxChars} / {count} 类占位符替换为参数。
+ *
+ * 实现住在零依赖的 `src/locale-format.ts`，客户端两套字典与 `presence.ts` 共用同一份；
+ * 这里保留 `hostFormat` 这个导出名，只为不惊动 `user-tools.ts` / `schedule-parser.ts` /
+ * `strings.ts` 那批既有调用方与 `tests/user-tools-i18n` 的断言。
+ */
+export const hostFormat = formatPlaceholders;

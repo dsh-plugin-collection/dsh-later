@@ -11,6 +11,7 @@
  * 本模块不触碰 DOM / React，全部函数可在 node --test 下运行。
  * @module dsh-later/client/presence
  */
+import { formatPlaceholders } from '../locale-format.js';
 
 /** badge 状态：正常排期 / 紧急（≤5min）/ 到期未派发（瞬时，等会话空闲）。 */
 export type PresenceBadgeState = 'scheduled' | 'urgent' | 'overdue';
@@ -214,12 +215,23 @@ export function hoverScheduleStatus(
   return { label: formatTemplate(strings.hoverScheduleStatus, { n: entry.count, time }), tone };
 }
 
-/** `{name}` 占位符替换（与 client/strings 的 format 同语义；此处零依赖）。 */
-function formatTemplate(template: string, params: Readonly<Record<string, string | number>>): string {
-  return template.replace(/\{(\w+)\}/g, (match, key: string) =>
-    key in params ? String(params[key]) : match,
-  );
-}
+/**
+ * `{name}` 占位符替换 —— **不再是本模块的私有副本**，改为共享 `src/locale-format.ts`。
+ *
+ * 原先这里内联着一份 `formatTemplate`，注释写着「与 client/strings 的 format 同语义；
+ * 此处零依赖」：那份副本是**有意识接受的重复**，为的是本模块（纯逻辑、被
+ * `tests/presence.test.mjs` 用 `loadTranspiledTree` 单独转译加载）不去拖宿主那棵
+ * 8 语言字典的依赖树。
+ *
+ * 现在共享模块本身满足了同一个理由，所以副本删掉、约束照旧：`locale-format.ts`
+ * **只 `import type`**（类型在编译期擦除），运行时零依赖、产物里不留任何 import，
+ * 于是本模块的依赖链仍然是「presence → locale-format → 无」。零依赖是**这条链的性质**，
+ * 不是「一个 import 都不许有」——换个说法，本模块依旧不会因此拉进宿主字典。
+ *
+ * 保留 `formatTemplate` 这个名字（别名，不另写实现）：调用点 {@link hoverScheduleStatus}
+ * 读的就是它，本次只动机制不动读法。它历史上也是私有的，不导出。
+ */
+const formatTemplate = formatPlaceholders;
 
 /** 相对触发时间的文案槽位（由调用方按语言准备；时间串经 formatHhmm 注入）。 */
 export interface RelativeFireLabels {
