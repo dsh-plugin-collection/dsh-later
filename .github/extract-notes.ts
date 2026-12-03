@@ -52,7 +52,7 @@ const TYPE_ORDER = ['breaking', 'feat', 'fix', 'refactor', 'perf', 'a11y', 'docs
  * 类型更诚实（perf 归到「性能」而不是笼统的「体验优化」）。没列的类型直接用
  * 类型名，不硬套。
  */
-const CHANGELOG_HEADING = {
+const CHANGELOG_HEADING: Record<string, string> = {
   breaking: '不兼容变更',
   feat: '新增',
   fix: '修复',
@@ -90,17 +90,17 @@ if (!ver) {
  * 只在**标题已经是完整句**时才砍：若标题本身过短（< 12 字）而解释里带着关键信息，
  * 保留首句 —— 否则会得到「**跨内核**」这种什么也没说的条目。
  */
-function shortLine(text) {
+function shortLine(text: string): string {
   // releaseLine 的产出形如 `- **标题**：首句`（前缀 `- ` 已经在里面），先摘掉
   const m = /^-\s+\*\*([^*]+)\*\*(.*)$/.exec(text);
   if (!m) return text;
 
-  const title = m[1].trim();
+  const title = (m[1] ?? '').trim();
   const rest = (m[2] ?? '').replace(/^[：:]\s*/, '').trim();
 
   // 标题够长就单独成条；太短则保留解释的首句 —— 否则会得到「**跨内核**」这种
   // 什么也没说的条目（判据 12 字，取自 later 各版条目标题的分布）
-  let out;
+  let out: string;
   if (!rest || title.length >= 12) {
     out = `**${title}**`;
   } else {
@@ -113,20 +113,31 @@ function shortLine(text) {
 
 const MODE = flags.includes('--legacy') ? 'legacy' : 'dsh';
 
+/** 一个 CHANGELOG 节（`## 标题` 到下一个 `## 标题` 之前）。 */
+interface ChangelogSection {
+  /** 节标题（不含 `## `）。 */
+  title: string;
+  /** 节正文行。 */
+  lines: string[];
+}
+
 /* ─────────── CHANGELOG 解析 ─────────── */
 
 /** 节 = 一行 `## xxx` 到下一条 `## xxx`。`###` 是节内小节，不能当节边界。 */
-function sections(md) {
+function sections(md: string): ChangelogSection[] {
   const lines = md.split('\n');
-  const heads = [];
+  const heads: Array<{ title: string; start: number }> = [];
   lines.forEach((l, i) => {
     const h = /^##[ \t]+(?!#)(.*)$/.exec(l);
-    if (h) heads.push({ title: h[1], start: i + 1 });
+    if (h) heads.push({ title: h[1] ?? '', start: i + 1 });
   });
-  return heads.map((hd, k) => ({
-    title: hd.title,
-    lines: lines.slice(hd.start, k + 1 < heads.length ? heads[k + 1].start - 1 : lines.length),
-  }));
+  return heads.map((hd, k) => {
+    const next = heads[k + 1];
+    return {
+      title: hd.title,
+      lines: lines.slice(hd.start, next !== undefined ? next.start - 1 : lines.length),
+    };
+  });
 }
 
 /**
@@ -136,14 +147,14 @@ function sections(md) {
  * dsh-suggest-ghost 用的是 Keep a Changelog 的做法 —— 类型写在 `### 新增 / ### 修复`
  * 这类小节标题上，条目本身是裸的。不认小节就会把整版条目全归进 `other`。
  */
-function subheadMap(lines) {
-  const map = new Map();
-  let cur = null;
+function subheadMap(lines: readonly string[]): Map<number, string | null> {
+  const map = new Map<number, string | null>();
+  let cur: string | null = null;
   let top = -1;
   for (const l of lines) {
     const h = /^###[ \t]+(.*)$/.exec(l);
     if (h) {
-      cur = h[1].trim();
+      cur = (h[1] ?? '').trim();
       continue;
     }
     if (/^- /.test(l)) {
@@ -155,7 +166,7 @@ function subheadMap(lines) {
 }
 
 /** `### 新增` / `### 修复` → 类型名。认不出的标题不给映射（会落到 other）。 */
-const SUBHEAD_STEMS = {
+const SUBHEAD_STEMS: Record<string, string> = {
   新增: 'feat', 功能: 'feat', 新功能: 'feat', 特性: 'feat', Added: 'feat',
   修复: 'fix', 修正: 'fix', 问题修复: 'fix', Fixed: 'fix',
   优化: 'perf', 性能: 'perf', 体验优化: 'perf',
@@ -164,10 +175,10 @@ const SUBHEAD_STEMS = {
   不兼容变更: 'breaking', 移除: 'breaking', Removed: 'breaking',
 };
 
-function typeOfSubhead(head) {
+function typeOfSubhead(head: string | null | undefined): string | null {
   if (!head) return null;
   const key = head.replace(/^[^\p{L}]*/u, '').trim();
-  return SUBHEAD_STEMS[key] ?? null;
+  return Object.prototype.hasOwnProperty.call(SUBHEAD_STEMS, key) ? (SUBHEAD_STEMS[key] ?? null) : null;
 }
 
 /**
@@ -175,15 +186,15 @@ function typeOfSubhead(head) {
  *   `1.3.0 — 2026-10-10` → 1.3.0     `[0.5.0] - 2026-10-10` → 0.5.0
  *   `0.2.0-rc.2-fork1` → 原样保留（所以裸 0.2.0 不会误命中它）
  */
-function versionOf(title) {
+function versionOf(title: string): string | null {
   const m = /^\s*\[?\s*([^\s\]—–]+)/.exec(title);
-  return m ? m[1] : null;
+  return m !== null ? (m[1] ?? null) : null;
 }
 
 /** 把一段行切成顶层条目（`- …` 连带其后缩进续行；`###` 与空行不切断条目）。 */
-function items(lines) {
-  const out = [];
-  let cur = null;
+function items(lines: readonly string[]): string[] {
+  const out: string[] = [];
+  let cur: string[] | null = null;
   for (const l of lines) {
     if (/^- /.test(l)) {
       if (cur) out.push(cur.join('\n'));
@@ -199,17 +210,17 @@ function items(lines) {
   return out.map((t) => t.replace(/\s+$/, ''));
 }
 
-const typeOf = (item, subhead = null) => {
+const typeOf = (item: string, subhead: string | null = null): string => {
   // 类型名允许数字（a11y / i18n），也允许 Conventional Commits 的 scope 写法：
   // `feat(kernel)` 取基础类型 feat —— 否则整条落进 other（dsh-later 1.11.0 就发生过）。
   const m = /^-\s+\*\*([a-zA-Z0-9]+)(?:\(([a-zA-Z0-9-]+)\))?\*\*/.exec(item);
-  if (m) return m[1].toLowerCase();
+  if (m) return (m[1] ?? '').toLowerCase();
   // 裸条目：类型在小节标题里（Keep a Changelog 约定，suggest-ghost 就是这种）
   return typeOfSubhead(subhead) ?? 'other';
 };
 
 /** 只去掉 `- **feat** ` 这个类型前缀，其余文字一字不改。 */
-const stripType = (item) => item.replace(/^-\s+\*\*[a-zA-Z0-9]+(?:\([a-zA-Z0-9-]+\))?\*\*\s*/, '- ');
+const stripType = (item: string): string => item.replace(/^-\s+\*\*[a-zA-Z0-9]+(?:\([a-zA-Z0-9-]+\))?\*\*\s*/, '- ');
 
 /**
  * 把一条 CHANGELOG 条目收成 Release 里的一行：**取条目自带结构里的 `标题：首句`，
@@ -224,13 +235,13 @@ const stripType = (item) => item.replace(/^-\s+\*\*[a-zA-Z0-9]+(?:\([a-zA-Z0-9-]
  * （如 `pulse: true` 用的是半角冒号，或全角冒号写在 code span 内），不切 —— 上一版我按
  * 半角 `:` 切并在外面重建加粗，把句子压坏了，已撤销。
  */
-function releaseLine(item) {
+function releaseLine(item: string): string {
   // 先把条目**自己的段落**拼起来：CHANGELOG 里的条目常常折行（续行缩进两格），
   // 只取首行会把句子从中间切断 —— dsh-later 1.8.0 的 breaking 条就断在「…的」，
   // 发布出去成了一条读不通的句子。嵌套子条目（缩进的 `- ` 论证）仍然丢弃。
   // 首行 + 其后的折行续行；**遇到第一个嵌套子条目（缩进的 `- `）就停** ——
   // 子条目连同它自己的续行都是论证，不进 Release。
-  const paraLines = [];
+  const paraLines: string[] = [];
   for (const l of item.split('\n')) {
     if (/^\s+-\s/.test(l)) break;
     paraLines.push(l);
@@ -249,11 +260,11 @@ function releaseLine(item) {
     .replace(/^-\s+(?:\*\*[a-zA-Z0-9]+(?:\([a-zA-Z0-9-]+\))?\*\*\s*)?/, '')
     .replace(/\s+/g, ' ')
     .trim();
-  const inCode = (t, i) => ((t.slice(0, i).match(/`/g) ?? []).length) % 2 === 1;
+  const inCode = (t: string, i: number): boolean => ((t.slice(0, i).match(/`/g) ?? []).length) % 2 === 1;
 
   const ci = line.indexOf('：');
   const pi = line.indexOf('。');
-  let head;
+  let head: string | undefined;
   let rest = '';
   if (ci > 0 && ci <= 70 && !inCode(line, ci)) {
     head = line.slice(0, ci);
@@ -300,7 +311,26 @@ try {
   pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
 } catch { /* 没有 package.json 就少几行固定文案 */ }
 
-let sectionLines = null;
+/**
+ * `package.json` 的宽松视图。
+ *
+ * 原实现各处直接 `pkg.description` / `pkg.repository?.url` / `pkg.license`，在 TS 下
+ * 那是一个 `{}` 类型、每次都要断言。集中声明一次，读的地方只做 `typeof` 收窄。
+ */
+const pkgInfo = (pkg ?? {}) as {
+  /** 包名。 */
+  name?: unknown;
+  /** 一句话描述。 */
+  description?: unknown;
+  /** 仓库地址字符串（老的 `repository: "…"` 形态也认）。 */
+  repository?: string | { url?: unknown };
+  /** 主页。 */
+  homepage?: unknown;
+  /** 许可证。 */
+  license?: unknown;
+};
+
+let sectionLines: string[] | null = null;
 try {
   const hit = sections(fs.readFileSync('CHANGELOG.md', 'utf8')).find((s) => versionOf(s.title) === ver);
   sectionLines = hit ? hit.lines : null;
@@ -321,29 +351,39 @@ if (sectionLines === null) {
 }
 
 /** 上一条 Release 的「## 功能」小节（排除本次自己，避免自我吞并）。 */
-function previousReleaseFeatures(currentVersion) {
-  const gh = (args) =>
-    // 必须带超时：把取历史 tag 改成 gh api 之后，遇到不可达/虚构的 github remote
-    // 会无限等网络（测试里就挂死过整轮）。8s 足够正常情况，且失败会被上层 catch。
-    execFileSync('gh', args, {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-      maxBuffer: 1 << 24,
-      timeout: 8000,
-      env: { ...process.env, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1' },
-    });
+/**
+ * 跑一次 `gh`，返回 stdout。
+ *
+ * 必须带超时：把取历史 tag 改成 gh api 之后，遇到不可达/虚构的 github remote
+ * 会无限等网络（测试里就挂死过整轮）。8s 足够正常情况，且失败会被上层 catch。
+ *
+ * ⚠️ 住在模块作用域（不是 `previousReleaseFeatures` 内部）是因为 `ghReleaseTags()`
+ * 也要用它；两份实现迟早对「超时/环境变量」产生分歧。
+ */
+function gh(args: string[]): string {
+  return execFileSync('gh', args, {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'ignore'],
+    maxBuffer: 1 << 24,
+    timeout: 8000,
+    env: { ...process.env, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1' },
+  });
+}
+
+/** 上一条 Release 的「## 功能」小节（排除本次自己，避免自我吞并）。 */
+function previousReleaseFeatures(currentVersion: string): string[] {
   try {
     // 取历史 tag 用 API 而不是 `gh release list --json`：本机这版 gh 的 release list
     // 不支持 --json，会抛错 → 被 catch 吞掉 → 静默退化到 README 的特性小节（少继承几条）。
     // 实测后果：dsh-later 1.5.0 第一次生成时功能清单只有 8 条，而 v1.4.0 那条有 11 条。
-    let tags;
+    let tags: string[];
     try {
-      tags = JSON.parse(gh(['api', 'repos/{owner}/{repo}/releases?per_page=20', '--jq',
-        '[.[].tag_name]'])).map(String);
+      tags = (JSON.parse(gh(['api', 'repos/{owner}/{repo}/releases?per_page=20', '--jq',
+        '[.[].tag_name]'])) as unknown[]).map(String);
     } catch {
       tags = gh(['release', 'list', '--limit', '20']).split('\n')
         .map((l) => (l.match(/^\S+\s+\S*\s*(v[0-9][^\s]*)/) ?? [])[1])
-        .filter(Boolean);
+        .filter((v): v is string => Boolean(v));
     }
     const prev = tags.map((t) => String(t).replace(/^v/, '')).find((t) => t && t !== currentVersion);
     if (!prev) return [];
@@ -351,14 +391,16 @@ function previousReleaseFeatures(currentVersion) {
     const lines = body.split('\n');
     const start = lines.findIndex((l) => /^##\s+功能\s*$/.test(l.trim()));
     if (start < 0) return [];
-    const res = [];
+    const res: string[] = [];
     for (let i = start + 1; i < lines.length; i++) {
-      if (/^#{2,3} /.test(lines[i])) break;
-      if (/^- /.test(lines[i])) res.push(lines[i]);
+      const line = lines[i] ?? '';
+      if (/^#{2,3} /.test(line)) break;
+      if (/^- /.test(line)) res.push(line);
     }
     return res;
   } catch (e) {
-    process.stderr.write(`· 取不到上一条 Release 的功能清单（${String(e.message).split('\n')[0]}），退化到 README\n`);
+    const msg = e instanceof Error ? e.message : String(e);
+    process.stderr.write(`· 取不到上一条 Release 的功能清单（${msg.split('\n')[0] ?? ''}），退化到 README\n`);
     return [];
   }
 }
@@ -375,22 +417,26 @@ function readmeFeatures() {
     const lines = text.split('\n');
     const start = lines.findIndex((l) => FEATURE_HEADINGS.some((h) => l.trim().startsWith(h)));
     if (start < 0) continue;
-    const out = [];
-    let prose = null; // 没有 bullet、直接写成一整段的摘要（「一行」形态）
+    const out: string[] = [];
+    let prose: string | null = null; // 没有 bullet、直接写成一整段的摘要（「一行」形态）
     for (let i = start + 1; i < lines.length; i++) {
-      if (/^#{2,3} /.test(lines[i])) break;
+      const line = lines[i] ?? '';
+      if (/^#{2,3} /.test(line)) break;
       // 顶层条目，以及**它下面的缩进续行 / 子项** —— 只收顶层会把「两档都成立：」
       // 这类带子项的文字留成一个悬空冒号（dsh-later 就这样错了好几版）。
-      if (/^- /.test(lines[i])) out.push(lines[i]);
-      else if (/^\s+- /.test(lines[i]) && out.length) out.push(lines[i]);
-      else if (/^\s+\S/.test(lines[i]) && out.length) out.push(lines[i]);
-      else if (lines[i].trim() && !prose) prose = lines[i].trim();
+      if (/^- /.test(line)) out.push(line);
+      else if (/^\s+- /.test(line) && out.length) out.push(line);
+      else if (/^\s+\S/.test(line) && out.length) out.push(line);
+      else if (line.trim() && prose === null) prose = line.trim();
     }
+    const heading = (lines[start] ?? '').trim();
     // 一段散文形态的摘要（不含 bullet）：整段照用，**不再压缩**
     if (!out.length && prose) {
-      return { lines: [prose], heading: lines[start].trim(), digest: true };
+      return { lines: [prose], heading, digest: true };
     }
-    if (out.length) return { lines: out, heading: lines[start].trim(), digest: DIGEST_HEADINGS.some((h) => lines[start].trim().startsWith(h)) };
+    if (out.length) {
+      return { lines: out, heading, digest: DIGEST_HEADINGS.some((h) => heading.startsWith(h)) };
+    }
   }
   return { lines: [], heading: null, digest: false };
 }
@@ -401,16 +447,17 @@ function readmeFeatures() {
  * 从本版小节里抽出 `### 致谢` 那一段（内容原样保留，含 bullet/散文）。
  * 它不进变更分类：署名不是"改了什么"，压成一条 ``- **@xxx**`` 就只剩链接。
  */
-function thanksBlock(lines) {
+function thanksBlock(lines: readonly string[]): string {
   const start = lines.findIndex((l) => {
     const h = /^###[ \t]+(.*)$/.exec(l);
-    return h && THANKS_HEADINGS.includes(h[1].trim().replace(/[：:].*$/, '').trim());
+    return h !== null && THANKS_HEADINGS.includes((h[1] ?? '').trim().replace(/[：:].*$/, '').trim());
   });
   if (start < 0) return '';
-  const out = [];
+  const out: string[] = [];
   for (let i = start + 1; i < lines.length; i++) {
-    if (/^#{2,4}\s/.test(lines[i])) break;
-    out.push(lines[i]);
+    const line = lines[i] ?? '';
+    if (/^#{2,4}\s/.test(line)) break;
+    out.push(line);
   }
   const body = out.join('\n').trim();
   if (!body) return '';
@@ -428,10 +475,11 @@ const subheadOfEntry = subheadMap(sectionLines);
 // `### 发布摘要` 子节是给人做的取舍：有就只用它，且不改写一个字。
 const summaryIdx = sectionLines.findIndex((l) => /^###\s+发布摘要\s*$/.test(l));
 if (summaryIdx >= 0) {
-  const block = [];
+  const block: string[] = [];
   for (let i = summaryIdx + 1; i < sectionLines.length; i++) {
-    if (/^#{2,4}\s/.test(sectionLines[i])) break;
-    block.push(sectionLines[i]);
+    const line = sectionLines[i] ?? '';
+    if (/^#{2,4}\s/.test(line)) break;
+    block.push(line);
   }
   const picked = items(block).filter((t) => /^-\s/.test(t));
   if (picked.length) {
@@ -447,15 +495,17 @@ if (summaryIdx >= 0) {
   );
 }
 
-const groups = new Map();
+const groups = new Map<string, string[]>();
 for (let idx = 0; idx < changeItems.length; idx++) {
-  const it = changeItems[idx];
+  const it = changeItems[idx] ?? '';
   const k = typeOf(it, subheadOfEntry.get(idx) ?? null);
-  if (!groups.has(k)) groups.set(k, []);
-  groups.get(k).push(flags.includes('--full') ? stripType(it) : releaseLine(it));
+  const bucket = groups.get(k);
+  const entry = flags.includes('--full') ? stripType(it) : releaseLine(it);
+  if (bucket === undefined) groups.set(k, [entry]);
+  else bucket.push(entry);
 }
 const orderedTypes = [
-  ...TYPE_ORDER.filter((t) => groups.has(t)),
+  ...TYPE_ORDER.filter((t) => groups.has(t)) as string[],
   ...[...groups.keys()].filter((t) => !TYPE_ORDER.includes(t)).sort(),
 ];
 
@@ -472,14 +522,14 @@ const orderedTypes = [
  * （子项是 README 的详细说明，Release 里不需要）。README 保持完整，正文只做索引。
  */
 
-function condenseFeature(line) {
+function condenseFeature(line: string): string {
   // `- **标题**：说明…` / `- **标题**` / `- 裸标题：说明…`
   const m = /^-\s+\*\*([^*]+)\*\*\s*[：:]?\s*(.*)$/.exec(line);
   if (!m) {
     const plain = line.replace(/^-\s+/, '').trim();
     return `- ${truncTail(plain)}`;
   }
-  const title = m[1].trim();
+  const title = (m[1] ?? '').trim();
   const tail = truncTail(m[2] ?? '');
   return tail ? `- **${title}**：${tail}` : `- **${title}**`;
 }
@@ -495,7 +545,7 @@ function condenseFeature(line) {
  */
 const FEATURE_TAIL_MAX = 48;
 
-function truncTail(text0) {
+function truncTail(text0: string | null | undefined): string {
   let t = String(text0).replace(/\*\*/g, '').trim();
   if (!t) return '';
 
@@ -523,7 +573,7 @@ function truncTail(text0) {
 }
 
 /** README 特性小节 → Release 的一行摘要清单（丢子项、压说明）。 */
-function condensedFeatures(lines) {
+function condensedFeatures(lines: readonly string[]): string[] {
   return lines
     .filter((l) => /^- /.test(l))      // 只保留顶层条目
     .map(condenseFeature);
@@ -556,16 +606,16 @@ const feats = items(sectionLines).filter((t) => /^-\s+\*\*feat\*\*/.test(t));
  * 实际代次数从 `lib/upstream-compat.js`（或 `src/upstream-compat.ts`）里的 `id:` 条目数得出；
  * 拿不到就跳过 —— 不是每个插件都有"代次"这个概念。
  */
-function assertGenerationCount(featureLines) {
+function assertGenerationCount(featureLines: readonly string[]): void {
   const actual = generationCount();
   if (!actual) return;
 
   const text = featureLines.join('\n');
-  const CN = { 十一: 11, 十二: 12, 十三: 13, 十四: 14, 十五: 15, 十六: 16, 十七: 17, 十八: 18, 十九: 19, 二十: 20 };
+  const CN: Record<string, number> = { 十一: 11, 十二: 12, 十三: 13, 十四: 14, 十五: 15, 十六: 16, 十七: 17, 十八: 18, 十九: 19, 二十: 20 };
   const hits = [];
   for (const m of text.matchAll(/(\d+)\s*\*{0,2}\s*(?:个)?代次|共\s*([一二三四五六七八九十]+)\s*个?代次/g)) {
-    const n = m[1] ? Number(m[1]) : CN[m[2]];
-    if (Number.isFinite(n)) hits.push(n);
+    const n = m[1] ? Number(m[1]) : (m[2] === undefined ? undefined : CN[m[2]]);
+    if (n !== undefined && Number.isFinite(n)) hits.push(n);
   }
   const wrong = [...new Set(hits.filter((n) => n !== actual))];
   if (wrong.length) {
@@ -577,7 +627,7 @@ function assertGenerationCount(featureLines) {
 }
 
 /** 从 upstream-compat 里数代次条目；两个文件都找不到就返回 null。 */
-function generationCount() {
+function generationCount(): number | null {
   for (const rel of ['lib/upstream-compat.js', 'src/upstream-compat.ts']) {
     const f = rel; // 引擎全程以仓库根为 cwd，用相对路径即可
     if (!fs.existsSync(f)) continue;
@@ -585,7 +635,7 @@ function generationCount() {
     // 代次 id 形如 `id: '0.2.2-rc.5'`
     const ids = [...src.matchAll(/id:\s*'([0-9][0-9A-Za-z.-]+)'/g)]
       .map((m) => m[1])
-      .filter((x) => /^[0-9]+\.[0-9]+\.[0-9]+-(?:rc|alpha|beta)\./i.test(x));
+      .filter((x): x is string => x !== undefined && /^[0-9]+\.[0-9]+\.[0-9]+-(?:rc|alpha|beta)\./i.test(x));
     const uniq = new Set(ids);
     if (uniq.size) return uniq.size;
   }
@@ -604,10 +654,18 @@ assertGenerationCount(featureLines);
 
 /* ─────────── 组装 ─────────── */
 
+/**
+ * 仓库地址。`package.json` 的形状各仓不一（`homepage` 字符串 / `repository.url`），
+ * 这里按「能取到就取」宽松读，取不到就退空串（下游只用它拼 compare 链接）。
+ */
 const repoUrl = (() => {
-  const u = pkg.homepage || pkg.repository?.url || '';
+  const u = typeof pkgInfo.homepage === 'string' && pkgInfo.homepage !== ''
+    ? pkgInfo.homepage
+    : (typeof pkgInfo.repository === 'string'
+      ? pkgInfo.repository
+      : (typeof pkgInfo.repository?.url === 'string' ? pkgInfo.repository.url : ''));
   const m = /github\.com[:/]([^/]+)\/([^/.]+)/.exec(u);
-  return m ? `https://github.com/${m[1]}/${m[2]}` : u;
+  return m !== null ? `https://github.com/${m[1] ?? ''}/${m[2] ?? ''}` : u;
 })();
 
 /**
@@ -616,7 +674,7 @@ const repoUrl = (() => {
  * 先试 git（离线可用、不受 gh 的 tag 支持情况影响），再退回 `gh api releases`。
  * 找不到就是 null —— compare 链接省掉，而不是给一个指向 `HEAD` 的假链接。
  */
-function previousTag(version) {
+function previousTag(version: string): string | null {
   const candidates = [...gitTags().filter((t) => t !== `v${version}`), ...ghReleaseTags(version)];
   for (const t of candidates) {
     if (/^v?[0-9]/.test(t) && !t.includes(version)) return t.startsWith('v') ? t : `v${t}`;
@@ -624,7 +682,7 @@ function previousTag(version) {
   return null;
 }
 
-function gitTags() {
+function gitTags(): string[] {
   try {
     return execFileSync('git', ['tag', '-l', 'v*', '--sort=-v:refname'], {
       encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 10_000,
@@ -637,11 +695,11 @@ function gitTags() {
   }
 }
 
-function ghReleaseTags(version) {
+function ghReleaseTags(version: string): string[] {
   try {
-    return JSON.parse(
+    return (JSON.parse(
       gh(['api', 'repos/{owner}/{repo}/releases?per_page=20', '--jq', '[.[].tag_name]']),
-    ).map(String).filter((t) => t !== `v${version}`);
+    ) as unknown[]).map(String).filter((t) => t !== `v${version}`);
   } catch {
     return [];
   }
@@ -649,8 +707,9 @@ function ghReleaseTags(version) {
 
 /* ─────────── 组装 ─────────── */
 
-const block = [];
-if (pkg.description) block.push(pkg.description, '');
+const block: string[] = [];
+const pkgDescription = typeof pkgInfo.description === 'string' ? pkgInfo.description : '';
+if (pkgDescription) block.push(pkgDescription, '');
 
 if (MODE === 'dsh') {
   // 只写这一版改了什么。CHANGELOG 的 40 字标题已经是"面向使用者的一句话"，
@@ -658,7 +717,7 @@ if (MODE === 'dsh') {
   for (const t of orderedTypes) {
     // DSH 的正文每条都是「一句话就够」。CHANGELOG 条目的 `标题：解释` 结构里，
     // 标题已经说清了改了什么，解释是论证 —— 正文不再搬（要看就点 compare）。
-    const lines = groups.get(t).map(shortLine);
+    const lines = (groups.get(t) ?? []).map(shortLine);
     block.push(`## ${CHANGELOG_HEADING[t] ?? t}`, '', ...lines, '');
   }
   if (!orderedTypes.length && !missingSection) block.push('_(本版无条目)_', '');
@@ -676,7 +735,7 @@ block.push(
   '## 安装',
   '',
   '```sh',
-  `dsh plugin --profile web add ${pkg.name ?? '<pkg>'}`,
+    `dsh plugin --profile web add ${typeof pkgInfo.name === 'string' ? pkgInfo.name : '<pkg>'}`,
   '# 重启 dsh web 后生效',
   '```',
   '',
@@ -700,11 +759,11 @@ if (missingSection) {
     '',
   );
 }
-for (const t of orderedTypes) block.push(`### ${t}`, '', ...groups.get(t), '');
+for (const t of orderedTypes) block.push(`### ${t}`, '', ...(groups.get(t) ?? []), '');
 if (!orderedTypes.length && !missingSection) block.push('_(本版无条目)_', '');
 
 if (thanks) block.push('## 致谢', '', thanks, '');
-block.push('## 说明', '', `- License: ${pkg.license ?? '—'}`);
+block.push('## 说明', '', `- License: ${typeof pkgInfo.license === 'string' ? pkgInfo.license : '—'}`);
 if (repoUrl) block.push(`- 仓库：${repoUrl}`, `- 完整更新日志：${repoUrl}/blob/main/CHANGELOG.md`);
 }
 

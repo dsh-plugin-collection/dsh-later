@@ -24,6 +24,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { isScriptEntry, warnOnSilentExit } from './lib/script-entry.ts';
 
 /** 包根。`scripts/` 的上一级。 */
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -343,32 +344,11 @@ function summaryLine(report: PackReport | null): string {
   );
 }
 
-/**
- * 判断本模块是否应该执行 CLI 分支。
- *
- * 不能只比 `import.meta.url === argv[1]`：迁移期 `scripts/x.mjs` 是一行再导出 shim
- * （`export * from './x.ts'`），此时 `argv[1]` 指向 **shim**，而被求值的是 `.ts` 本体，
- * 两者的 `import.meta.url` 不同 —— 直接比会让 `node scripts/x.mjs` **静默退出、什么都
- * 不做**（实测踩到：`check:lib-reach` 打不出结论但退出码 0，是最坏的形状）。
- *
- * 所以同时认两种身份：
- *  1. 本体被 `node scripts/x.ts` 直接执行；
- *  2. 本体是 shim 的**目标**（`argv[1]` 的 `.mjs` 改成 `.ts` 后与本模块同名）。
- *
- * @param moduleUrl 本模块的 `import.meta.url`。
- * @param argv1 `process.argv[1]`。
- * @returns 是否作为脚本入口运行。
- */
-function isScriptEntry(moduleUrl: string, argv1: string | undefined): boolean {
-  if (argv1 === undefined) return false;
-  const self = pathToFileURL(resolve(argv1)).href;
-  if (moduleUrl === self) return true;
-  // shim 形态：`x.mjs` → `x.ts`（同一目录、同一基名）。
-  const asSource = new URL(moduleUrl).href.replace(/\.ts$/, '.mjs');
-  return asSource === self;
-}
 
 /** 直接执行时的入口。 */
+// 入口身份判假时的失败是「0 退出 + 零输出」，与"跑通了但没话说"长得一样；
+// 自检挂在入口分支之前，命中就往 stderr 打一行（只警告、不改退出码）。
+warnOnSilentExit({ name: 'release-selfcheck' });
 if (isScriptEntry(import.meta.url, process.argv[1])) {
   const result = runReleaseSelfcheck();
   console.log(summaryLine(result.pack.report));

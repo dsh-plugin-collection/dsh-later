@@ -30,7 +30,10 @@ const TRUTHY = ['1', 'true', 'yes', 'on'];
  * @param argv 命令行参数（不含 node 与脚本名）。
  * @param env  环境变量表（默认 `process.env`）。
  */
-export function shouldAllowFallback(argv = [], env = process.env) {
+export function shouldAllowFallback(
+  argv: readonly string[] = [],
+  env: Record<string, string | undefined> = process.env,
+): boolean {
   if (argv.some((a) => NO_FALLBACK_FLAGS.includes(a))) return false;
   if (argv.some((a) => ALLOW_FALLBACK_FLAGS.includes(a))) return true;
   return TRUTHY.includes(String(env['DSH_LATER_BUILD_FALLBACK'] ?? '').trim().toLowerCase());

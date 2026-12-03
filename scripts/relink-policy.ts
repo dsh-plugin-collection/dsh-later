@@ -29,7 +29,10 @@ const TRUTHY = ['1', 'true', 'yes', 'on'];
  * @param argv 命令行参数（不含 node 与脚本名）。
  * @param env  环境变量表（默认 `process.env`）。
  */
-export function shouldRelink(argv = [], env = process.env) {
+export function shouldRelink(
+  argv: readonly string[] = [],
+  env: Record<string, string | undefined> = process.env,
+): boolean {
   if (argv.some((a) => NO_DEPLOY_FLAGS.includes(a))) return false;
   if (argv.some((a) => DEPLOY_FLAGS.includes(a))) return true;
   return TRUTHY.includes(String(env['DSH_LATER_RELINK'] ?? '').trim().toLowerCase());
