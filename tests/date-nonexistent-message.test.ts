@@ -22,9 +22,9 @@ const NOW = Date.parse('2026-10-13T06:00:00.000Z');
 const TZ = 'Asia/Shanghai';
 
 /** 解析一句时间 + 内容，返回回执文本（成功时返回 'OK'）。 */
-function messageOf(spec) {
+function messageOf(spec: string): string {
   const result = parseScheduleInput(`${spec} 开会`, NOW, TZ);
-  return result.ok ? 'OK' : result.error;
+  return result.ok ? 'OK' : (result as { error: string }).error;
 }
 
 test('不存在的月日：报「日期不存在」，不是「已过去」', () => {
@@ -41,7 +41,7 @@ test('只是今年已过：仍报「已过去」并顺延到明年（不改成�
   assert.equal(messageOf('8月21日 10:00'), 'OK');
   const parsed = parseScheduleInput('8月21日 10:00 开会', NOW, TZ);
   assert.equal(parsed.ok, true);
-  assert.equal(parsed.targets[0].at.date, '2027-08-21', '已过的月日要顺延到明年');
+  assert.equal((parsed as any).targets[0].at.date, '2027-08-21', '已过的月日要顺延到明年');
 });
 
 test('带年写法与月日写法给同一个结论（两套口径归一）', () => {
@@ -57,5 +57,5 @@ test('闰年 2 月 29 日是真实日期（不能因为平年那条误杀）', (
   const from2027 = Date.parse('2027-03-01T02:00:00.000Z'); // 上海 10:00
   const parsed = parseScheduleInput('2月29日 10:00 开会', from2027, TZ);
   assert.equal(parsed.ok, true, `闰年的 2/29 应可解析：${parsed.ok ? '' : parsed.error}`);
-  assert.equal(parsed.targets[0].at.date, '2028-02-29');
+  assert.equal((parsed as any).targets[0].at.date, '2028-02-29');
 });

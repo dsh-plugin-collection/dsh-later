@@ -35,7 +35,7 @@ test('写侧：固定间隔 3 条', () => {
 });
 
 test('写侧：count 归一到 >=1 的整数', () => {
-  const countOf = (count) => laterUserSource({ delivery: 'one-shot', count }).later.count;
+  const countOf = (count: any) => laterUserSource({ delivery: 'one-shot', count }).later.count;
   assert.equal(countOf(0), 1);
   assert.equal(countOf(-3), 1);
   assert.equal(countOf(Number.NaN), 1);

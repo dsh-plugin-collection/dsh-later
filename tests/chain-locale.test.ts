@@ -26,10 +26,12 @@ const NOW = Date.parse('2026-11-16T02:00:00.000Z');
 const TZ = 'Asia/Shanghai';
 
 /** 按 locale 解析，返回各目标的 `HH:mm`；失败返回 undefined。 */
-function timesOf(spec, locale) {
-  const result = parseScheduleInput(spec, NOW, TZ, undefined, { advancedSyntax: true, locale });
+function timesOf(spec: string, locale: string): string[] | undefined {
+  const result = parseScheduleInput(spec, NOW, TZ, undefined, { advancedSyntax: true, locale } as any);
   if (!result.ok) return undefined;
-  return result.targets.map((target) => (target.kind === 'at' ? target.at.time.slice(0, 5) : `+${target.afterSeconds}`));
+  return (result as any).targets.map((target: any) =>
+    target.kind === 'at' ? target.at.time.slice(0, 5) : `+${target.afterSeconds}`,
+  );
 }
 
 test('锚点序列：各门自己的时刻写法在序列里也成立', () => {
@@ -38,7 +40,7 @@ test('锚点序列：各门自己的时刻写法在序列里也成立', () => {
     ['de', 'morgen 9 Uhr+20 Uhr 开会', ['09:00', '20:00']],
     ['en', 'tomorrow 9am+5pm 开会', ['09:00', '17:00']],
   ];
-  for (const [locale, spec, expected] of cases) {
+  for (const [locale, spec, expected] of cases as Array<[string, string, string[]]>) {
     assert.deepEqual(timesOf(spec, locale), expected, `${locale} 的「${spec}」应解成 ${expected.join(' / ')}`);
   }
 });

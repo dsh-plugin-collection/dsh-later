@@ -22,7 +22,7 @@ const NOW = Date.parse('2026-11-16T02:00:00.000Z'); // 上海 10:00
 const TZ = 'Asia/Shanghai';
 
 /** 在指定语言作用域里跑 `parseScheduleSpec`，返回结果（作用域用完即还）。 */
-function spec(spec, locale) {
+function spec(spec: string, locale: any): any {
   const exit = enterCommandLocale(locale);
   try {
     return parseScheduleSpec(spec, NOW, TZ);
@@ -42,7 +42,7 @@ test('各门自己的时刻写法在 parseScheduleSpec 下也成立', () => {
     ['ru', 'завтра 9:00', '2026-11-17', '09:00:00'],
     ['pt', 'amanhã 9:00', '2026-11-17', '09:00:00'],
   ];
-  for (const [locale, input, date, time] of cases) {
+  for (const [locale, input, date, time] of cases as Array<[string, string, string, string]>) {
     const result = spec(input, locale);
     assert.equal(result.ok, true, `${locale} 的「${input}」应解析成功：${result.ok ? '' : result.error}`);
     assert.equal(result.at.date, date, `${locale} 的日期`);

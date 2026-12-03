@@ -24,8 +24,8 @@ const NOW = Date.parse('2026-11-16T02:00:00.000Z'); // 上海 10:00
 const TZ = 'Asia/Shanghai';
 
 /** 按 locale 解析，返回是否成功。 */
-function accepts(spec, locale) {
-  return parseScheduleInput(spec, NOW, TZ, undefined, { advancedSyntax: true, locale }).ok;
+function accepts(spec: string, locale: string | undefined): boolean {
+  return parseScheduleInput(spec, NOW, TZ, undefined, { advancedSyntax: true, locale } as any).ok;
 }
 
 test('随 locale 关闭：词表日词只在本门被认', () => {
@@ -40,14 +40,14 @@ test('随 locale 关闭：词表日词只在本门被认', () => {
 });
 
 test('不随 locale 关闭：中文相对时长在任何门都认（现状，非缺陷）', () => {
-  for (const locale of ['zh', 'en', 'es', 'fr', 'de', 'ru', 'pt', 'ja', undefined]) {
+  for (const locale of ['zh', 'en', 'es', 'fr', 'de', 'ru', 'pt', 'ja', undefined] as Array<string | undefined>) {
     assert.equal(accepts('30分钟后 开会', locale), true, `${String(locale)} 下「30分钟后」当前仍被接受`);
     assert.equal(accepts('半小时后 开会', locale), true, `${String(locale)} 下「半小时后」当前仍被接受`);
   }
 });
 
 test('不随 locale 关闭：汉字时刻在任何门都认（现状，非缺陷）', () => {
-  for (const locale of ['zh', 'en', 'de', 'ru', undefined]) {
+  for (const locale of ['zh', 'en', 'de', 'ru', undefined] as Array<string | undefined>) {
     assert.equal(accepts('9点 开会', locale), true, `${String(locale)} 下「9点」当前仍被接受`);
     assert.equal(accepts('9点半 开会', locale), true, `${String(locale)} 下「9点半」当前仍被接受`);
     assert.equal(accepts('15时32分 开会', locale), true, `${String(locale)} 下「15时32分」当前仍被接受`);

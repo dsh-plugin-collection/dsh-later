@@ -28,20 +28,21 @@ const TZ = 'Asia/Shanghai';
 const ZH_UNITS = wordsFor('zh').unit;
 
  /** 取某写法折算出的秒数；失败返回 undefined。 */
-function secondsOf(spec) {
+function secondsOf(spec: string): number | undefined {
   const result = parseScheduleInput(spec, NOW, TZ);
-  if (!result.ok || result.targets[0].kind !== 'after') return undefined;
-  return result.targets[0].afterSeconds;
+  const first = (result as any).targets?.[0];
+  if (!result.ok || first === undefined || first.kind !== 'after') return undefined;
+  return first.afterSeconds;
 }
 
 test('中文单位：每个词表里的单位都真的能解析，且折算值与词表一致', () => {
-  for (const [unit, seconds] of Object.entries(ZH_UNITS)) {
+  for (const [unit, seconds] of Object.entries(ZH_UNITS) as Array<[string, number]>) {
     // 用「2 + 单位 + 后」的形式，避免和「半个」这类特例混在一起。
     const parsed = secondsOf(`2${unit}后 开会`);
     assert.equal(
       parsed,
       seconds * 2,
-      `「2${unit}后」应折算成 ${seconds * 2} 秒（词表登记 ${unit}=${seconds}），实际 ${parsed}`,
+      `「2${unit}后」应折算成 ${(seconds as number) * 2} 秒（词表登记 ${unit}=${seconds}），实际 ${parsed}`,
     );
   }
 });

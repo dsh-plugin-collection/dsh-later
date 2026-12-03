@@ -26,8 +26,8 @@ const NOW = Date.parse('2026-10-13T06:00:00.000Z');
 const TZ = 'Asia/Shanghai';
 
 /** 解析，返回结果。 */
-function run(spec, locale = 'zh') {
-  return parseScheduleInput(spec, NOW, TZ, undefined, { advancedSyntax: true, locale });
+function run(spec: string, locale = 'zh'): any {
+  return parseScheduleInput(spec, NOW, TZ, undefined, { advancedSyntax: true, locale } as any);
 }
 
 test('全角标点/数字：全角加号、连字符、数字、冒号都按半角处理', () => {

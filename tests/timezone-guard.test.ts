@@ -29,7 +29,7 @@ const BAD = ['Not/AZone', 'GMT+8', 'asia/shanghai ', 'Asia/Shanghai/Extra'];
 
 test('非法时区：parseScheduleInput 返回可读回执而不是抛异常', () => {
   for (const timeZone of BAD) {
-    let result;
+    let result: any;
     assert.doesNotThrow(() => {
       result = parseScheduleInput('明天9点 开会', NOW, timeZone);
     }, `「${timeZone}」不该让纯函数抛异常`);
@@ -42,7 +42,7 @@ test('非法时区：parseScheduleInput 返回可读回执而不是抛异常', (
 
 test('非法时区：parseScheduleSpec 同样不抛', () => {
   for (const timeZone of BAD) {
-    let result;
+    let result: any;
     assert.doesNotThrow(() => {
       result = parseScheduleSpec('+30m', NOW, timeZone);
     });
@@ -54,19 +54,22 @@ test('非法时区：parseScheduleSpec 同样不抛', () => {
 test('合法时区：解析行为逐条不变', () => {
   const shanghai = parseScheduleInput('明天9点 开会', NOW, 'Asia/Shanghai');
   assert.equal(shanghai.ok, true);
-  assert.equal(shanghai.targets[0].at.date, '2026-10-14');
+  assert.equal((shanghai as any).targets[0].at.date, '2026-10-14');
   const utc = parseScheduleInput('明天9点 开会', NOW, 'UTC');
   assert.equal(utc.ok, true, 'UTC 是合法时区');
-  assert.equal(utc.targets[0].at.time_zone, 'UTC');
+  assert.equal((utc as any).targets[0].at.time_zone, 'UTC');
 });
 
 test('时区回执跟随语言作用域（不恒为中文）', () => {
-  for (const [locale, pattern] of [['en', /timezone/i], ['de', /Zeitzone/i], ['ja', /タイムゾーン/]]) {
+  for (const [locale, pattern] of [['en', /timezone/i], ['de', /Zeitzone/i], ['ja', /タイムゾーン/]] as Array<[
+    string,
+    RegExp,
+  ]>) {
     const result = parseScheduleInput('9:00 开会', NOW, 'Not/AZone', undefined, {
       advancedSyntax: true,
       locale,
-    });
+    } as any);
     assert.equal(result.ok, false);
-    assert.match(result.error, pattern, `${locale} 的回执应当本地化：${result.error}`);
+    assert.match((result as any).error, pattern, `${locale} 的回执应当本地化：${(result as any).error}`);
   }
 });

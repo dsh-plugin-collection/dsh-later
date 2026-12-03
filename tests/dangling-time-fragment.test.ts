@@ -29,7 +29,7 @@ const NOW = Date.parse('2026-10-13T06:00:00.000Z');
 const TZ = 'Asia/Shanghai';
 
 /** 解析，返回 `{ ok, content, error }`。 */
-function run(spec) {
+function run(spec: string): any {
   return parseScheduleInput(spec, NOW, TZ);
 }
 
@@ -52,7 +52,7 @@ test('残片：正文里合法出现的字符不受影响（不误杀）', () =>
     ['9点30分 开会', '开会'],
     ['15:32 开会', '开会'],
   ];
-  for (const [spec, expected] of ok) {
+  for (const [spec, expected] of ok as Array<[string, string]>) {
     const result = run(spec);
     assert.equal(result.ok, true, `「${spec}」应当解析成功：${result.ok ? '' : result.error}`);
     assert.equal(result.content, expected, `「${spec}」的正文`);

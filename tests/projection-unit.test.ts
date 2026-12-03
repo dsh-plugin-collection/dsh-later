@@ -20,13 +20,13 @@ import { PROJECTION_KEY } from '../lib/domain.js';
  * 最小化复现宿主 `sessionProjections.register()` 对 client-visible 的判定
  * （dsh-session-projection rc.2 lib/index.js：`wire === void 0 -> continue`）。
  */
-function isClientVisible(unit) {
+function isClientVisible(unit: any): boolean {
   return unit?.wire?.view !== undefined && unit?.wire?.viewSchema !== undefined;
 }
 
 /** 模拟宿主 snapshot()：无 wire 的单元被跳过。 */
-function snapshotUnits(units) {
-  const values = {};
+function snapshotUnits(units: any[]): Record<string, any> {
+  const values: Record<string, any> = {};
   for (const unit of units) {
     if (unit.wire === void 0) continue;
     values[unit.key] = unit.wire.view(unit.init());
@@ -75,7 +75,7 @@ test('wire.view 输出可被 viewSchema 校验通过（schema 往返）', () => 
   const unit = userSchedulesProjectionUnit;
   let state = unit.init();
   // 构造最少事件路径：create + owned
-  const mk = (type, data, seq) => ({ type, data, seq, time: 0 });
+  const mk = (type: string, data: any, seq: number): any => ({ type, data, seq, time: 0 });
   const schedule = {
     id: 's1',
     kind: 'after',
