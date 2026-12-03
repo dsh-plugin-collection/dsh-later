@@ -19,30 +19,16 @@ import {
 } from '../lib/user-tools.js';
 import { OWNED_EVENT } from '../lib/domain.js';
 import { freshOwnershipDir, markOwnership } from './helpers/ownership-state.ts';
+import { FakeAgent, asAgent } from './helpers/fake-agent.ts';
+import { FakeSession, asSession } from './helpers/fake-session.ts';
 import { allOwnership, findScheduleIdByUid, getOwnership, hasOwnership } from '../lib/ownership-store.js';
 
 /** 极简假 Session：支持 events/header/append。 */
-let fakeSessionSeq = 0;
-
-class FakeSession {
-  constructor(seedLength = 0, seedEvents = []) {
-    this.header = { id: `session-test-${++fakeSessionSeq}`, seedLength };
-    this.events = seedEvents.map((event, index) => ({ seq: index, time: 0, ...event }));
-    this.appended = [];
-  }
-
-  append(type, data) {
-    const seq = this.events.length;
-    const event = { type, seq, time: Date.now(), data };
-    this.events.push(event);
-    this.appended.push(event);
-    return event;
-  }
-}
+// 假件已收到 `tests/helpers/`（FakeSession / FakeAgent 各只此一份）。
 
 /** 假 agent。 */
-function fakeAgent(events = []) {
-  return { id: 'agent-test', session: new FakeSession(0, events), ctx: {} };
+function fakeAgent(events: any[] = []) {
+  return new FakeAgent({ id: 'agent-test', session: new FakeSession(0, events) });
 }
 
 /** 假 ctx：flush 恒真。 */
@@ -319,10 +305,12 @@ test('P0-4：编辑已过期的 at 任务返回 already_overdue，不产生新�
     prompt: '旧的',
     scheduledAt: new Date(Date.now() - 60_000).toISOString(),
   };
+  // 种子事件是 `Partial<FakeSessionEvent>`：`seq`/`time` 由桩件补齐，这里只给
+  // `type`/`data`（与既有写法一致）。注解按共享桩件的种子类型来，避免被推成 `never`。
   const agent = fakeAgent([
     { type: 'schedule/change', data: { version: 1, operation: 'create', schedule: pastRecord } },
     { type: OWNED_EVENT, data: { version: 1, operation: 'add', id: 'schedule-past' } },
-  ]);
+  ] as any[]);
   const before = agent.session.events.length;
   const edited = await userScheduleEditPrompt('schedule-past', '新内容', agent, fakeCtx);
   assert.ok(!edited.ok && edited.code === 'already_overdue');
@@ -339,7 +327,7 @@ test('P0-4：编辑已过期的 at 任务返回 already_overdue，不产生新�
  * 未落根的 create」，而「有几条事件」既可能是 create+delete（正常回滚），也可能是
  * create 单独一条（没回滚）。只有 fold 出来的 active 才能把两者分开。
  */
-const activeAfter = (agent) => foldScheduleEvents(agent.session.events, 0).active;
+const activeAfter = (agent: any) => foldScheduleEvents(agent.session.events, 0).active;
 
 /** flush 恒失败、且 append 会真的记进假日志的 ctx。 */
 const failingFlushCtx = { sessions: { flush: async () => false } };
@@ -386,10 +374,17 @@ test('#205 edit：flush 失败后日志侧仍是旧记录（内容、时刻都�
   assert.ok(drift <= 1000, `回滚后时刻漂移 ${drift}ms，超出 1s`);
   // 日志 id **刻意换新**（复用旧 id 会被上游严格 fold 判 `was reused`，那是更糟的
   // 永久读坏）；稳定身份靠 uid 延续，wire 面看到的仍是同一条提醒。
-  assert.notEqual(after[0].id, before[0].id, '重建必须换新日志 id');
-  const uid = [...Object.values(allOwnership(sessionId))].find(
+  assert.notEqual(after[0]!.id, before[0]!.id, '重建必须换新日志 id');
+  // `allOwnership` 经 `allowJs` 从 `lib/` 推断，`Object.values` 在这条链上落到 `unknown[]`
+  // （emit 丢了 `Readonly<Record<string, OwnedEntry>>`）。条目本身只用来读 uid/delivery，
+  // 标成具体形状即可，不必绕道 `any`。
+  const ownedEntries = Object.values(allOwnership(sessionId)) as Array<{
+    uid?: string;
+    delivery?: string;
+  }>;
+  const uid: string | undefined = ownedEntries.find(
     (entry) => entry.uid !== undefined && entry.delivery === 'context',
   )?.uid;
   assert.ok(uid !== undefined, '回滚后的记录仍须有稳定 uid');
-  assert.equal(findScheduleIdByUid(sessionId, uid), after[0].id, 'uid 必须指回重建后的 id');
+  assert.equal(findScheduleIdByUid(sessionId, uid!), after[0]!.id, 'uid 必须指回重建后的 id');
 });

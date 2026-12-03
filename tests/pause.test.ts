@@ -31,29 +31,14 @@ import {
   viewUserScheduleProjection,
 } from '../lib/projection.js';
 import { freshOwnershipDir } from './helpers/ownership-state.ts';
+import { FakeAgent, asAgent } from './helpers/fake-agent.ts';
+import { FakeSession, asSession } from './helpers/fake-session.ts';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resetCacheForTests } from '../lib/ownership-store.js';
 
-let fakeSessionSeq = 0;
-
-class FakeSession {
-  constructor(seedLength = 0, seedEvents = []) {
-    this.header = { id: `session-pause-${++fakeSessionSeq}`, seedLength };
-    this.events = seedEvents.map((event, index) => ({ seq: index, time: 0, ...event }));
-    this.appended = [];
-  }
-
-  append(type, data) {
-    const seq = this.events.length;
-    const event = { type, seq, time: Date.now(), data };
-    this.events.push(event);
-    this.appended.push(event);
-    return event;
-  }
-}
-
+// 假件已收到 `tests/helpers/`（FakeSession / FakeAgent 各只此一份）。
 function fakeAgent(session = new FakeSession()) {
-  return { id: 'agent-pause', session, ctx: {} };
+  return new FakeAgent({ id: 'agent-pause', session });
 }
 
 const fakeCtx = {
@@ -476,7 +461,8 @@ test('回归：resume→再暂停 后 originalAfterSeconds 仍是原窗口', asy
     (e) => e.data?.operation === 'create' && e.data.schedule?.id === r1.schedule_id,
   );
   assert.ok(idx >= 0, '应能找到恢复产生的 create 事件');
-  const ev = agent.session.events[idx];
+  // `idx >= 0` 已在上一条断言，取第 idx 条是安全的（noUncheckedIndexedAccess 不知情）。
+  const ev = agent.session.events[idx]!;
   agent.session.events[idx] = {
     ...ev,
     data: { ...ev.data, schedule: { ...ev.data.schedule, afterSeconds: 30 } },
@@ -624,7 +610,7 @@ test('编辑暂停项后 resume：新文案生效且窗口守恒', async () => {
   assert.ok(resumed.ok, `resume 应成功，实际 ${JSON.stringify(resumed)}`);
   if (!resumed.ok) return;
   // 恢复后的记录应带新文案
-  const rec = foldScheduleEvents(agent.session.events).active.find((r) => r.id === resumed.schedule_id);
+  const rec = foldScheduleEvents(agent.session.events).active.find((r: any) => r.id === resumed.schedule_id);
   assert.ok(rec);
   assert.equal(rec.prompt, '新文案', 'resume 重建时用的是编辑后的文案');
   // 窗口守恒（编辑不碰 originalAfterSeconds）

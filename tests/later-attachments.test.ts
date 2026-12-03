@@ -32,6 +32,8 @@ import {
   sanitizeAttachments,
 } from '../lib/ownership-store.js';
 import { freshOwnershipDir } from './helpers/ownership-state.ts';
+import { FakeAgent, asAgent } from './helpers/fake-agent.ts';
+import { FakeSession, asSession } from './helpers/fake-session.ts';
 
 /** 造一个宿主准入后的图片块（形状同 dsh-commands admitCommandAttachments 产物）。 */
 const IMG = (id = 'att-img-1') => ({
@@ -47,64 +49,14 @@ const FILE = (id = 'att-file-1') => ({
 
 // ── 假件（与 runtime.test.mjs / pause.test.mjs 同构）─────────────────────────
 
-let fakeSessionSeq = 0;
-
-class FakeSession {
-  constructor(seed = []) {
-    this.header = { id: `session-later-attach-${++fakeSessionSeq}`, seedLength: 0 };
-    this.events = seed.map((event, index) => ({ seq: index, time: 0, ...event }));
-    this.appended = [];
-  }
-
-  append(type, data) {
-    const seq = this.events.length;
-    const event = { type, seq, time: Date.now(), data };
-    this.events.push(event);
-    this.appended.push(event);
-    return event;
-  }
-}
-
-/** 假 Agent：投递时回写 user/message（送达确认需要）。 */
-class FakeAgent {
-  constructor(session) {
-    this.id = 'agent-later-attach';
-    this.session = session;
-    this.messages = [];
-    this.steered = [];
-  }
-
-  #echo(message) {
-    this.session.append('user/message', {
-      content: message.content,
-      source: { kind: 'user' },
-      role: 'user',
-      id: message.id,
-    });
-  }
-
-  followup(message) {
-    this.messages.push(message);
-    this.#echo(message);
-  }
-
-  steer(message) {
-    this.steered.push(message);
-    this.#echo(message);
-  }
-
-  async whenIdle() {}
-
-  async runMaintenance(job) {
-    return job();
-  }
-}
+// 假件已收到 `tests/helpers/`（FakeSession / FakeAgent 各只此一份）。
+// 本文件的 agent 要「投递即回写 user/message」（送达确认核对该事件）⇒ echo: true。
 
 function fakeAgent(session = new FakeSession()) {
-  return new FakeAgent(session);
+  return new FakeAgent({ id: 'agent-later-attach', session, echo: true });
 }
 
-const fakeCtxOf = (agent) => ({
+const fakeCtxOf = (agent: any) => ({
   sessions: { flush: async () => true },
   agents: { get: () => agent, roots: () => [agent] },
   logger: { warn: () => undefined },
@@ -122,12 +74,12 @@ const settingsOf = () => ({
 const commandCtx = { sessions: { flush: async () => true } };
 
 /** 找到 /later 命令定义。 */
-function laterDef(defs) {
-  return defs.find((d) => d.name === 'later');
+function laterDef(defs: any) {
+  return defs.find((d: any) => d.name === 'later');
 }
 
-function scheduleDef(defs) {
-  return defs.find((d) => d.name === 'schedule');
+function scheduleDef(defs: any) {
+  return defs.find((d: any) => d.name === 'schedule');
 }
 
 // ── 1. 命令定义声明 ─────────────────────────────────────────────────────────
@@ -185,7 +137,7 @@ test('/later handler：无附件时文案不带附件注记、sidecar 无 attach
   assert.doesNotMatch(result.text, /附件/);
   const createEvent = agent.session.appended.find(
     (e) => e.type === 'schedule/change' && e.data.operation === 'create',
-  );
+  )!;
   const entry = getOwnership(agent.session.header.id, createEvent.data.schedule.id);
   assert.equal(entry.attachments, undefined);
 });
@@ -245,14 +197,16 @@ test('runtime 到期：user 代发消息 content = [text, 附件块…]', async 
     IMG('att-rt-1'),
     IMG('att-rt-2'),
   ]);
-  const agent = new FakeAgent(session);
+  const agent = new FakeAgent({ id: 'agent-later-attach', session, echo: true });
   const runtime = new UserScheduleRuntime(fakeCtxOf(agent), agent, settingsOf);
   runtime.requestDrive();
   await new Promise((r) => setTimeout(r, 300));
   await runtime.dispose();
 
   assert.equal(agent.messages.length, 1);
-  const content = agent.messages[0].content;
+  // `messages.length === 1` 已断言，这里按下标取是安全的；noUncheckedIndexedAccess
+  // 看不到跨语句的断言，故用 `!`。（桩件记录的是「投递了什么」，断言的就是它。）
+  const content = agent.messages[0]!.content;
   assert.equal(content.length, 3, '文本块 + 两个图片块');
   assert.equal(content[0].type, 'text');
   assert.equal(content[0].text, '看图说话');
@@ -260,7 +214,7 @@ test('runtime 到期：user 代发消息 content = [text, 附件块…]', async 
   assert.equal(content[1].attachment.attachmentId, 'att-rt-1');
   assert.equal(content[2].type, 'image');
   assert.equal(content[2].attachment.attachmentId, 'att-rt-2');
-  assert.equal(agent.messages[0].source?.kind, 'user');
+  assert.equal(agent.messages[0]!.source?.kind, 'user');
   // 派发后出列（fold 不再 active）
   const dispatch = session.events.filter(
     (e) => e.type === 'schedule/change' && e.data.operation === 'dispatch',
@@ -281,21 +235,21 @@ test('runtime 到期：context 注入路径不受影响（无附件、带防护 
     { type: 'schedule/change', data: { version: 1, operation: 'create', schedule: record } },
   ]);
   recordOwnership(session.header.id, record.id, 'context', 'uid-attach-ctx');
-  const agent = new FakeAgent(session);
+  const agent = new FakeAgent({ id: 'agent-later-attach', session, echo: true });
   const runtime = new UserScheduleRuntime(fakeCtxOf(agent), agent, settingsOf);
   runtime.requestDrive();
   await new Promise((r) => setTimeout(r, 300));
   await runtime.dispose();
 
   assert.equal(agent.messages.length, 1);
-  assert.equal(agent.messages[0].content.length, 1, 'context 注入只有文本块');
-  assert.match(agent.messages[0].content[0].text, /\[SCHEDULE REMINDER\]/);
+  assert.equal(agent.messages[0]!.content.length, 1, 'context 注入只有文本块');
+  assert.match(agent.messages[0]!.content[0].text, /\[SCHEDULE REMINDER\]/);
 });
 
 test('暂停项插话：user 留档带附件时拼回消息 content', async () => {
   freshOwnershipDir();
   const session = new FakeSession([]);
-  const agent = new FakeAgent(session);
+  const agent = new FakeAgent({ id: 'agent-later-attach', session, echo: true });
   const runtime = new UserScheduleRuntime(fakeCtxOf(agent), agent, settingsOf);
   recordPaused(session.header.id, {
     uid: 'uid-paused-attach',
@@ -313,7 +267,9 @@ test('暂停项插话：user 留档带附件时拼回消息 content', async () =
   const result = await runtime.steerById('uid-paused-attach');
   assert.deepEqual(result, { ok: true, id: 'uid-paused-attach', steered: true });
   assert.equal(agent.messages.length, 1);
-  const content = agent.messages[0].content;
+  // `messages.length === 1` 已断言，这里按下标取是安全的；noUncheckedIndexedAccess
+  // 看不到跨语句的断言，故用 `!`。（桩件记录的是「投递了什么」，断言的就是它。）
+  const content = agent.messages[0]!.content;
   assert.equal(content.length, 2);
   assert.equal(content[0].text, '暂停中的图');
   assert.equal(content[1].attachment.attachmentId, 'att-pa-1');
@@ -377,7 +333,7 @@ test('sanitizeAttachments：只放行 image/file 块，其余丢弃', () => {
   assert.equal(sanitizeAttachments(undefined), undefined);
   assert.equal(sanitizeAttachments([]), undefined);
   assert.equal(sanitizeAttachments('nope'), undefined);
-  assert.equal(sanitizeAttachments([IMG()]).length, 1);
+  assert.equal(sanitizeAttachments([IMG()])!.length, 1);
   assert.equal(
     sanitizeAttachments([
       IMG(),
@@ -387,7 +343,7 @@ test('sanitizeAttachments：只放行 image/file 块，其余丢弃', () => {
       null,
       'junk',
       FILE(),
-    ]).length,
+    ])!.length,
     2,
     '合法 image+file 保留，非法块全部滤除',
   );
@@ -396,7 +352,7 @@ test('sanitizeAttachments：只放行 image/file 块，其余丢弃', () => {
 test('sidecar 磁盘损坏的附件字段：读路径收窄，不抛错、不放行垃圾', () => {
   freshOwnershipDir();
   const sessionId = 'session-corrupt-attach';
-  const dir = process.env.DSH_LATER_STATE_DIR;
+  const dir = process.env.DSH_LATER_STATE_DIR!;
   writeFileSync(
     join(dir, `${sessionId}.json`),
     JSON.stringify({
@@ -415,8 +371,8 @@ test('sidecar 磁盘损坏的附件字段：读路径收窄，不抛错、不放
   resetCacheForTests();
   const entry = getOwnership(sessionId, 'schedule-c1');
   assert.ok(entry);
-  assert.equal(entry.attachments.length, 1, '非法块被滤除');
-  assert.equal(entry.attachments[0].attachment.attachmentId, 'att-ok');
+  assert.equal(entry!.attachments!.length, 1, '非法块被滤除');
+  assert.equal(entry!.attachments![0]!.attachment.attachmentId, 'att-ok');
   // 文件仍可被完整读取（改回干净内容避免影响其他用例）
   const raw = JSON.parse(readFileSync(join(dir, `${sessionId}.json`), 'utf8'));
   assert.equal(raw.entries['schedule-c1'].delivery, 'user');

@@ -30,11 +30,17 @@
  */
 import { FakeSession } from './fake-session.ts';
 
-/** 宿主消息的宽松形状（测试只关心 `content`/`id`）。 */
+/**
+ * 宿主消息的宽松形状。
+ *
+ * `content` 刻意是 `any`：不同测试往同一条消息里塞文本块、图片块、附件块的数组，
+ * 断言要按各自的 `type`/`attachment`/`text` 直接读。桩件记录**投递了什么**，
+ * 不校验消息体的契约（那是 `src/` 的 wire 类型和各 wire 测试的事）。
+ */
 export interface FakeMessage {
-  content?: unknown;
+  content?: any;
   id?: string;
-  [key: string]: unknown;
+  [key: string]: any;
 }
 
 /** `new FakeAgent(...)` 的选项。 */
