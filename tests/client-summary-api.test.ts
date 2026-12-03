@@ -14,41 +14,55 @@ import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 
 /** 装载客户端 bundle（浏览器模块加载器格式的最小 shim）。 */
-async function loadClientBundle() {
+/** bundle 的导出面：一组函数 + 它们用到的常量/对象。测试只按下标取用，故用索引签名。 */
+type ClientBundle = {
+  readonly apply: (ctx: unknown, config?: unknown) => unknown;
+  readonly getScheduleSummaryStore: (ctx?: unknown) => unknown;
+  readonly subscribeScheduleSummaryStore: (fn: () => void) => () => void;
+  readonly useScheduleSummary: (ctx?: unknown) => unknown;
+  readonly buildScheduleSummary: (...args: unknown[]) => unknown;
+  readonly summarizeScheduleGroup: (...args: unknown[]) => unknown;
+};
+
+async function loadClientBundle(): Promise<ClientBundle> {
   const src = await readFile(new URL('../lib/client.js', import.meta.url), 'utf8');
-  let captured;
-  const savedWindow = globalThis.window;
-  globalThis.window = {
+  let captured: { factory?: (require: (id: string) => unknown) => unknown } | undefined;
+  // 这个测试要把浏览器 bundle 装进一份假 `window`，而 `globalThis.window` 在 Node 里
+  // 没有索引签名（TS7017）。用一次局部转型拿到可写的假 window，比给 `Global` 打补丁
+  // 更窄——影响面只在这个函数体里。
+  const g = globalThis as unknown as { window?: Record<string, unknown> };
+  const savedWindow = g.window;
+  g.window = {
     __ModuleLoader__: {
-      load: (def) => {
+      load: (def: any) => {
         captured = def;
       },
     },
     addEventListener() {},
     removeEventListener() {},
-    setTimeout: (...args) => setTimeout(...args),
-    clearTimeout: (...args) => clearTimeout(...args),
+    setTimeout: (...args: Parameters<typeof setTimeout>) => setTimeout(...args),
+    clearTimeout: (...args: Parameters<typeof clearTimeout>) => clearTimeout(...args),
     innerHeight: 800,
   };
   try {
     // eslint-disable-next-line no-new-func
-    new Function('window', src)(globalThis.window);
+    new Function('window', src)(g.window);
   } finally {
-    if (savedWindow === undefined) delete globalThis.window;
-    else globalThis.window = savedWindow;
+    if (savedWindow === undefined) delete g.window;
+    else g.window = savedWindow;
   }
   if (captured === undefined) throw new Error('bundle did not register a module');
-  const require = (id) => {
+  const require = (id: any) => {
     if (id === 'react') {
       return {
         createElement: () => null,
         Fragment: () => null,
-        useState: (v) => [typeof v === 'function' ? v() : v, () => {}],
+        useState: (v: any) => [typeof v === 'function' ? v() : v, () => {}],
         useEffect: () => {},
-        useMemo: (f) => f(),
-        useCallback: (f) => f,
-        useRef: (v) => ({ current: v }),
-        useSyncExternalStore: (_sub, get) => get(),
+        useMemo: (f: any) => f(),
+        useCallback: (f: any) => f,
+        useRef: (v: any) => ({ current: v }),
+        useSyncExternalStore: (_sub: any, get: any) => get(),
       };
     }
     if (id === 'react/jsx-runtime' || id === 'react/jsx-dev-runtime') {
@@ -70,41 +84,42 @@ async function loadClientBundle() {
       return new Proxy({}, {
         get: (_target, name) => {
           if (typeof name === 'string' && name.startsWith('Icon')) return () => null;
-          if (typeof name === 'string' && name in hooks) return hooks[name];
+          if (typeof name === 'string' && name in hooks) return (hooks as Record<string, unknown>)[name];
           throw new Error(`unexpected primitives export: ${String(name)}`);
         },
       });
     }
     throw new Error(`unexpected host require: ${id}`);
   };
-  return captured.factory(require);
+  assert.ok(captured.factory !== undefined, 'bundle 必须注册一个 factory');
+  return captured.factory(require) as ClientBundle;
 }
 
 /** 最小 sessions 服务桩。 */
-function makeSessions(byId) {
+function makeSessions(byId: any) {
   let current = { byId };
-  const listeners = new Set();
+  const listeners = new Set<() => void>();
   return {
     list: {
       getSnapshot: () => current,
-      subscribe: (listener) => {
+      subscribe: (listener: any) => {
         listeners.add(listener);
         return () => listeners.delete(listener);
       },
     },
     refresh: async () => {},
-    set(next) {
+    set(next: any) {
       current = { byId: next };
-      for (const listener of [...listeners]) listener();
+      for (const listener of [...listeners]) (listener as () => void)();
     },
   };
 }
 
 /** 驱动 apply 的 ctx 桩（与 tests/hover-card.test.mjs 同形）。 */
-function makeCtx(sessions, disposers) {
+function makeCtx(sessions: any, disposers: any) {
   const slots = {
     register: () => () => {},
-    inject: (hole, fn) => {
+    inject: (hole: any, fn: any) => {
       try {
         fn();
       } catch {
@@ -116,30 +131,31 @@ function makeCtx(sessions, disposers) {
     entriesOfSlot: () => [],
   };
   const ctx = {
-    get: (name) => {
+    get: (name: any) => {
       if (name === 'slots') return slots;
       if (name === 'sessions') return sessions;
-      if (name === 'locale') return { getSnapshot: () => ({ active: 'zh' }), subscribe: () => () => {}, register: () => () => {}, bind: () => (key) => key };
+      if (name === 'locale') return { getSnapshot: () => ({ active: 'zh' }), subscribe: () => () => {}, register: () => () => {}, bind: () => (key: any) => key };
       return undefined;
     },
-    effect: (fn) => {
+    effect: (fn: any) => {
       const dispose = fn();
       if (typeof dispose === 'function') disposers.push(dispose);
       return () => {};
     },
     on: () => () => {},
-    inject: (_names, callback) => callback(ctx),
+    inject: (_names: any, callback: any) => callback(ctx),
   };
-  ctx.slots = slots;
+  (ctx as Record<string, unknown>).slots = slots;
   return ctx;
 }
 
 const NOW = Date.now();
-const iso = (offsetMs) => new Date(NOW + offsetMs).toISOString();
+const iso = (offsetMs: any) => new Date(NOW + offsetMs).toISOString();
 
 test('契约：bundle 导出摘要 API，apply 登记 store 且与 sessions.list 同源', async () => {
   const mod = await loadClientBundle();
-  for (const name of ['apply', 'getScheduleSummaryStore', 'subscribeScheduleSummaryStore', 'useScheduleSummary', 'buildScheduleSummary', 'summarizeScheduleGroup']) {
+  // 逐个按名字取用：`ClientBundle` 没有索引签名，动态下标读不到东西。
+  for (const name of ['apply', 'getScheduleSummaryStore', 'subscribeScheduleSummaryStore', 'useScheduleSummary', 'buildScheduleSummary', 'summarizeScheduleGroup'] as const) {
     assert.equal(typeof mod[name], 'function', `lib/client.js 必须导出 ${name}`);
   }
 
@@ -153,28 +169,36 @@ test('契约：bundle 导出摘要 API，apply 登记 store 且与 sessions.list
   // apply 之前：没有生效的 store（消费方必须容忍）。
   assert.equal(mod.getScheduleSummaryStore(), undefined);
 
-  const disposers = [];
+  const disposers: any[] = [];
   mod.apply(makeCtx(sessions, disposers));
 
   const store = mod.getScheduleSummaryStore();
   assert.ok(store !== undefined, 'apply 必须登记摘要 store');
 
   // 契约形状：Map<SessionId, { count, nextAt, state }>
-  const summary = store.getSnapshot();
+  // `getScheduleSummaryStore()` 的返回类型在 `lib/` 下是 `unknown`，
+  // 这里按测试要核对的实际形状收口（契约见下面几条断言）。
+  type SummaryEntry = { count: number; nextAt: number; state: string };
+  type SummaryStore = { getSnapshot: () => Map<string, SummaryEntry> };
+  const typedStore = store as unknown as SummaryStore;
+  const summary = typedStore.getSnapshot();
   assert.equal(summary.size, 1, '无任务的会话不得出现在摘要里');
   const entry = summary.get(SESSION);
+  assert.ok(entry !== undefined, `${SESSION} 应出现在摘要里`);
   assert.equal(entry.count, 1);
   assert.equal(entry.nextAt, Date.parse(iso(3600_000)));
   assert.ok(['scheduled', 'urgent', 'overdue'].includes(entry.state));
 
   // 分组聚合（消费方最常用的入口）。
-  const group = mod.summarizeScheduleGroup(summary, [SESSION, OTHER, 'session-missing']);
+  const group = mod.summarizeScheduleGroup(summary, [SESSION, OTHER, 'session-missing']) as {
+    sessions: number; count: number;
+  };
   assert.equal(group.sessions, 1);
   assert.equal(group.count, 1);
 
   // 列表变化 → store 摘要随之更新。
   sessions.set({});
-  assert.equal(store.getSnapshot().size, 0, '列表清空后摘要必须同步清空');
+  assert.equal(typedStore.getSnapshot().size, 0, '列表清空后摘要必须同步清空');
 
   // 卸载 → 注销 store（消费方再次读到 undefined，不得拿着已释放的 store）。
   assert.ok(disposers.length > 0, 'apply 必须注册清理函数');
@@ -185,12 +209,13 @@ test('契约：bundle 导出摘要 API，apply 登记 store 且与 sessions.list
 test('契约：多次 require 拿到同一份 store（模块级单例）', async () => {
   const mod = await loadClientBundle();
   const sessions = makeSessions({});
-  const disposers = [];
+  const disposers: any[] = [];
   mod.apply(makeCtx(sessions, disposers));
   try {
-    const a = mod.getScheduleSummaryStore();
+    type SummaryStore = { getSnapshot: () => Map<string, unknown> };
+    const a = mod.getScheduleSummaryStore() as unknown as SummaryStore;
     // 等效消费方的 `require('dsh-later/client')`：模块导出面是同一对象。
-    const b = mod.getScheduleSummaryStore();
+    const b = mod.getScheduleSummaryStore() as unknown as SummaryStore;
     assert.equal(a, b);
     assert.equal(a.getSnapshot().size, 0);
   } finally {

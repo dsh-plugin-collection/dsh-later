@@ -39,17 +39,17 @@ const atSchedule = {
   scheduledAt: '2999-01-01T06:00:00.000Z',
 };
 
-const imageBlock = (n) => ({
+const imageBlock = (n: any) => ({
   type: 'image',
   attachment: { attachmentId: `img-${n}`, mediaType: 'image/png', bytes: 1200 + n, width: 8, height: 8 },
 });
-const fileBlock = (n) => ({
+const fileBlock = (n: any) => ({
   type: 'file',
   attachment: { attachmentId: `file-${n}`, name: `log-${n}.txt`, bytes: 2048 + n },
 });
 
 /** 建一个「用户拥有 schedule-1 且带指定附件」的投影状态，返回其唯一活动项 wire。 */
-function activeItem(sessionId, blocks) {
+function activeItem(sessionId: any, blocks: any) {
   recordOwnership(sessionId, 'schedule-1', 'user', undefined, undefined, blocks);
   let state = initUserScheduleProjection({ id: sessionId });
   state = applyUserScheduleProjection(state, {
@@ -62,7 +62,7 @@ function activeItem(sessionId, blocks) {
 }
 
 /** 每条测试后清掉解析器，避免模块级状态在文件内串味。 */
-function withResolver(resolver, run) {
+function withResolver(resolver: any, run: any) {
   setImageHostPathResolver(resolver);
   try {
     run();
@@ -82,7 +82,7 @@ test('未注入解析器时行为与改动前逐字一致（不带 host_path）'
 
 test('注入后：image 带 host_path，file 永远不带（宿主只有 imageHostPath）', () => {
   freshOwnershipDir();
-  withResolver((ref) => `/dsh/attachments/objects/${ref.attachmentId.slice(0, 2)}/${ref.attachmentId}`, () => {
+  withResolver((ref: any) => `/dsh/attachments/objects/${ref.attachmentId.slice(0, 2)}/${ref.attachmentId}`, () => {
     const item = activeItem('session-hp-image', [imageBlock(7), fileBlock(7)]);
     assert.equal(item.attachments[0].host_path, '/dsh/attachments/objects/im/img-7');
     assert.equal('host_path' in item.attachments[1], false, 'file 块不得带 host_path');
@@ -91,8 +91,8 @@ test('注入后：image 带 host_path，file 永远不带（宿主只有 imageHo
 
 test('解析器收到的是图片引用本身（attachmentId 逐块对应，不是块对象）', () => {
   freshOwnershipDir();
-  const seen = [];
-  withResolver((ref) => {
+  const seen: any[] = [];
+  withResolver((ref: any) => {
     seen.push(ref.attachmentId);
     return '/x';
   }, () => {
@@ -104,7 +104,7 @@ test('解析器收到的是图片引用本身（attachmentId 逐块对应，不�
 test('解析器抛错（非法引用）只让那张图降级，不拖垮整份投影', () => {
   freshOwnershipDir();
   // 真实形态：宿主 imageHostPath 对非 sha256 的 attachmentId 抛 AttachmentError。
-  withResolver((ref) => {
+  withResolver((ref: any) => {
     if (ref.attachmentId === 'img-1') throw new Error('Attachment reference is invalid.');
     return '/ok/img-2';
   }, () => {
@@ -128,7 +128,7 @@ test('非文件后端（undefined）与空串都收敛成「键不出现」', ()
 test('暂停项与活动项同一规则（两面分叉是本仓的老病）', () => {
   freshOwnershipDir();
   const sessionId = 'session-hp-paused';
-  withResolver((ref) => `/p/${ref.attachmentId}`, () => {
+  withResolver((ref: any) => `/p/${ref.attachmentId}`, () => {
     recordPaused(sessionId, {
       uid: 'uid-p1',
       prompt: atSchedule.prompt,
@@ -151,7 +151,7 @@ test('暂停项与活动项同一规则（两面分叉是本仓的老病）', ()
 
 test('host_path 能通过 wire viewSchema（.strict() 那一环不炸）', () => {
   freshOwnershipDir();
-  withResolver((ref) => `/p/${ref.attachmentId}`, () => {
+  withResolver((ref: any) => `/p/${ref.attachmentId}`, () => {
     const item = activeItem('session-hp-schema', [imageBlock(1), fileBlock(1)]);
     assert.doesNotThrow(() => userSchedulesSchema.parse({ schedules: [item] }));
   });
@@ -161,7 +161,7 @@ test('护栏：attachments 不进模块级 inject，只走可选 ctx.get（#34 �
   const source = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8');
   const decl = /export const inject = \[([^\]]*)\]/.exec(source);
   assert.ok(decl !== null, 'index.ts 必须有模块级 inject 声明');
-  const names = [...decl[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  const names = [...(decl[1] ?? '').matchAll(/'([^']+)'/g)].map((m) => m[1] ?? '');
   assert.ok(!names.includes('attachments'),
     '顶层 inject 是激活门控：附件存储缺席时投影必须照常工作，只少一张缩略图');
   assert.match(source, /ctx\.get\('attachments'\)/, '必须用可选 get 取该服务');

@@ -17,18 +17,18 @@ import { loadTranspiledTree } from '../scripts/transpile-module.mjs';
 const { createScheduleSummaryStore, getScheduleSummaryStore, setActiveScheduleSummaryStore, subscribeScheduleSummaryStore } = await loadTranspiledTree('src/client/schedule-summary-store.ts');
 
 const NOW = Date.parse('2026-09-05T12:00:00Z');
-const iso = (offsetMs) => new Date(NOW + offsetMs).toISOString();
+const iso = (offsetMs: any) => new Date(NOW + offsetMs).toISOString();
 
 /** 最小 sessions 服务桩：可注入快照、可触发变更、计 refresh 次数。 */
 function makeSessions(byId = {}) {
   let current = { byId };
-  const listeners = new Set();
+  const listeners = new Set<() => void>();
   const state = { refreshCalls: 0 };
   return {
     state,
     list: {
       getSnapshot: () => current,
-      subscribe: (listener) => {
+      subscribe: (listener: any) => {
         listeners.add(listener);
         return () => listeners.delete(listener);
       },
@@ -37,14 +37,14 @@ function makeSessions(byId = {}) {
       state.refreshCalls += 1;
     },
     /** 替换快照并通知列表订阅者（等效宿主推送新投影帧）。 */
-    set(next) {
+    set(next: any) {
       current = { byId: next };
-      for (const listener of [...listeners]) listener();
+      for (const listener of [...listeners]) (listener as () => void)();
     },
   };
 }
 
-const scheduled = (offsetMs, extra = {}) => ({ scheduled_at: iso(offsetMs), ...extra });
+const scheduled = (offsetMs: any, extra = {}) => ({ scheduled_at: iso(offsetMs), ...extra });
 
 test('store：创建即取当前快照，列表变化时重算并通知', async () => {
   const sessions = makeSessions({
@@ -95,7 +95,7 @@ test('store：状态 tick 随时间推进 scheduled → urgent → overdue', asy
     stateTickMs: 5,
     autoRefresh: false,
   });
-  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const wait = (ms: any) => new Promise((resolve) => setTimeout(resolve, ms));
   try {
     assert.equal(store.getSnapshot().get('a').state, 'scheduled');
 
@@ -120,7 +120,7 @@ test('store：autoRefresh 只在允许时发 refresh RPC；dispose 后停止一�
     stateTickMs: 5,
     refreshIntervalMs: 5,
   });
-  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const wait = (ms: any) => new Promise((resolve) => setTimeout(resolve, ms));
   await wait(40);
   assert.ok(sessions.state.refreshCalls > 1, `应至少刷新两次，实际 ${sessions.state.refreshCalls}`);
 
@@ -160,7 +160,7 @@ test('store：canRefresh 为 false 时不发 RPC', async () => {
 test('登记表：set/get 通知订阅者，重复 set 同一 store 不重复通知', () => {
   const sessions = makeSessions({});
   const store = createScheduleSummaryStore(sessions, { now: () => NOW, autoRefresh: false });
-  const seen = [];
+  const seen: any[] = [];
   const unsubscribe = subscribeScheduleSummaryStore(() => seen.push(getScheduleSummaryStore()));
   try {
     setActiveScheduleSummaryStore(store);

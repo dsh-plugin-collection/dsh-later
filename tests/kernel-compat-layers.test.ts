@@ -37,7 +37,7 @@ const fileBlock = { type: 'file', attachment: { attachmentId: 'file-1', name: 'r
 const lead = { type: 'text', text: '到点了' };
 
 /** 注入一个固定内核版本（不依赖真实安装）。 */
-const kernelAt = (version) => ({ readKernel: () => ({ version, specifier: '@deepseek-ai/dsh-schedule' }) });
+const kernelAt = (version: any) => ({ readKernel: () => ({ version, specifier: '@deepseek-ai/dsh-schedule' }) });
 
 test.beforeEach(() => resetFileBlockSupport());
 
@@ -65,8 +65,8 @@ test('≥0.1.5：文件块原样透传（行为与改动前逐字一致）', () 
 });
 
 test('读不到内核版本：保守降级（宁可文件变文本，也不静默丢附件）且警告只打一次', () => {
-  const warnings = [];
-  const options = { readKernel: () => undefined, warn: (message) => warnings.push(message) };
+  const warnings: any[] = [];
+  const options = { readKernel: () => undefined, warn: (message: any) => warnings.push(message) };
   assert.equal(kernelSupportsFileBlocks(options), false);
   assert.equal(kernelSupportsFileBlocks(options), false);
   assert.equal(warnings.length, 1, '反复调用只该警告一次（否则淹掉真问题）');
@@ -78,7 +78,7 @@ test('读不到内核版本：保守降级（宁可文件变文本，也不静�
 test('sidecar 被改坏（文件名缺失/空串）：占位词，不让 undefined 进用户气泡', () => {
   const broken = { type: 'file', attachment: { attachmentId: 'file-2', bytes: 3 } };
   const blank = { type: 'file', attachment: { attachmentId: 'file-3', name: '', bytes: 3 } };
-  const content = [];
+  const content: any[] = [];
   appendAttachmentBlocks(content, [broken, blank], kernelAt('0.1.2-rc.1'));
   assert.deepEqual(content.map((block) => block.text), [
     `${FILE_ATTACHMENT_PREFIX} 未命名附件`,
@@ -121,7 +121,7 @@ const compatSource = readFileSync(new URL('../src/client/primitives-compat.ts', 
 const iconExportNames = (() => {
   const block = /export const ICON_EXPORT_NAMES: readonly string\[\] = \[([\s\S]*?)\] as const;/.exec(compatSource);
   assert.ok(block !== null, 'primitives-compat.ts 必须有 ICON_EXPORT_NAMES 清单');
-  return [...block[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  return [...(block[1] ?? '').matchAll(/'([^']+)'/g)].map((m) => m[1] ?? '');
 })();
 
 test('图标兼容层：每个别名都有"新名优先、老名兜底"两条候选，且候选都在导出清单里', () => {
@@ -132,9 +132,9 @@ test('图标兼容层：每个别名都有"新名优先、老名兜底"两条候
     '应导出 11 个别名图标（时钟/叉/下箭头/编辑/暂停/播放/发送/删除/信息 + 复制/对勾）',
   );
   for (const [, alias, body] of aliases) {
-    const picked = [...body.matchAll(/pick<IconComponent>\('([A-Za-z0-9]+)'\)/g)].map((m) => m[1]);
+    const picked = [...(body ?? '').matchAll(/pick<IconComponent>\('([A-Za-z0-9]+)'\)/g)].map((m) => m[1] ?? '');
     assert.equal(picked.length, 2, `${alias} 必须有两个候选（新名 + 老代次兜底名）`);
-    assert.match(picked[0], /Regular$/, `${alias} 的第一个候选必须是 0.1.7+ 的新名`);
+    assert.match(picked[0] ?? '', /Regular$/, `${alias} 的第一个候选必须是 0.1.7+ 的新名`);
     for (const name of picked) {
       assert.ok(iconExportNames.includes(name), `${alias} 的候选 ${name} 不在 ICON_EXPORT_NAMES 里`);
     }

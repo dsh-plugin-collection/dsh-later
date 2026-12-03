@@ -25,16 +25,43 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { enterCommandLocale, parseScheduleInput, resetCommandLocaleForTest } from '../lib/commands.js';
 import { validateCreateInput } from '../lib/user-tools.js';
+// 类型只从源码取，且必须 `import type`（编译期擦除，运行时不留 import）——
+// 若写成值导入，Node 会去解析 `src/` 内部的 `./xxx.js`，而它到不了 `.ts`。
+import type { ParsedScheduleInput, ScheduleSyntaxOptions } from '../src/schedule-parser.ts';
 import { hostDicts } from '../lib/locales/host.js';
 import { LOCALE_IDS } from '../lib/locales/locale-id.js';
+// `allowJs` 下 `lib/` 的 `as const` 字面量会被推成 `string`，字典索引因此收不窄。
+// 从源码取这个**类型**（`import type`，运行时擦除）才能保住字面量联合。
+import type { LocaleId } from '../src/locales/locale-id.ts';
 import { MAX_AFTER_SECONDS } from '../lib/due.js';
 
 const NOW = new Date('2026-11-16T10:00:00+08:00').getTime();
 const TZ = 'Asia/Shanghai';
 const LIMITS = { allowLong: false, maxChars: 1000 };
 
-const parse = (spec, locale) =>
-  parseScheduleInput(spec, NOW, TZ, LIMITS, { advancedSyntax: true, locale });
+/**
+ * `lib/commands.js` 经 `allowJs` 推断出的 `parseScheduleInput` 签名比真实实现窄
+ * ——选项被缩成 `{ advancedSyntax: boolean }`，`locale` 不在其中。真类型在
+ * `src/schedule-parser.ts`（`lib/types/schedule-parser.d.ts` 内容是对的，但那份
+ * `.d.ts` 不在 `.js` 旁边）。这里按真实签名收口，转型只此一处。
+ */
+const parse = (spec: string, locale: string | undefined): ParsedScheduleInput =>
+  (parseScheduleInput as unknown as (
+    raw: string, now: number, tz: string, limits: typeof LIMITS, opts: ScheduleSyntaxOptions,
+  ) => ParsedScheduleInput)(spec, NOW, TZ, LIMITS, { advancedSyntax: true, locale });
+
+/**
+ * 取一次失败解析的错误文案。
+ *
+ * `ParsedScheduleInput` 是判别联合：`error` 只在 `ok: false` 分支上存在。直接写
+ * `String(parse(...).error)` 在 `.mjs` 时代能过（`undefined` 被 `String` 化成 "undefined"），
+ * 但那把「解析居然成功了」这种真回归也一起咽了下去。收窄之后，成功即判红。
+ */
+function errorOf(locale: string | undefined): string {
+  const result = parse('zzz 喝水', locale);
+  assert.equal(result.ok, false, `${locale ?? '(无 locale)'} 下 'zzz 喝水' 应解析失败`);
+  return result.ok ? '' : result.error;
+}
 
 // ── 1. 时长上界 ─────────────────────────────────────────────────────────────
 
@@ -79,11 +106,12 @@ test('时间上界：非正整数（0 / 负数 / 小数）报「必须是正整�
   for (const bad of [0, -5, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
     const result = validateCreateInput({ prompt: '喝水', after_seconds: bad }, LIMITS);
     assert.equal(result.ok, false, `${String(bad)} 应被拒绝`);
-    assert.doesNotMatch(
-      String(result.message),
-      /天/u,
-      `${String(bad)} 不该报成「太长」，应报形状错误：${result.message}`,
-    );
+    // `validateCreateInput` 的返回值在 `allowJs` 下丢掉了判别联合的形状（`ok` 是 `boolean`
+    // 而非字面量 `false`），所以 `result.ok` 收不窄 `message`。显式取一次失败分支的形状。
+    const failed = result as { ok: boolean; code: string; message: string };
+    assert.equal(failed.ok, false, `${String(bad)} 应被判失败`);
+    const message = String(failed.message);
+    assert.doesNotMatch(message, /天/u, `${String(bad)} 不该报成「太长」，应报形状错误：${message}`);
   }
 });
 
@@ -91,13 +119,13 @@ test('时间上界：非正整数（0 / 负数 / 小数）报「必须是正整�
 
 test('错误文案：直接调解析器时也跟随传入的 locale（不只命令 handler 那条路）', () => {
   // 未修前：函数体走 `tr()` 读作用域栈，直接从工具/测试调用时栈是空的 ⇒ 恒中文。
-  const zh = String(parse('zzz 喝水', 'zh').error);
-  const en = String(parse('zzz 喝水', 'en').error);
-  const de = String(parse('zzz 喝水', 'de').error);
+  const zh = errorOf('zh');
+  const en = errorOf('en');
+  const de = errorOf('de');
   assert.notEqual(en, zh, 'en 的错误文案不该与 zh 逐字相同');
   assert.notEqual(de, zh, 'de 的错误文案不该与 zh 逐字相同');
   // 非 zh 门不该再出现「无法识别的时间格式」这句中文。
-  for (const [locale, text] of [['en', en], ['de', de]]) {
+  for (const [locale, text] of ([['en', en], ['de', de]] as const)) {
     assert.doesNotMatch(text, /无法识别|时间格式/u, `${locale} 的错误文案仍是中文：${text}`);
   }
 });
@@ -105,7 +133,7 @@ test('错误文案：直接调解析器时也跟随传入的 locale（不只命�
 test('错误文案：语言作用域用完即还，不污染后续调用', () => {
   // 进入作用域靠 try/finally 弹栈；漏弹会让后续调用带着上一个语言的残留。
   parse('zzz 喝水', 'de');
-  const after = String(parse('zzz 喝水', 'zh').error);
+  const after = errorOf('zh');
   assert.match(after, /无法识别/u, '德语调用之后，中文调用仍应是中文');
 });
 
@@ -131,7 +159,7 @@ test('提示一致性：/schedule 错误提示里列的每个示例，解析器�
     ru: ['+30m', '1532', '15:32', 'через 30 минут', 'завтра 9:00'],
     pt: ['+30m', '1532', '15:32', 'em 30 minutos', 'amanhã 9:00'],
   };
-  for (const locale of LOCALE_IDS) {
+  for (const locale of LOCALE_IDS as readonly LocaleId[]) {
     const text = hostDicts[locale].parseUnrecognized;
     for (const sample of samplesByLocale[locale]) {
       // ① 示例必须真的出现在该门的提示文案里（防止文案改了、这里没跟上）
@@ -157,7 +185,7 @@ test('提示一致性：ja 的「時」与 zh 的「点」都对，互不挤掉'
 test('提示一致性：错误提示里不出现写死的绝对日期（那个日期会过期）', () => {
   // 提示里写 `2026-08-21` 这种具体日期，一旦过去，用户照抄就被「目标时间已过去」拒掉。
   // 绝对日期只能以**格式说明**（`<年-月-日>` / `<YYYY-MM-DD>`）出现，不能是能抄的实例。
-  for (const locale of LOCALE_IDS) {
+  for (const locale of LOCALE_IDS as readonly LocaleId[]) {
     const text = hostDicts[locale].parseUnrecognized;
     assert.doesNotMatch(
       text,
@@ -175,8 +203,14 @@ test('语言作用域：resetCommandLocaleForTest 能复位（异常用例的兜
   // 这个导出原来没有任何测试调用（整理时发现的孤儿），补上这条让它真正有守护对象：
   // 先人为制造一次未配对的进入，确认 reset 之后回到中文。
   enterCommandLocale('de');
-  assert.notEqual(String(parse('zzz 喝水', undefined).error), String(parse('zzz 喝水', 'zh').error),
+  // 无 locale 的调用与显式 zh 都走 `errorOf`（内部已收窄判别联合）。
+  const withoutLocale = (() => {
+    const result = parse('zzz 喝水', undefined);
+    assert.equal(result.ok, false, '无 locale 的调用也应解析失败');
+    return result.ok ? '' : result.error;
+  })();
+  assert.notEqual(withoutLocale, errorOf('zh'),
     '未配对地进入 de 之后，无 locale 的调用应受影响（证明栈确实起作用）');
   resetCommandLocaleForTest();
-  assert.match(String(parse('zzz 喝水', undefined).error), /无法识别/u, 'reset 之后应回到中文');
+  assert.match(errorOf(undefined), /无法识别/u, 'reset 之后应回到中文');
 });

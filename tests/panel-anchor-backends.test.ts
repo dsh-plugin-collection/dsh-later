@@ -39,32 +39,35 @@ const skip = HAVE_DIST ? false : 'lib/client.js 不在（先跑 npm run build）
  * @param {Record<string, unknown>} hostExports - 假装宿主导出（命名空间成员）。
  * @returns {Record<string, any>} bundle 的模块导出。
  */
-function loadBundle(hostExports) {
+function loadBundle(hostExports: Record<string, unknown>): Record<string, any> {
   const src = readFileSync(distIndex, 'utf8');
-  let captured;
-  globalThis.window = globalThis.window ?? {};
-  const previousLoader = globalThis.window.__ModuleLoader__;
-  globalThis.window.__ModuleLoader__ = { load: (def) => { captured = def; } };
+  let captured: Record<string, any> | undefined;
+  // `globalThis` 在 Node 里没有 `window`（TS7017）。这里把它收窄成一份可写的假 window，
+  // 转型只在本函数体内生效，不去给 `Global` 打补丁。
+  const g = globalThis as unknown as { window?: Record<string, any> };
+  g.window = g.window ?? {};
+  const previousLoader = g.window.__ModuleLoader__;
+  g.window.__ModuleLoader__ = { load: (def: any) => { captured = def; } };
   try {
     // eslint-disable-next-line no-new-func
-    new Function('window', src)(globalThis.window);
+    new Function('window', src)(g.window);
   } finally {
-    globalThis.window.__ModuleLoader__ = previousLoader;
+    g.window.__ModuleLoader__ = previousLoader;
   }
-  if (captured === undefined) throw new Error('bundle did not register a module');
+  assert.ok(captured !== undefined, 'bundle did not register a module');
 
-  const require = (id) => {
+  const require = (id: any) => {
     if (id === 'react') {
       return {
         createElement: () => null,
         Fragment: () => null,
-        useState: (v) => [typeof v === 'function' ? v() : v, () => {}],
+        useState: (v: any) => [typeof v === 'function' ? v() : v, () => {}],
         useEffect: () => {},
         useLayoutEffect: () => {},
-        useMemo: (f) => f(),
-        useCallback: (f) => f,
-        useRef: (v) => ({ current: v }),
-        useSyncExternalStore: (_sub, get) => get(),
+        useMemo: (f: any) => f(),
+        useCallback: (f: any) => f,
+        useRef: (v: any) => ({ current: v }),
+        useSyncExternalStore: (_sub: any, get: any) => get(),
       };
     }
     if (id === 'react/jsx-runtime' || id === 'react/jsx-dev-runtime') {
@@ -76,7 +79,9 @@ function loadBundle(hostExports) {
     if (id === '@deepseek-ai/dsh-client-ui-primitives') {
       // 真实宿主导出面是含静态导出的普通对象；esbuild 的 `import * as ns` 会把它摊平。
       return new Proxy({ ...hostExports }, {
-        get: (target, name) => (typeof name === 'string' && name.startsWith('Icon') ? () => null : target[name]),
+        get: (target, name) => (typeof name === 'string' && name.startsWith('Icon')
+          ? () => null
+          : Reflect.get(target, name)),
       });
     }
     throw new Error(`unexpected host require: ${id}`);
@@ -88,13 +93,13 @@ function loadBundle(hostExports) {
  * 探针。`PANEL_ANCHOR_BACKEND` 在模块加载期就算好了，所以**每个用例都要重新加载**
  * 一份 bundle，再通过 `__panelAnchorProbeForTest` 对同一份宿主面判一遍。
  */
-const probeOf = (hostExports) => loadBundle(hostExports).__panelAnchorProbeForTest(hostExports);
-const backendOf = (hostExports) => probeOf(hostExports).backend;
+const probeOf = (hostExports: any) => loadBundle(hostExports).__panelAnchorProbeForTest(hostExports);
+const backendOf = (hostExports: any) => probeOf(hostExports).backend;
 
-const fixture = (name) => readFileSync(join(repoRoot, 'tests', 'fixtures', 'anchor-backends', name), 'utf8');
+const fixture = (name: any) => readFileSync(join(repoRoot, 'tests', 'fixtures', 'anchor-backends', name), 'utf8');
 
 /** 把 d.ts 的导出行摘录还原成「名字 → 可调用桩」的导出面。 */
-const surfaceOf = (text) => Object.fromEntries(
+const surfaceOf = (text: any) => Object.fromEntries(
   [...text.matchAll(/^export \{ (\w+) \}/gm)].map(([, name]) => [name, () => undefined]),
 );
 
@@ -160,9 +165,10 @@ test('.ss-panel 必须留 bottom:auto：否则 css-anchor 档的 top+height 定�
   const styles = readFileSync(join(repoRoot, 'src', 'client', 'styles.ts'), 'utf8');
   const match = /'\.ss-panel \{',\n([\s\S]*?)\n'\}'/.exec(styles);
   assert.ok(match !== null, '应能找到 .ss-panel 规则');
-  assert.match(match[1], /position: fixed/, '面板须脱离文档流');
-  assert.match(match[1], /bottom: auto/, '下沿默认必须 auto');
-  assert.match(match[1], /top: auto/, '上沿默认必须 auto');
+  const body = match[1] ?? '';
+  assert.match(body, /position: fixed/, '面板须脱离文档流');
+  assert.match(body, /bottom: auto/, '下沿默认必须 auto');
+  assert.match(body, /top: auto/, '上沿默认必须 auto');
 });
 
 test('面板与触发元素都走 compat 层分派，不在组件里按具名导出写死分支', () => {

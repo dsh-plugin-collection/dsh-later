@@ -35,16 +35,16 @@ const LONG_OK_INPUT = {
 
 const fakeCtx = { sessions: { flush: async () => true } };
 
-function fakeAgent(events = []) {
+function fakeAgent(events: ReadonlyArray<Record<string, unknown>> = []) {
   return {
     id: 'agent-limits',
     session: {
       header: { seedLength: 0 },
-      events: events.map((event, index) => ({ seq: index, time: 0, ...event })),
-      appended: [],
-      append(type, data) {
+      events: events.map((event, index): Record<string, unknown> => ({ seq: index, time: 0, ...(event as Record<string, unknown>) })),
+      appended: [] as Array<Record<string, unknown>>,
+      append(type: any, data: any) {
         const seq = this.events.length;
-        const event = { type, seq, time: Date.now(), data };
+        const event: Record<string, unknown> = { type, seq, time: Date.now(), data };
         this.events.push(event);
         this.appended.push(event);
         return event;
@@ -54,7 +54,7 @@ function fakeAgent(events = []) {
   };
 }
 
-const longText = (n) => 'a'.repeat(n);
+const longText = (n: any) => 'a'.repeat(n);
 
 test('resolvePromptLimits：默认 allowLong=false 时 maxChars 恒等于 1000', () => {
   const a = resolvePromptLimits(undefined);
@@ -103,7 +103,12 @@ test('validatePrompt：trim 后长度 > maxChars → invalid_prompt，消息含 
 test('validatePrompt：边界长度等于 maxChars 仍通过', () => {
   const r = validatePrompt(longText(1000), { allowLong: false, maxChars: 1000 });
   assert.equal(r.ok, true);
-  if (r.ok) assert.equal(r.value.length, 1000);
+  assert.ok(r.ok, '1000 字在额度内应通过');
+  if (r.ok) {
+    const value = r.value;
+    assert.ok(typeof value === 'string', 'validatePrompt 成功时 value 应是字符串');
+    assert.equal(value.length, 1000);
+  }
 });
 
 test('userScheduleCreate：默认（无 limits 入参）1000 字符上限生效', async () => {

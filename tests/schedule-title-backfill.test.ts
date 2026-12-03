@@ -33,16 +33,19 @@ import { decodeRecordTolerant, deriveScheduleTitle, SCHEDULE_TITLE_MAX } from '.
 import { __decodeScheduleChangeCompatForTest as decodeChange } from '../lib/projection.js';
 import { foldUserState } from '../lib/user-tools.js';
 import { applyUserScheduleProjection, initUserScheduleProjection } from '../lib/projection.js';
+// `allowJs` 下 `lib/projection.js` 的返回类型丢掉形状（`active` 被推成 `never[]`），
+// 因此索引访问全部报错。类型从源码取，`import type` 在运行时擦除、不留 import。
+import type { UserScheduleProjectionState } from '../src/projection.ts';
 import { freshOwnershipDir } from './helpers/ownership-state.ts';
 
 const FAR_FUTURE = '2999-01-01T06:00:00.000Z';
 
 /** 一条 0.1.2 / 0.1.5 时代形状的 at 记录：**没有 title**。 */
-function legacyAt(id, over = {}) {
+function legacyAt(id: any, over = {}) {
   return { id, kind: 'at', prompt: '检查构建结果', scheduledAt: FAR_FUTURE, ...over };
 }
 
-function createEvent(record, seq = 0) {
+function createEvent(record: any, seq = 0) {
   return { type: 'schedule/change', seq, time: 0, data: { version: 1, operation: 'create', schedule: record } };
 }
 
@@ -77,10 +80,12 @@ test('合法的 title 原样保留（读路径不规范化用户录入的名字�
 test('投影通道：缺 title 的 create 事件仍进 active（升级内核后旧提醒不能从面板消失）', () => {
   freshOwnershipDir();
   const record = legacyAt('schedule-legacy-proj');
-  let state = initUserScheduleProjection({ id: 'session-title-proj' });
+  let state: UserScheduleProjectionState = initUserScheduleProjection({ id: 'session-title-proj' });
   state = applyUserScheduleProjection(state, createEvent(record));
   assert.equal(state.active.length, 1, '缺 title 的历史记录被静默跳过了——旧会话的提醒会全部消失');
-  assert.equal(state.active[0].title, deriveScheduleTitle(record.prompt));
+  const first = state.active[0];
+  assert.ok(first !== undefined, '应有一条生效的提醒');
+  assert.equal(first.title, deriveScheduleTitle(record.prompt));
 });
 
 test('投递通道：缺 title 的 create 事件仍能 fold（否则到点不投递）', () => {
@@ -165,12 +170,13 @@ test('投影与投递对同一批记录给出同一结论（含一条坏记录�
   const bad = { id: 'schedule-bad', kind: 'at', prompt: '坏记录' }; // 缺 scheduledAt，且缺 title
   const events = [createEvent(good, 0), createEvent(bad, 1)];
 
-  let state = initUserScheduleProjection({ id: 'session-title-both' });
+  let state: UserScheduleProjectionState = initUserScheduleProjection({ id: 'session-title-both' });
   for (const event of events) state = applyUserScheduleProjection(state, event);
   const projectionIds = state.active.map((entry) => entry.id).sort();
 
   const session = { header: { id: 'session-title-both' }, ownEvents: () => events, inheritedEventCount: 0 };
-  const foldIds = foldUserState(session).folded.active.map((entry) => entry.id).sort();
+  const folded = foldUserState(session).folded.active as ReadonlyArray<{ id: string }>;
+  const foldIds = folded.map((entry) => entry.id).sort();
 
   assert.deepEqual(projectionIds, ['schedule-ok'], '投影通道：只该留下合法那条');
   assert.deepEqual(foldIds, projectionIds, '两条通道结论分叉——只改了一处');

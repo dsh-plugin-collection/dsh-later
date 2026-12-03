@@ -19,6 +19,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseScheduleInput } from '../lib/commands.js';
+// 类型**只**从源码取，且必须用 `import type`：类型在编译期擦除、运行时不留 import。
+// 若写成值导入，Node 会去解析 `src/schedule-parser.ts` 里那串 `./smart-window.js`
+// ——源码内部的相对 import 写的是 `.js`（发版时需要），Node 不会把它改写回 `.ts`，
+// 于是运行时 `ERR_MODULE_NOT_FOUND`。这条边界是本次迁移反复踩到的同一个坑。
+import type { ParsedScheduleInput, ScheduleSyntaxOptions } from '../src/schedule-parser.ts';
 import { wordsFor } from '../lib/time-words.js';
 
 /** 固定「现在」：2026-11-16（周一）10:00 上海，避免测试随真实时间漂。 */
@@ -27,21 +32,33 @@ const TZ = 'Asia/Shanghai';
 const LIMITS = { allowLong: false, maxChars: 1000 };
 
 /** 按 locale 解析一句「时间 + 内容」。 */
-function parse(spec, locale) {
-  return parseScheduleInput(spec, NOW, TZ, LIMITS, { advancedSyntax: true, locale });
+function parse(spec: string, locale: string): ParsedScheduleInput {
+  const options: ScheduleSyntaxOptions = { advancedSyntax: true, locale };
+  // `lib/commands.js` 经 `allowJs` 推断出的签名比真实实现窄（它只看到 `.js` 里的
+  // 再导出，选项被缩成 `{ advancedSyntax: boolean }`）。`lib/types/schedule-parser.d.ts`
+  // 里的声明是对的，但那份 `.d.ts` 不在 `.js` 旁边（`declarationDir` 把它们放去了
+  // `lib/types/`）。这里按真实签名收口，把差异限制在这一处转型上。
+  //
+  // 转型点在**入参**与**返回值**两处，所以用一条双重断言收口，而不是逐个 `as`。
+  return (parseScheduleInput as unknown as (
+    raw: string, now: number, tz: string, limits: typeof LIMITS, opts: ScheduleSyntaxOptions,
+  ) => ParsedScheduleInput)(spec, NOW, TZ, LIMITS, options);
 }
 
 /** 取解析出的第一个绝对时刻（`YYYY-MM-DD HH:MM`），拿不到返回 undefined。 */
-function at(spec, locale) {
+function at(spec: any, locale: any) {
   const result = parse(spec, locale);
   if (!result.ok) return undefined;
-  const target = result.targets?.[0]?.at ?? result.target?.at;
-  if (target === undefined) return undefined;
-  return `${target.date} ${target.time.slice(0, 5)}`;
+  // `ResolvedTarget` 是判别联合：`at` 只在 `kind === 'at'` 的分支上存在，
+  // 相对时长（`kind === 'after'`）没有 `at`。所以必须先收窄再取。
+  const first = result.targets?.[0] ?? result.target;
+  if (first === undefined || first.kind !== 'at') return undefined;
+  const at = first.at;
+  return `${at.date} ${at.time.slice(0, 5)}`;
 }
 
 /** 取相对时长（秒）。 */
-function afterSeconds(spec, locale) {
+function afterSeconds(spec: any, locale: any) {
   const result = parse(spec, locale);
   if (!result.ok) return undefined;
   const target = result.targets?.[0] ?? result.target;
@@ -179,8 +196,8 @@ test('多语言时间：日词里「长词不能以短词开头」，否则匹�
       for (const [long] of words) {
         if (short === long) continue;
         if (!long.startsWith(short)) continue;
-        const shortIndex = words.findIndex(([w]) => w === short);
-        const longIndex = words.findIndex(([w]) => w === long);
+        const shortIndex = words.findIndex(([w]: [string, ...unknown[]]) => w === short);
+        const longIndex = words.findIndex(([w]: [string, ...unknown[]]) => w === long);
         assert.ok(
           longIndex < shortIndex,
           `${locale}: 「${short}」是「${long}」的前缀，长的必须排在前面（当前 short@${shortIndex}、long@${longIndex}）`,

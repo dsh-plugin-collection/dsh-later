@@ -14,7 +14,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import {
@@ -24,7 +24,7 @@ import {
 } from '../scripts/build-fallback-policy.mjs';
 
 const repoRoot = realpathSync(fileURLToPath(new URL('..', import.meta.url)));
-const read = (rel) => readFileSync(join(repoRoot, rel), 'utf8');
+const read = (rel: any) => readFileSync(join(repoRoot, rel), 'utf8');
 
 /* ---------------- 1. 策略：默认关，开要显式 ---------------- */
 
@@ -138,12 +138,17 @@ test('package.json 的 build 入口保持纯构建（开闸走参数/环境变�
  * 共享一棵树会互相投毒 —— 一个文件注入的 host 类型错误会让另一个文件的 client 面也红）。
  */
 test('结构：三个 build 门禁都走 tests/helpers/staged-build.mjs，不再各抄一份暂存块', () => {
+  // 文件名同样跟着 mjs→ts 迁移走：这里要断言的是「都 import 了共享夹具」，
+  // 不是「文件叫什么后缀」。按开关读现存的那一份，避免每转一个文件就改一次这条守卫。
   const files = [
-    'build-artifact-shape.test.mjs',
-    'build-client-typecheck-gate.test.mjs',
-    'build-no-silent-deploy.test.mjs',
+    'build-artifact-shape',
+    'build-client-typecheck-gate',
+    'build-no-silent-deploy',
   ];
-  for (const name of files) {
+  const resolved: string[] = [];
+  for (const base of files) {
+    const name = existsSync(join('tests', `${base}.test.ts`)) ? `${base}.test.ts` : `${base}.test.mjs`;
+    resolved.push(name);
     const body = read(join('tests', name));
     // 扩展名跟着 tests 的 mjs→ts 迁移走：断言「import 了共享夹具」这件事，
     // 不把某一代后缀钉死（否则每转一个文件就要改一次这条守卫）。
@@ -188,8 +193,8 @@ test('结构：三个 build 门禁都走 tests/helpers/staged-build.mjs，不再
   // 互不污染：临时目录前缀带上 purpose（失败时一眼看得出是谁留下的）。
   assert.match(helper, /mkdtempSync\(join\(tmpdir\(\), `dsh-later-\$\{purpose\}-`\)\)/,
     'stageBuildableTree 必须按 purpose 分开临时目录');
-  const shape = read(join('tests', files[0]));
-  const clientGate = read(join('tests', files[1]));
+  const shape = read(join('tests', resolved[0] ?? ''));
+  const clientGate = read(join('tests', resolved[1] ?? ''));
   assert.match(shape, /stageBuildableTree\(repoRoot, 'issue56'\)/, 'host 面用自己的 purpose');
   assert.match(clientGate, /stageBuildableTree\(root, 'client-gate'\)/, 'client 面用自己的 purpose');
 });

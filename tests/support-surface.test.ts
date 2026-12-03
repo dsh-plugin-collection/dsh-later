@@ -27,22 +27,23 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { compareVersions, enginesDshRange, KERNEL_GENERATIONS, versionAtLeast } from '../lib/upstream-compat.js';
 
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 
 /** 把 `>=a <b || >=c <d` 解析成条款数组。 */
-const clauses = (range) =>
-  range.split('||').map((part) => {
+const clauses = (range: any) =>
+  range.split('||').map((part: any) => {
     const m = /^\s*>=([\w.\-+]+)\s+<([\w.\-+]+)\s*$/.exec(part);
     assert.ok(m, `范围条款形状不认识：${JSON.stringify(part)}`);
     return { floor: m[1], ceiling: m[2] };
   });
 
 /** 版本是否落在范围串里（逐条款比对上下界，含下界、不含上界）。 */
-const admitted = (version, range) =>
+const admitted = (version: string, range: string) =>
   clauses(range).some(
-    ({ floor, ceiling }) =>
+    ({ floor, ceiling }: { floor: string; ceiling: string }) =>
       (versionAtLeast(version, floor) ?? false) && (compareVersions(version, ceiling) ?? 1) < 0,
   );
 
@@ -68,7 +69,9 @@ test('错误消息指向 `npm run sync:peers`，且该入口真的存在', () =>
     'node scripts/sync-peer-matrix.mjs',
     'package.json 要有 sync:peers 入口：否则报错消息指的是一条不存在的命令',
   );
-  const self = readFileSync(new URL('../tests/support-surface.test.mjs', import.meta.url), 'utf8');
+  // 读**本文件**（后缀随迁移走：这里要断言的是「报错消息指向同一入口」，
+  // 不是「文件叫什么后缀」）。`import.meta.url` 就是本文件，比手写路径稳。
+  const self = readFileSync(fileURLToPath(import.meta.url), 'utf8');
   assert.match(self, /跑 npm run sync:peers/, '本文件的报错消息也要指同一入口');
 });
 
@@ -134,17 +137,21 @@ test('同 tuple 向后放行是**契约**而非漏洞（range 写不出白名单
 });
 
 test('peer 侧按段收口且**每段都带上界**（peer 是老内核唯一有执行力的声明）', () => {
-  for (const [packageName, range] of Object.entries(pkg.peerDependencies ?? {})) {
+  for (const [packageName, rawRange] of Object.entries(pkg.peerDependencies ?? {})) {
     if (!packageName.startsWith('@deepseek-ai/dsh-')) continue;
+    // `Object.entries` 把 `peerDependencies` 的 value 推成 `unknown`（schema 里允许任意形状）。
+    // peer 枚举只可能是字符串，这里显式收口。
+    const range = String(rawRange);
     // 上一轮只收紧了 engines，但 0.1.7-rc.1~0.2.0-rc.2 根本不读 engines：peer 是它们唯一的门。
     // 而 `^0.1.2-rc.1` 展开成 `>=0.1.2-rc.1 <0.2.0-0`，整条 minor 都命中 —— 拿真内核评估器实测，
     // `0.1.3-alpha.2`/`0.1.6-alpha.1`/`0.1.7-alpha.1`/`0.1.5-rc.1` 在 peer 语义下全 pass。
     assert.ok(!range.includes('^'), `${packageName} 仍在用 caret：上界会漏整条 minor`);
     for (const clause of range.split('||')) {
-      assert.match(clause.trim(), /^>=\S+ <\S+$/, `${packageName} 有条款缺排他上界：${clause.trim()}`);
+      const trimmed = clause.trim();
+      assert.match(trimmed, /^>=\S+ <\S+$/, `${packageName} 有条款缺排他上界：${trimmed}`);
     }
     // 同一版本段只留一条：上下界相同的两条之间不存在空洞，合并后区间不变。
-    const ceilings = range.split('||').map((clause) => clause.trim().split(' ')[1]);
+    const ceilings = range.split('||').map((clause: string) => (clause.trim().split(' ')[1] ?? ''));
     assert.equal(
       new Set(ceilings).size,
       ceilings.length,
