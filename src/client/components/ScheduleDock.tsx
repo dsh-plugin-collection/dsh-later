@@ -9,11 +9,12 @@
  *  - 每条可单独取消；可点击编辑图标进入行内修改内容（保留原时刻）
  * @module dsh-later/client/components/ScheduleDock
  */
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, JSX } from 'react';
 import { Tooltip } from '@deepseek-ai/dsh-client-ui-primitives';
 import {
   FileTypeIconCompat,
+  IconCheck,
   IconChevronDown,
   IconClock,
   IconClose,
@@ -22,6 +23,7 @@ import {
   IconPlay,
   IconSend,
   IconTrash,
+  InlineEditorCompat,
   fileSizeTextCompat,
   tooltipPortalProps,
 } from '../primitives-compat.js';
@@ -807,28 +809,69 @@ export function ScheduleDock({ callCommand, loadImage, peekImage, localMediaUrl,
     const epoch = Date.parse(item.scheduled_at);
     const state = epoch <= now ? 'overdue' : 'scheduled';
     if (editingId === item.id) {
+      /*
+       * 编辑行与宿主 QueueDock 的编辑行**同构**（`QueueDock.tsx:195-265`）：
+       *
+       *   [lead（仅单条）] [编辑器] [行内错误（插件独有）] [.actions：保存 / 取消]
+       *
+       * 三处此前与宿主不一样，逐条对齐：
+       *  1. **lead 不再随编辑消失**。宿主把 `rowCount === 1 && <span className={css.lead}>`
+       *     放在编辑分支**之前**，所以单条进入编辑态时行首 glyph 还在。旧实现把 lead
+       *     只写在非编辑分支里，点「修改」的瞬间左边缘从 38px 掉到 18px，与头顶的
+       *     原生队列行对不齐。
+       *  2. **保存/取消收进 `.ss-dock-actions`**。宿主两个按钮都在 `<div className={css.actions}>`
+       *     里，与普通行的动作区同一列。旧实现把它们裸挂在 `<li>` 下，右侧几何自成一档。
+       *  3. **保存是 28px 圆形图标按钮 + Tooltip**，不是文字按钮。宿主用
+       *     `IconCheckOutlineRegular size={14}`；旧实现的 `.ss-dock-row-save` 是 1px 描边、
+       *     字面 `6px` 圆角、`brand-primary` 的文字按钮 —— 既是本仓契约 §2/§4 的违规项，
+       *     也与同屏的普通行不是一族。
+       *
+       * 禁用语义逐条照宿主（`QueueDock.tsx:246/257`）：保存 = `busy || 正文为空`，
+       * 取消 = `busy`；**编辑器本身不 disabled**（宿主也不，组合态与长文本都靠保存按钮
+       * 的禁用表达）。旧实现反着来：textarea disabled、显示 `…`、取消仍可点。
+       */
       return (
         <li key={item.id} className="ss-dock-row" data-ss-dock-row={item.id}>
-          <DockEditor
-            text={editingText}
+          {schedules.length === 1 && (
+            <span className="ss-dock-lead" aria-hidden="true">
+              <IconClock size={16} />
+            </span>
+          )}
+          <InlineEditorCompat
+            className="ss-dock-edit-input"
+            value={editingText}
             label={t('editTask')}
-            disabled={saving}
             onChange={setEditingText}
             onSave={() => submitEdit(item)}
             onCancel={cancelEdit}
           />
-          <button
-            type="button"
-            className="ss-dock-row-save"
-            disabled={saving || editingText.trim().length === 0}
-            onClick={() => submitEdit(item)}
-          >
-            {saving ? '…' : t('editSave')}
-          </button>
-          <button type="button" className="ss-dock-action" onClick={cancelEdit} aria-label={t('editCancel')}>
-            <IconClose size={14} />
-          </button>
-          {editErr !== null && <span className="ss-dock-edit-err">{editErr}</span>}
+          {editErr !== null && (
+            <span className="ss-dock-edit-err" role="alert">{editErr}</span>
+          )}
+          <div className="ss-dock-actions">
+            <Tooltip label={t('editSave')} side="bottom" delayMs={500} {...tooltipPortalProps}>
+              <button
+                type="button"
+                className="ss-dock-action"
+                aria-label={t('editSave')}
+                disabled={busy || editingText.trim().length === 0}
+                onClick={() => submitEdit(item)}
+              >
+                <IconCheck size={14} />
+              </button>
+            </Tooltip>
+            <Tooltip label={t('editCancel')} side="bottom" delayMs={500} {...tooltipPortalProps}>
+              <button
+                type="button"
+                className="ss-dock-action"
+                aria-label={t('editCancel')}
+                disabled={busy}
+                onClick={cancelEdit}
+              >
+                <IconClose size={14} />
+              </button>
+            </Tooltip>
+          </div>
         </li>
       );
     }
@@ -1249,94 +1292,6 @@ function DockActions({
         </Tooltip>
       )}
     </div>
-  );
-}
-
-/* ==================== DockEditor：行内编辑器（宿主 QueueDock 的 QueueEditor 同款） ==================== */
-
-/**
- * dock 的行内编辑器。为什么单独成组件、为什么必须是 `textarea`、为什么没有
- * `stopPropagation()`：
- *
- *  - **textarea 而非 input**：HTML 会从单行 `input` 的 value 里剥掉换行，于是「编辑
- *    一条多行提醒」实际等于把它改写成一整行——正文被静默改坏。宿主 QueueEditor 的
- *    注释写明了同一点（`@deepseek-ai/dsh-client-ui-conversation`，QueueDock.js）。
- *
- *  - **自适应高度用宿主算法**：先 `height='auto'`，再回填 `scrollHeight + offsetHeight
- *    - clientHeight`（= 内容高度 + 边框/上下 padding 的差额）。上限交给 CSS
- *    `max-height`（宿主 127px），到顶后 textarea 自己滚动，行高不再长。
- *
- *  - **IME 守卫**：`Enter` 保存必须先挡 `event.nativeEvent.isComposing`。中文输入法
- *    里「按 Enter 把候选词上屏」与「按 Enter 提交」是同一个 keydown，缺这道守卫就会
- *    在打完第一个词时把半截正文提交掉（#30 的核心缺陷）。`shiftKey` 走换行、不提交。
- *
- *  - **不调 `stopPropagation()`**（旧代码有、宿主没有）。逐条查过：它挡不住任何本该
- *    挡的东西，却会挡住不该挡的东西。
- *    1) composer 的 Enter 提交绑在草稿编辑器元素上（`ui-conversation` 里的
- *       `keyboard.submit(…)`），而 dock 是 `.composerStack` 下 `inputBar` 的**兄弟**
- *       子树（`renderSlot("conversation.input.dock", zone)`），事件不会经过它；
- *    2) 全局快捷键监听在 window **捕获阶段**（`dsh-client-shortcuts`：
- *       `addEventListener("keydown", capture, true)`），冒泡阶段的 stopPropagation
- *       对已经执行完的捕获监听无效；且它自带 `region: "editable"` 判定
- *       （`closest("input, textarea, select, [contenteditable…]")`），裸 Enter 也不在
- *       允许注册的组合里；
- *    3) 反过来，冒泡阶段的 document 监听**确实**会被掐掉——宿主 ContextMeter 的 Esc、
- *       agent-team 的 dismiss、`ui-schedule` 的 document keydown 都在这一层。旧写法把
- *       它放在 if/else **之外**，等于编辑框里每一个键（含普通打字与 Esc）都不再冒泡到
- *       document。
- *
- *    所以只保留 `preventDefault()`（不加的话 textarea 的 Enter 默认会往正文里插一个
- *    换行），去掉 `stopPropagation()`。
- */
-function DockEditor({
-  text,
-  label,
-  disabled,
-  onChange,
-  onSave,
-  onCancel,
-}: {
-  /** 当前编辑中的正文。 */
-  text: string;
-  /** 无障碍标签：与宿主一致只描述动作，正文本身就在框里，不重复进标签。 */
-  label: string;
-  /** 提交在途：禁编辑，避免重复提交。 */
-  disabled: boolean;
-  /** 正文变化。 */
-  onChange: (value: string) => void;
-  /** Enter 或保存按钮。 */
-  onSave: () => void;
-  /** Esc。 */
-  onCancel: () => void;
-}): JSX.Element {
-  const ref = useRef<HTMLTextAreaElement>(null);
-  useLayoutEffect(() => {
-    const node = ref.current;
-    /* v8 ignore next -- ref 在 layout effect 之前已经挂上 */
-    if (node === null) return;
-    node.style.height = 'auto';
-    node.style.height = `${node.scrollHeight + node.offsetHeight - node.clientHeight}px`;
-  }, [text]);
-  return (
-    <textarea
-      ref={ref}
-      autoFocus
-      rows={1}
-      className="ss-dock-edit-input"
-      aria-label={label}
-      value={text}
-      disabled={disabled}
-      onChange={(event) => onChange(event.currentTarget.value)}
-      onKeyDown={(event) => {
-        if (event.key === 'Escape') {
-          onCancel();
-          return;
-        }
-        if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
-        event.preventDefault();
-        onSave();
-      }}
-    />
   );
 }
 

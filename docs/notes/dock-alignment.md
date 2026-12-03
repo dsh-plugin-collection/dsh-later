@@ -31,6 +31,7 @@
 > | P5 折叠箭头 | ⚠️ **有意不追平**：保留 rotate，差异理由已就地登记 | `styles.ts` `.ss-dock-chevron.ss-open` 上方注释 |
 > | P6 折叠归一条件 | ✅ 已按语义判定移除该 effect（单条由 `expanded` 强制直出，宿主空态本组件整体不渲染），推理写在代码注释里 | `ScheduleDock.tsx` 折叠态复位口径注释 |
 > | P7 编辑框 | ✅ 已随 #30 的 textarea 改造一并对齐（`.5px`/`--dsw-radius-sm`/`min-height 28`/`max-height 127`/`resize:none`） | `styles.ts` `.ss-dock-edit-input` |
+> | P7 之后的补充 | ⚠️ **P7 只覆盖了输入框本身**。整行的骨架（lead 是否保留、保存/取消的形态与容器、在途禁用语义）当时没有任何一行登记，于是「P7 ✅」是真的、整行却不是一族。现补 S11–S14 四行，落点见 `ScheduleDock.tsx` 的 `renderRow` 编辑分支与 `primitives-compat.ts` 的 `InlineEditorCompat` |
 
 
 ## §2 一致项（已对齐，集成时勿改坏）
@@ -47,6 +48,10 @@
 | S8 | 空态 | 条目为 0 不渲染 | 同 | ✅ |
 | S9 | 单条直出 | `listVisible = rowCount === 1 \|\| expanded` | `expanded = schedules.length === 1 \|\| !collapsed` | ✅ 语义等价 |
 | S10 | 管子接缝 | attach 壳隐含"自己是最后一条 dock"（宿主 todo/goal 浮卡式、queue attach 式垫底，见 design-decisions §8.6） | 插件 order 30 排在 queue 之下 → 读**自己在栈里的位置**：`:not(:first-child)` 管子化顶边、`:not(:last-child)` 让出末位负边距，不再嗅探邻居身份（规则文本唯一事实来源 `dock-stack-contract.md` §2） | ⚠️ 判据文本已定稿并落进 `styles.ts`（design-decisions §8.7）；**未新增抄宿主的几何值**，只换了判据来源 —— §2 S1 那套 calc 与 `-9px` 原样；命中前提「`.ss-dock-root` 是 `[data-slot]` 的直接子元素」静态测不到 → 真机项见 §5 G3 |
+| S11 | 编辑行骨架 | `QueueDock.tsx:195-265`：`[lead(单条)][InlineEditor][.actions: 保存/取消]`；lead 在编辑分支**之前**，所以编辑态行首 glyph 仍在 | 同序：`{schedules.length === 1 && <span className="ss-dock-lead">}` → `<InlineEditorCompat>` → `<div className="ss-dock-actions">`（保存/取消两枚） | ✅ 真机三代（0.1.2-rc.1 / 0.2.0-rc.2 / 0.2.2-rc.5）：子元素顺序与 `leadWidth:16`、`rowLeft` 与普通行一致 |
+| S12 | 编辑行按钮形态 | `.action`：28×28 圆形、`IconCheckOutlineRegular size={14}` / `IconCloseOutlineRegular size={14}`、`radius 999px` + `corner-shape: round`、`--dsw-alias-label-tertiary`、各包一层 `Tooltip(portal, side bottom, delayMs 500)` | 复用 `.ss-dock-action` 与 `Tooltip(...tooltipPortalProps)`；文案 `editSave` / `editCancel`（宿主 `queue.save` / `queue.cancelEdit` 的对应项） | ✅ 文字按钮 `.ss-dock-row-save` 已整块删除 |
+| S13 | 编辑行在途语义 | `QueueDock.tsx:246/257`：保存 `disabled={busy !== null \|\| text.trim() === ''}`、取消 `disabled={busy !== null}`、**编辑器不 disabled** | 逐条同值（保存 `busy \|\| editingText.trim().length === 0`、取消 `busy`、`InlineEditorCompat` 无 `disabled` prop） | ✅ 真机：空正文时保存 `disabled:true`、取消 `false` |
+| S14 | 行内报错的落位 | （宿主 QueueDock 无行内错误位；取 GoalBar `editBar` 的 `.error` 形状）`flex:1; min-width:0; overflow:hidden; nowrap; ellipsis; state-error-primary` | `.ss-dock-edit-err` 同值 | ✅ 旧 `flex-basis:100%` 在无 `flex-wrap` 的行里落不到第二行，只会挤歪编辑器 |
 
 ## §3 #32 ①② 的死状态与空类名（含归属变更说明）
 
