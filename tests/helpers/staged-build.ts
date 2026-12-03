@@ -111,8 +111,18 @@ export function stageBuildableTree(repoRoot: string, purpose: string): StagedTre
   }
   cpSync(join(repoRoot, 'src'), join(dir, 'src'), { recursive: true });
   mkdirSync(join(dir, 'scripts'), { recursive: true });
-  for (const name of readdirSync(join(repoRoot, 'scripts'))) {
-    if (name.endsWith('.mjs')) cpSync(join(repoRoot, 'scripts', name), join(dir, 'scripts', name));
+  // 复制 `scripts/` 下的**所有模块文件**，不只是 `.mjs`。
+  //
+  // 原因（2026-12 的 scripts mjs→ts 迁移）：`build.mjs` 仍按 `./scripts/x.mjs` 引用，
+  // 而那些 `.mjs` 一度变成 `export * from './x.ts'` 的单行 shim —— 只复制 `.mjs`
+  // 会在暂存树里留下指向不存在 `.ts` 的 shim，构建报 ERR_MODULE_NOT_FOUND，
+  // 与「注入的类型错误」完全无关，却让整组端到端门禁红。
+  // 两代共存期（shim 还在 / 只剩 .ts）都要能跑，故按后缀白名单整份复制；
+  // 子目录（seam-check 等）不复制（build.mjs 不引用它们）。
+  for (const name of readdirSync(join(repoRoot, 'scripts'), { withFileTypes: true })) {
+    if (!name.isFile()) continue;
+    if (!/\.(mjs|ts|js|json)$/.test(name.name)) continue;
+    cpSync(join(repoRoot, 'scripts', name.name), join(dir, 'scripts', name.name));
   }
   symlinkSync(join(repoRoot, 'node_modules'), join(dir, 'node_modules'), 'dir');
   mkdirSync(join(dir, 'lib'), { recursive: true });

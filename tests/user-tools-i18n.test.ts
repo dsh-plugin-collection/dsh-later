@@ -49,6 +49,18 @@ const CALLS = ['errToolPromptEmpty', 'errToolResumeNotFound', 'errToolUidInvalid
 /** 只取 `errTool*` 前缀的键（本任务新增的那批）。 */
 const TOOL_KEYS = Object.keys(hostDicts.zh).filter((k) => k.startsWith('errTool'));
 
+/**
+ * 按 `(locale, key)` 取字典值。
+ *
+ * 字典是**以字面量键闭合**的对象类型（`{ errToolPromptEmpty: string; ... }`），
+ * 用 `string` 下标会被 `noUncheckedIndexedAccess`/索引签名规则判为隐式 any
+ * —— 而本文件恰恰要遍历 `Object.keys` 出来的动态键集。
+ * 集中成一个入口，比每处各写一次 `as any` 更容易看出「这里是在做动态查表」。
+ */
+function dictValue(locale: string, key: string): unknown {
+  return (hostDicts as Record<string, Record<string, unknown>>)[locale]?.[key];
+}
+
 /** 从模板里抽出占位符名（`{name}` 语法，与 hostFormat 一致）。 */
 function placeholders(template: string): string[] {
   return [...template.matchAll(/\{(\w+)\}/g)].map((m) => m[1] as string).sort();
@@ -87,7 +99,7 @@ test('errTool* 键集在 8 门字典里齐全且非空', () => {
   assert.ok(TOOL_KEYS.length >= 24, `errTool* 键应至少 24 个，实际 ${TOOL_KEYS.length}`);
   for (const locale of LOCALE_IDS) {
     for (const key of TOOL_KEYS) {
-      const value = hostDicts[locale][key];
+      const value = dictValue(locale, key) as string;
       assert.equal(typeof value, 'string', `${locale}.${key} 必须存在且是字符串`);
       assert.ok(value.trim().length > 0, `${locale}.${key} 不得为空`);
       // 288B / FEFF 等不可见字符是 check:i18n 的红线，顺手在这条用例里守住。
@@ -101,8 +113,8 @@ test('非 zh 的 errTool* 一律不含汉字（漏翻的直接现场）', () => 
     if (locale === 'zh') continue;
     for (const key of TOOL_KEYS) {
       assert.ok(
-        !looksChinese(hostDicts[locale][key]),
-        `${locale}.${key} 看起来还是中文（漏翻）：${hostDicts[locale][key]}`,
+        !looksChinese(dictValue(locale, key) as string),
+        `${locale}.${key} 看起来还是中文（漏翻）：${dictValue(locale, key)}`,
       );
     }
   }
@@ -111,13 +123,13 @@ test('非 zh 的 errTool* 一律不含汉字（漏翻的直接现场）', () => 
 // ── 2. 占位符 ──────────────────────────────────────────────────────────────
 
 test('带占位符的 errTool 键在 8 门里占位符名完全一致', () => {
-  const withParams = TOOL_KEYS.filter((k) => placeholders(hostDicts.zh[k]).length > 0);
+  const withParams = TOOL_KEYS.filter((k) => placeholders(dictValue('zh', k) as string).length > 0);
   assert.ok(withParams.length >= 5, `应有多个带占位符的键，实际 ${withParams.length}`);
   for (const key of withParams) {
-    const expected = placeholders(hostDicts.zh[key]);
+    const expected = placeholders(dictValue('zh', key) as string);
     for (const locale of LOCALE_IDS) {
       assert.deepEqual(
-        placeholders(hostDicts[locale][key]),
+        placeholders(dictValue(locale, key) as string),
         expected,
         `${locale}.${key} 的占位符与 zh 不一致`,
       );
@@ -200,9 +212,12 @@ test('validateCreateInput：en 作用域下各条回执都是英文', () => {
     for (const { input, key } of cases) {
       const result = validateCreateInput(input);
       assert.equal(result.ok, false, `${key}: 应当被拒`);
-      assert.ok(!looksChinese(result.message), `${key}: 回执仍有中文 → ${result.message}`);
+      // 失败分支才有 `message`；`assert.equal` 不是类型谓词，收窄不了联合。
+      // 显式取出失败面（此处断言已保证失败，转型是安全的）。
+      const failed = result as { ok: false; code: string; message: string };
+      assert.ok(!looksChinese(failed.message), `${key}: 回执仍有中文 → ${failed.message}`);
       // 与字典原文逐字比对，确保真的走了字典而不是别的分支
-      assert.equal(result.message, hostDictFor('en')[key], `${key}: 回执与字典不一致`);
+      assert.equal(failed.message, hostDictFor('en')[key], `${key}: 回执与字典不一致`);
     }
   } finally {
     leave();
@@ -402,7 +417,10 @@ test('#198 死的 cmdScheduleDesc 已从 8 门键集里删除（/schedule 用 qu
   // 挂在它上面。`/schedule` 的注册用的是 `quickScheduleDesc`（见 src/commands.ts）。
   for (const locale of LOCALE_IDS) {
     assert.equal(
-      Object.prototype.hasOwnProperty.call(hostDicts[locale], 'cmdScheduleDesc'),
+      Object.prototype.hasOwnProperty.call(
+        (hostDicts as Record<string, object>)[locale] as object,
+        'cmdScheduleDesc',
+      ),
       false,
       `${locale}.cmdScheduleDesc 应已删除（该键零引用）`,
     );
@@ -416,5 +434,5 @@ test('未收录的 locale id 回退 zh（不是回退 en，也不是抛）', () 
 
 // 让 `CALLS` 这个常量确实被用到（防守：将来有人删掉用例时不要留死代码警告）
 test('用例本身覆盖了 validatePrompt 分支的代表键', () => {
-  assert.ok(CALLS.every((k) => typeof hostDicts.zh[k] === 'string'));
+  assert.ok(CALLS.every((k) => typeof dictValue('zh', k) === 'string'));
 });

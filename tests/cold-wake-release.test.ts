@@ -45,11 +45,13 @@ import * as plugin from '../lib/index.js';
 import { getOwnership } from '../lib/ownership-store.js';
 import { readDueIndex } from '../lib/due.js';
 import { freshOwnershipDir } from './helpers/ownership-state.ts';
+import { FakeAgent, asAgent } from './helpers/fake-agent.ts';
+import { FakeSession, asSession } from './helpers/fake-session.ts';
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 5));
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function until(predicate, timeoutMs = 4000) {
+async function until(predicate: () => boolean, timeoutMs = 4000): Promise<boolean> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     if (predicate()) return true;
@@ -58,80 +60,28 @@ async function until(predicate, timeoutMs = 4000) {
   return predicate();
 }
 
-class FakeSession {
-  constructor(id) {
-    this.id = id;
-    this.header = { id };
-    this.events = [];
-    this.seq = 0;
-  }
-  ownEvents() {
-    return this.events;
-  }
-  append(type, data) {
-    this.events.push({ type, seq: this.seq, time: Date.now(), data });
-    this.seq += 1;
-  }
-}
+// 假件已收到 `tests/helpers/`（FakeSession / FakeAgent 各只此一份）。
+// 本文件要三样既有行为：splice 形状的投递、status 生命周期镜像、宿主形状的 agent.ctx
+// （defs 是工具注册落点，缺了挂载会失败在 attach 而不是被测逻辑）。
 
-/**
- * 假 agent：`followup` 按内核原语的形状先写 `agent/inbox/spliced` 再写 `user/message`；
- * `status` 是**生命周期镜像**——释放判据读的就是它（`running` ⇒ 这轮 turn 还没完）。
- */
-class FakeAgent {
-  constructor(id, session, defs) {
-    this.id = id;
-    this.session = session;
-    this.status = 'idle';
-    this.ctx = {
-      effect(execute) {
-        const ret = execute();
-        return () => (typeof ret === 'function' ? ret() : undefined);
-      },
-      on: () => () => undefined,
-      tools: {
-        register: (tool) => {
-          const sink = defs ?? new Map();
-          sink.set(`tool:${tool.name}`, tool);
-          return () => sink.delete(`tool:${tool.name}`);
-        },
-      },
-    };
-  }
-  followup(message) {
-    this.session.append('agent/inbox/spliced', {
-      target: 'next-turn',
-      start: 0,
-      inserted: [{ id: message.id, role: 'user', content: message.content }],
-    });
-    this.session.append('user/message', message);
-  }
-  steer(message) {
-    this.followup(message);
-  }
-  async whenIdle() {}
-  async runMaintenance(job) {
-    return job();
-  }
-}
 
 /**
  * 一次装配。`options.onDispose` 记录句柄被拆的时刻；`options.busyWhileDelivering`
  * 让假 agent 在投递那一刻进入 `running`，用来钉「收敛之前不许拆」。
  */
-function bootAssembly(options = {}) {
-  const defs = new Map();
-  const liveAgents = [];
+function bootAssembly(options: Record<string, any> = {}) {
+  const defs = new Map<string, unknown>();
+  const liveAgents: any[] = [];
   const published = new Map();
-  const resumeCalls = [];
-  const disposed = [];
-  const handles = [];
+  const resumeCalls: any[] = [];
+  const disposed: any[] = [];
+  const handles: any[] = [];
   const agentsSvc = {
     roots: () => liveAgents.slice(),
-    get: (id) => liveAgents.find((agent) => agent.id === id),
+    get: (id: string) => liveAgents.find((agent) => agent.id === id),
     isOwnedBy: () => false,
     list: () => liveAgents.slice(),
-    async resume(opts) {
+    async resume(opts: any) {
       resumeCalls.push(opts.resumeSessionId);
       if (options.resume === undefined) throw new Error(`no resume support for ${opts.resumeSessionId}`);
       const agent = options.resume(opts.resumeSessionId, defs);
@@ -154,18 +104,18 @@ function bootAssembly(options = {}) {
       return handle;
     },
   };
-  const warned = [];
+  const warned: any[] = [];
   const ctx = new Context();
   ctx.provide('agents', agentsSvc);
-  ctx.provide('sessions', { flush: async () => true, get: (id) => published.get(id) });
+  ctx.provide('sessions', { flush: async () => true, get: (id: any) => published.get(id) });
   ctx.provide('tools', {
-    register(tool) {
+    register(tool: any) {
       defs.set(`tool:${tool.name}`, tool);
       return () => defs.delete(`tool:${tool.name}`);
     },
   });
   ctx.provide('commands', {
-    register(definition) {
+    register(definition: any) {
       defs.set(definition.name, definition);
       return () => defs.delete(definition.name);
     },
@@ -185,7 +135,7 @@ function bootAssembly(options = {}) {
   return { ctx, defs, agentsSvc, liveAgents, published, resumeCalls, handles, disposed, warned, fiber };
 }
 
-async function shutdown(boot) {
+async function shutdown(boot: any) {
   try {
     await boot.fiber.dispose();
   } catch {
@@ -193,17 +143,24 @@ async function shutdown(boot) {
   }
 }
 
-function writeSidecar(sessionId, payload) {
-  writeFileSync(join(process.env.DSH_LATER_STATE_DIR, `${sessionId}.json`), `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
+function writeSidecar(sessionId: any, payload: any) {
+  writeFileSync(join(process.env.DSH_LATER_STATE_DIR!, `${sessionId}.json`), `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
 }
 
-function createEvent({ id, kind, title = '提醒', prompt, scheduledAt, afterSeconds }) {
+function createEvent({
+  id,
+  kind,
+  title = '提醒',
+  prompt,
+  scheduledAt,
+  afterSeconds,
+}: any) {
   const base = { id, kind, title, prompt, scheduledAt: new Date(scheduledAt).toISOString() };
   return { version: 1, operation: 'create', schedule: kind === 'after' ? { ...base, afterSeconds } : base };
 }
 
 /** 播一条已到期的提醒（日志 create + sidecar v3 条目）。 */
-function seedDueReminder(sessionId, nonce, { overdueMs = 2500 } = {}) {
+function seedDueReminder(sessionId: any, nonce: any, { overdueMs = 2500 } = {}) {
   const session = new FakeSession(sessionId);
   const target = Date.now() - overdueMs;
   session.append('schedule/change', createEvent({ id: 'schedule-1', kind: 'at', prompt: nonce, scheduledAt: target }));
@@ -215,15 +172,15 @@ function seedDueReminder(sessionId, nonce, { overdueMs = 2500 } = {}) {
   return { session, id: 'schedule-1', target, nonce };
 }
 
-function deliveryOf(session, nonce) {
+function deliveryOf(session: any, nonce: any) {
   const spliced = session.events.filter(
-    (e) =>
+    (e: any) =>
       e.type === 'agent/inbox/spliced' &&
-      (e.data?.inserted ?? []).some((message) =>
-        (message?.content ?? []).some((block) => typeof block?.text === 'string' && block.text.includes(nonce)),
+      (e.data?.inserted ?? []).some((message: any) =>
+        (message?.content ?? []).some((block: any) => typeof block?.text === 'string' && block.text.includes(nonce)),
       ),
   );
-  const dispatched = session.events.filter((e) => e.type === 'schedule/change' && e.data?.operation === 'dispatch');
+  const dispatched = session.events.filter((e: any) => e.type === 'schedule/change' && e.data?.operation === 'dispatch');
   return { spliced, dispatched };
 }
 
@@ -234,7 +191,7 @@ test('冷唤醒 → 投递收敛 → 句柄被释放，该会话不再是 live r
   const sessionId = 'session-release';
   const nonce = `REL-${Math.random().toString(36).slice(2, 8)}`;
   const { session } = seedDueReminder(sessionId, nonce);
-  const boot = bootAssembly({ resume: (id, defs) => new FakeAgent(id, session, defs) });
+  const boot = bootAssembly({ resume: (id: any, defs: any) => new FakeAgent({ id, session, splice: true, hostCtx: true, toolSink: defs }) });
   try {
     await boot.fiber;
     // 前置：真的被叫醒过、真的投出去了（事件形状）。
@@ -248,8 +205,8 @@ test('冷唤醒 → 投递收敛 → 句柄被释放，该会话不再是 live r
     assert.ok(consumed, '收敛判据读的是索引面，条目必须先被镜像成已消化');
     const released = await until(() => boot.disposed.includes(sessionId));
     assert.ok(released, `句柄必须被释放（实测 dispose 记录：${JSON.stringify(boot.disposed)}）`);
-    assert.equal(boot.agentsSvc.get(sessionId), undefined, '释放之后该会话不再是 live root');
-    assert.equal(boot.ctx.sessions.get(sessionId), undefined, '内核 dispose 会把 session 从 store 移除');
+    assert.equal(boot.agentsSvc.get(sessionId as any), undefined, '释放之后该会话不再是 live root');
+    assert.equal(boot.ctx.sessions.get(sessionId as any), undefined, '内核 dispose 会把 session 从 store 移除');
   } finally {
     await shutdown(boot);
   }
@@ -264,8 +221,8 @@ test('turn 还在跑的时候不释放；转空闲之后才释放', async () => 
   const { session } = seedDueReminder(sessionId, nonce);
   let made = null;
   const boot = bootAssembly({
-    resume: (id, defs) => {
-      const agent = new FakeAgent(id, session, defs);
+    resume: (id: any, defs: any) => {
+      const agent = new FakeAgent({ id, session, splice: true, hostCtx: true, toolSink: defs });
       // 模拟"这一轮模型回合还没完"：投递已经落进日志，但 turn 还在跑。
       agent.status = 'running';
       made = agent;
@@ -281,7 +238,7 @@ test('turn 还在跑的时候不释放；转空闲之后才释放', async () => 
     assert.equal(boot.disposed.includes(sessionId), false, 'turn 未结束就释放，会把用户的提醒回合一起拆掉');
     assert.notEqual(boot.agentsSvc.get(sessionId), undefined, '未收敛时会话应当留着（这是**故意保留**，不是漏做）');
     // 空闲之后立刻被释放——保留是有出口的，不是永久常驻。
-    made.status = 'idle';
+    (made as any).status = 'idle';
     assert.ok(await until(() => boot.disposed.includes(sessionId), 4000), '转空闲之后应当补上释放');
     assert.equal(boot.agentsSvc.get(sessionId), undefined);
   } finally {
@@ -296,7 +253,7 @@ test('走 sessionController 叫醒的会话不由本插件释放（句柄不是�
   const sessionId = 'session-controller-path';
   const nonce = `CTL-${Math.random().toString(36).slice(2, 8)}`;
   const { session } = seedDueReminder(sessionId, nonce);
-  const agent = new FakeAgent(sessionId, session, undefined);
+  const agent = new FakeAgent({ id: sessionId, session, splice: true, hostCtx: true, toolSink: undefined });
   const boot = bootAssembly({
     // 路径一：web profile 的会话控制器。它交回的 agent 是**控制器自己已经附着好**的
     // （放进 live 表 + 发布 session），本插件只借来投递；所以假件必须如实模拟"附着"这一步，
@@ -331,7 +288,7 @@ test('冷唤醒 → 投递 → 释放 → 同会话第二条到期 → 再被唤
   const sessionId = 'session-sequence';
   const first = `SEQ1-${Math.random().toString(36).slice(2, 8)}`;
   const { session } = seedDueReminder(sessionId, first);
-  const boot = bootAssembly({ resume: (id, defs) => new FakeAgent(id, session, defs) });
+  const boot = bootAssembly({ resume: (id: any, defs: any) => new FakeAgent({ id, session, splice: true, hostCtx: true, toolSink: defs }) });
   try {
     await boot.fiber;
     // 第一条：投递 + 释放，会话重新变冷。
@@ -345,7 +302,9 @@ test('冷唤醒 → 投递 → 释放 → 同会话第二条到期 → 再被唤
     const createTool = boot.defs.get('tool:user_schedule_create');
     assert.ok(createTool, '前置：挂载时注册出来的 user_schedule_create 应当还在');
     const second = `SEQ2-${Math.random().toString(36).slice(2, 8)}`;
-    const created = JSON.parse(await createTool.execute({ prompt: second, after_seconds: 1 }, { agent: boot.handles[0].agent }));
+    const created = JSON.parse(
+      await (createTool as any).execute({ prompt: second, after_seconds: 1 }, { agent: boot.handles[0].agent }),
+    );
     assert.equal(created.ok, true, `第二条应当建起来：${JSON.stringify(created).slice(0, 200)}`);
 
     // 判据：第二条被**冷**唤醒并投递（新一次 resume + spliced 带本次 nonce + dispatch 记账）。

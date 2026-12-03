@@ -15,7 +15,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -27,7 +27,25 @@ import {
 } from '../scripts/kernel-assembly.mjs';
 
 const root = resolve(fileURLToPath(new URL('.', import.meta.url)), '..');
-const source = readFileSync(join(root, 'scripts', 'verify-across-kernels.mjs'), 'utf8');
+/**
+ * 读脚本**本体**的源码，兼容 mjs→ts 迁移的两代共存期。
+ *
+ * 迁移中 `scripts/x.mjs` 可能只是一行 `export * from './x.ts'` 的 shim（或反过来），
+ * 结构断言要看的是**实现**，不是 shim。这里优先读 `.ts`，退到 `.mjs`；
+ * 迁移完成后只剩 `.ts`，这段仍然是正确的读法。
+ */
+function readScript(name) {
+  for (const ext of ['ts', 'mjs']) {
+    const path = join(root, 'scripts', `${name}.${ext}`);
+    if (!existsSync(path)) continue;
+    const text = readFileSync(path, 'utf8');
+    // shim 形态（只有再导出）跳过，继续找另一代的实现
+    if (/^(?:\s*\/\/.*\n)*\s*export \* from '.+';\s*$/.test(text)) continue;
+    return text;
+  }
+  throw new Error(`scripts/${name}.ts|.mjs 都找不到实现（只剩 shim？）`);
+}
+const source = readScript('verify-across-kernels');
 
 /**
  * 往树里写一个 `@deepseek-ai/<name>` 包。
@@ -155,7 +173,9 @@ test('scanLeaks：目录不存在不抛错（干净机器上第一次跑）', ()
 });
 
 test('结构：类型面必须复用 scripts/typecheck-all.mjs（别在门禁脚本里再写一遍 && 短路）', () => {
-  assert.match(source, /from '\.\/typecheck-all\.mjs'/, '类型面必须复用汇总逻辑（issue #96 的教训）');
+  // 后缀跟着 scripts 的 mjs→ts 迁移走：守的是「复用 typecheck-all 汇总」这件事，
+  // 不把某一代后缀钉死（否则迁移期每改一次脚本就要改一次守卫）。
+  assert.match(source, /from '\.\/typecheck-all\.(?:mjs|ts)'/, '类型面必须复用汇总逻辑（issue #96 的教训）');
   assert.match(source, /runTypecheck\(/);
   assert.doesNotMatch(source, /-p tsconfig\.json[^\n]*&&/, '不许再出现 tsc a && tsc b');
   assert.match(source, /tsconfig\.client\.json|DEFAULT_PROJECTS|runTypecheck/, 'client 项目必须在类型面里');

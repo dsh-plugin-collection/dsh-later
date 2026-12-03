@@ -23,6 +23,11 @@ import {
 } from '../lib/commands.js';
 import { getOwnership } from '../lib/ownership-store.js';
 import { freshOwnershipDir } from './helpers/ownership-state.ts';
+import type { ParsedScheduleInput } from '../src/schedule-parser.ts';
+
+/** `parseScheduleInput` 的成功分支（判别联合里 `ok: true` 那一半）。 */
+type ScheduleInputSuccess = Extract<ParsedScheduleInput, { ok: true }>;
+
 import { FakeAgent, asAgent } from './helpers/fake-agent.ts';
 import { FakeSession, asSession } from './helpers/fake-session.ts';
 
@@ -31,15 +36,28 @@ const TZ = 'Asia/Shanghai';
 
 /** 取多次写法的累计秒数（单条写法同样返回长度为 1 的数组）。 */
 function secondsOf(raw: string) {
-  const r = parseScheduleInput(`${raw} 内容`, NOW, TZ);
-  if (!r.ok) throw new Error(`unexpected error for ${raw}: ${r.error}`);
-  return r.targets.map((t: any) => (t.kind === 'after' ? t.afterSeconds : -1));
+  const r = parseOk(raw);
+  return r.targets.map((t) => (t.kind === 'after' ? t.afterSeconds : -1));
 }
 
 function errorOf(raw: string) {
   const r = parseScheduleInput(`${raw} 内容`, NOW, TZ);
   assert.ok(!r.ok, `应当拒绝：${raw}`);
   return r.error;
+}
+
+/**
+ * 解析**成功**分支的收窄：`assert.ok(r.ok)` 不是类型谓词，收窄不了
+ * `ParsedScheduleInput` 这个判别联合，后面的 `r.targets`/`r.content` 就报「属性不存在」。
+ * 这里把「断言 + 收窄」合成一处，既让类型跟上，也不让每个用例各写一遍。
+ */
+function parseOk(raw: string, now = NOW, tz = TZ): ScheduleInputSuccess {
+  const r = parseScheduleInput(`${raw} 内容`, now, tz);
+  assert.ok(r.ok, `应当解析成功：${raw}`);
+  // `assert.ok` 声明的是 `asserts value`，**不许窄属性访问**（`r.ok` 不是标识符），
+  // 所以断言本身收窄不了 `r`。显式在这里收一次，让下面的 `r.targets`/`r.content`
+  // 拿到真类型；这是测试脚手架，不是被测逻辑。
+  return r as ScheduleInputSuccess;
 }
 
 // ── 1. 展开语义 ─────────────────────────────────────────────────────────────
@@ -69,8 +87,7 @@ test('中文相对时长同样支持次数：半小时后×3', () => {
 });
 
 test('*1 就是一条（不重复），与单条写法等价', () => {
-  const r = parseScheduleInput('+1h*1 内容', NOW, TZ);
-  assert.ok(r.ok);
+  const r = parseOk('+1h*1');
   assert.equal(r.targets.length, 1);
 });
 
@@ -114,14 +131,14 @@ test('旧写法零回退：+90s / +1w / +1h30m / +2.5h 仍是单条', () => {
   assert.deepEqual(secondsOf('+1h30m'), [5400]);
   assert.deepEqual(secondsOf('+2.5h'), [9000]);
   // 「+90s x」的 x 属于正文：段尾空格不能被算进时间写法（否则边界判定误杀）
+  // 这条的正文是整串 raw 的一部分，不能用 `parseOk`（那个辅助会再拼「内容」）。
   const r = parseScheduleInput('+90s x', NOW, TZ);
-  assert.ok(r.ok);
-  assert.equal(r.content, 'x');
+  assert.ok(r.ok, '应当解析成功：+90s x');
+  assert.equal((r as ScheduleInputSuccess).content, 'x');
 });
 
 test('target 恒等于 targets[0]（既有调用方兼容）', () => {
-  const r = parseScheduleInput('+1h*3 内容', NOW, TZ);
-  assert.ok(r.ok);
+  const r = parseOk('+1h*3');
   assert.deepEqual(r.target, r.targets[0]);
 });
 
@@ -160,7 +177,7 @@ function createdEvents(agent: FakeAgent) {
 test('/later +1h*3：写出 3 条 create 事件，文案报出「展开为 3 条」', async () => {
   freshOwnershipDir();
   const agent = new FakeAgent();
-  const result = await defOf('later').handler({
+  const result = await defOf('later')!.handler({
     commandId: 'c1',
     agent,
     rawInput: '+1h*3 起来喝水',
@@ -183,7 +200,7 @@ test('/later +1h*3：写出 3 条 create 事件，文案报出「展开为 3 条
 test('/later 带附件 + 多次写法：每条都带同一份附件（不是只有第一条）', async () => {
   freshOwnershipDir();
   const agent = new FakeAgent();
-  const result = await defOf('later').handler({
+  const result = await defOf('later')!.handler({
     commandId: 'c2',
     agent,
     rawInput: '+1h*2 看这张图',
@@ -204,7 +221,7 @@ test('/later 带附件 + 多次写法：每条都带同一份附件（不是只�
 test('/schedule +1h+1h+0.5h：context 投递，3 条独立提醒', async () => {
   freshOwnershipDir();
   const agent = new FakeAgent();
-  const result = await defOf('schedule').handler({
+  const result = await defOf('schedule')!.handler({
     commandId: 'c3',
     agent,
     rawInput: '+1h+1h+0.5h 盯发布',
@@ -222,7 +239,7 @@ test('/schedule +1h+1h+0.5h：context 投递，3 条独立提醒', async () => {
 test('名额不足时保留已建成的部分并如实报出 2/3，而不是静默只建一条', async () => {
   freshOwnershipDir();
   const agent = new FakeAgent();
-  const result = await defOf('later', 2).handler({
+  const result = await defOf('later', 2)!.handler({
     commandId: 'c4',
     agent,
     rawInput: '+1h*3 交周报',
@@ -238,7 +255,7 @@ test('名额不足时保留已建成的部分并如实报出 2/3，而不是静�
 test('一条都没建成时按错误返回（不出现「已展开为 0 条」）', async () => {
   freshOwnershipDir();
   const agent = new FakeAgent();
-  const result = await defOf('later', 0).handler({
+  const result = await defOf('later', 0)!.handler({
     commandId: 'c5',
     agent,
     rawInput: '+1h*3 交周报',
@@ -252,7 +269,7 @@ test('一条都没建成时按错误返回（不出现「已展开为 0 条」�
 test('多次写法仍需非空内容，且拒绝时一个事件都不写', async () => {
   freshOwnershipDir();
   const agent = new FakeAgent();
-  const result = await defOf('later').handler({
+  const result = await defOf('later')!.handler({
     commandId: 'c6',
     agent,
     rawInput: '+1h*3 ',
@@ -270,9 +287,8 @@ test('多次写法仍需非空内容，且拒绝时一个事件都不写', async
 // 「今天已过则顺延」规则影响：`10:00` 落到 10-14、`0821` 落到明年，都是预期。
 
 const atOf = (raw: string, now = NOW, tz = TZ) => {
-  const r = parseScheduleInput(`${raw} 内容`, now, tz);
-  if (!r.ok) throw new Error(`unexpected error for ${raw}: ${r.error}`);
-  return r.targets.map((t: any) => (t.kind === 'at' ? `${t.at.date} ${t.at.time.slice(0, 5)}` : `+${t.afterSeconds}s`));
+  const r = parseOk(raw, now, tz);
+  return r.targets.map((t) => (t.kind === 'at' ? `${t.at.date} ${t.at.time.slice(0, 5)}` : `+${t.afterSeconds}s`));
 };
 
 const chainErrorOf = (raw: string, now = NOW, tz = TZ) => {
@@ -329,17 +345,20 @@ test('锚点序列只允许「绝对锚点 → 往后累加」这个方向', () 
 test('P0：区间省略号残片不再静默并入正文，但正文开头的省略号不受影响', () => {
   assert.match(chainErrorOf('+1h..3h'), /没有生效/);
   assert.match(chainErrorOf('+1h…3h'), /没有生效/);
+  // 正文里本来就带省略号，不能用会追加「内容」的 `parseOk`。
   const ellipsis = parseScheduleInput('+1h … 记得带伞', NOW, TZ);
-  assert.ok(ellipsis.ok);
-  assert.equal(ellipsis.targets.length, 1);
-  assert.equal(ellipsis.content, '… 记得带伞');
+  assert.ok(ellipsis.ok, '应当解析成功');
+  const ellipsisOk = ellipsis as ScheduleInputSuccess;
+  assert.equal(ellipsisOk.targets.length, 1);
+  assert.equal(ellipsisOk.content, '… 记得带伞');
 });
 
 test('锚点序列跨夏令时：+1d 保住墙钟（按 86400 秒累加会漂一小时）', () => {
   const laNow = Date.parse('2026-10-31T06:00:00-07:00'); // 回拨日之前的周六
   const r = parseScheduleInput('10:00+1d 打卡', laNow, 'America/Los_Angeles');
-  assert.ok(r.ok, r.error);
-  const [a, b] = r.targets;
+  assert.ok(r.ok, '应当解析成功');
+  const { targets } = r as ScheduleInputSuccess;
+  const [a, b] = targets as [any, any];
   assert.equal(a.at.date, '2026-10-31');
   assert.equal(b.at.date, '2026-11-01');
   assert.equal(a.at.time, '10:00:00');
@@ -366,7 +385,7 @@ test('parseScheduleSpec 拒绝锚点序列', () => {
 test('/later 明天9点+1h：建出 2 条 at 记录，间隔一小时，内容与附件一致', async () => {
   freshOwnershipDir();
   const agent = new FakeAgent();
-  const result = await defOf('later').handler({
+  const result = await defOf('later')!.handler({
     commandId: 'c7',
     agent,
     rawInput: '明天9点+1h 站会两次',
@@ -405,13 +424,13 @@ test('开关关闭：三种多次写法一律拒绝，并指明去哪儿开', ()
 test('开关关闭：单条写法与默认（不传 options）都不受影响', () => {
   const off = { advancedSyntax: false };
   const gated = parseScheduleInput('+1h 内容', NOW, TZ, undefined, off);
-  assert.ok(gated.ok);
-  assert.equal(gated.targets.length, 1);
+  assert.ok(gated.ok, '应当解析成功');
+  assert.equal((gated as ScheduleInputSuccess).targets.length, 1);
   // 默认开：老调用方不传第 5 个参数，行为与开关打开一致
   const legacy = parseScheduleInput('+1h*3 内容', NOW, TZ);
-  assert.ok(legacy.ok && legacy.targets.length === 3);
+  assert.ok(legacy.ok && (legacy as ScheduleInputSuccess).targets.length === 3);
   const explicitOn = parseScheduleInput('15:32+16:32 内容', NOW, TZ, undefined, { advancedSyntax: true });
-  assert.ok(explicitOn.ok && explicitOn.targets.length === 2);
+  assert.ok(explicitOn.ok && (explicitOn as ScheduleInputSuccess).targets.length === 2);
 });
 
 test('开关关闭 ≠ 回到旧 bug：残片守卫始终生效（报的是残片，不是实验性提示）', () => {
@@ -430,8 +449,15 @@ test('开关关闭 ≠ 回到旧 bug：残片守卫始终生效（报的是残�
 test('/later handler：开关来自 settings，关闭时一条事件都不写', async () => {
   freshOwnershipDir();
   const agent = new FakeAgent();
-  const defs = userScheduleCommands(commandCtx, () => ({ maxSchedules: 100, advancedSyntax: false }), () => {});
-  const result = await defs.find((d: any) => d.name === 'later').handler({
+  // 第二参在源码签名里允许「settings getter」，但 tests 侧经 allowJs 从
+  // `lib/commands.js` 推断出的类型只剩 `number`（emit 丢掉了联合与对象形状）。
+  // 这里保留 getter 的真实用法，转型只是绕过推断丢掉的类型信息。
+  const defs = userScheduleCommands(
+    commandCtx,
+    (() => ({ maxSchedules: 100, advancedSyntax: false })) as any,
+    () => {},
+  );
+  const result = await defs.find((d: any) => d.name === 'later')!.handler({
     commandId: 'c8',
     agent,
     rawInput: '+1h*3 喝水',
@@ -443,9 +469,9 @@ test('/later handler：开关来自 settings，关闭时一条事件都不写', 
   assert.equal(agent.session.appended.length, 0);
 
   // 同一个 agent 换回默认（getter 省略该字段 = 开），写法应正常展开
-  const onDefs = userScheduleCommands(commandCtx, () => ({ maxSchedules: 100 }), () => {});
+  const onDefs = userScheduleCommands(commandCtx, (() => ({ maxSchedules: 100 })) as any, () => {});
   const onAgent = new FakeAgent();
-  const onResult = await onDefs.find((d: any) => d.name === 'later').handler({
+  const onResult = await onDefs.find((d: any) => d.name === 'later')!.handler({
     commandId: 'c9',
     agent: onAgent,
     rawInput: '+1h*3 喝水',

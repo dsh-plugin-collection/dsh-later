@@ -78,6 +78,11 @@ export class FakeSession {
   readonly events: FakeSessionEvent[];
   /** 本次生命周期内追加的事件（有的文件用它验「到底写了什么」，没有则省略）。 */
   readonly appended: FakeSessionEvent[];
+  /**
+   * 游标：`readLogCursor()` 优先读 `session.seq`，缺了才退回 `ownEvents().length`。
+   * 桩件保留它，让「有游标」这条路真的被走到（否则那些测试测的是回退分支）。
+   */
+  seq: number;
 
   constructor(seedOrLength: FakeSessionSeed | number | string = [], seedEvents: FakeSessionSeed = []) {
     // 三种既有构造形状：
@@ -96,6 +101,7 @@ export class FakeSession {
       data: event.data,
     }));
     this.appended = [];
+    this.seq = this.events.length;
   }
 
   /** 0.1.2+ 形状：被测的 `readOwnEvents()` 走这条。 */
@@ -104,10 +110,11 @@ export class FakeSession {
   }
 
   /** 追加一条事件；返回它（补偿/回滚路径会用到返回值）。 */
-  append(type: string, data: unknown): FakeSessionEvent {
-    const event: FakeSessionEvent = { type, seq: this.events.length, time: Date.now(), data };
+  append(type: string, data: any): FakeSessionEvent {
+    const event: FakeSessionEvent = { type, seq: this.seq, time: Date.now(), data };
     this.events.push(event);
     this.appended.push(event);
+    this.seq += 1;
     return event;
   }
 }

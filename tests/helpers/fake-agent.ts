@@ -50,6 +50,53 @@ export interface FakeAgentOptions {
   echo?: boolean;
   /** 部分测试把 `ctx` 挂在 agent 上（本仓自定义形状），默认空对象。 */
   ctx?: Record<string, unknown>;
+  /**
+   * `followup`/`steer` 是否按**内核投递原语**的形状回写两条事件：
+   * `agent/inbox/spliced`（`inserted` 里是那条 user message）再 `user/message`。
+   *
+   * 走这条的测试验的是「扫描器按 splice 事件判投递发生过」（11b-cold-delivery、
+   * cold-wake-release、due-index-consumption）。与 {@link echo} 的区别：`echo` 只写
+   * `user/message`（送达确认核对该事件），`splice` 还要前置 kernel 的 splice 事件。
+   */
+  splice?: boolean;
+  /**
+   * 生命周期镜像：释放判据读 `agent.status`（`running` ⇒ 这轮 turn 还没完）。
+   * 默认 `'idle'`；需要模拟「还在跑」的用例自己改。
+   */
+  status?: string;
+  /**
+   * 是否给 agent 挂一份**宿主形状的 ctx**（`effect` / `on` / `tools.register`）。
+   *
+   * 冷投递那几个测试把插件挂载在 `agent.ctx` 上（`registerUserScheduleTools` 注册在那里），
+   * 缺这三样会让挂载失败在 attach 而不是被测逻辑上。`toolSink` 是注册落点：真宿主写入
+   * agent 自己的工具表，测试用一张 `Map` 来取回 `user_schedule_*`。
+   */
+  hostCtx?: boolean;
+  /** `hostCtx: true` 时 `tools.register` 的落点表（缺省新建一张）。 */
+  toolSink?: Map<string, unknown>;
+}
+
+/**
+ * 宿主形状的 `agent.ctx`：`effect` / `on` / `tools.register` 三样。
+ *
+ * 冷投递测试把插件挂载在这里；缺任何一样，挂载会失败在 attach 阶段，
+ * 那时断言红的原因与被测行为无关（是假件不全，不是实现有 bug）。
+ */
+export function makeHostAgentCtx(toolSink?: Map<string, unknown>): Record<string, unknown> {
+  const sink = toolSink ?? new Map<string, unknown>();
+  return {
+    effect(execute: () => unknown) {
+      const ret = execute();
+      return () => (typeof ret === 'function' ? (ret as () => void)() : undefined);
+    },
+    on: () => () => undefined,
+    tools: {
+      register: (tool: { name: string }) => {
+        sink.set(`tool:${tool.name}`, tool);
+        return () => sink.delete(`tool:${tool.name}`);
+      },
+    },
+  };
 }
 
 /**
@@ -70,12 +117,18 @@ export class FakeAgent {
   readonly steered: FakeMessage[];
   readonly ctx: Record<string, unknown>;
   readonly echoIntoSession: boolean;
+  readonly spliceIntoSession: boolean;
+  /** 生命周期镜像（`running` / `idle`）。测试可写，释放判据读它。 */
+  status: string;
 
   constructor(options: FakeAgentOptions = {}) {
     this.id = options.id ?? 'agent-fake';
     this.session = options.session ?? new FakeSession();
     this.echoIntoSession = options.echo ?? false;
-    this.ctx = options.ctx ?? {};
+    this.spliceIntoSession = options.splice ?? false;
+    this.status = options.status ?? 'idle';
+    this.ctx =
+      options.ctx ?? (options.hostCtx ? makeHostAgentCtx(options.toolSink) : {});
     this.messages = [];
     this.steered = [];
   }
@@ -90,14 +143,26 @@ export class FakeAgent {
     });
   }
 
+  /** 内核投递原语：先 `agent/inbox/spliced`（`inserted` 是那条 user message），再 `user/message`。 */
+  #splice(message: FakeMessage): void {
+    this.session.append('agent/inbox/spliced', {
+      target: 'next-turn',
+      start: 0,
+      inserted: [{ id: message.id, role: 'user', content: message.content }],
+    });
+    this.session.append('user/message', message);
+  }
+
   followup(message: FakeMessage): void {
     this.messages.push(message);
-    if (this.echoIntoSession) this.#echo(message);
+    if (this.spliceIntoSession) this.#splice(message);
+    else if (this.echoIntoSession) this.#echo(message);
   }
 
   steer(message: FakeMessage): void {
     this.steered.push(message);
-    if (this.echoIntoSession) this.#echo(message);
+    if (this.spliceIntoSession) this.#splice(message);
+    else if (this.echoIntoSession) this.#echo(message);
   }
 
   /** 假件永远「已经空闲」，被测的等待直接放行。 */
