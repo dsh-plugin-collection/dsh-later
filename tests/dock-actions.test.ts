@@ -27,13 +27,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const read = (rel) => readFileSync(new URL(`../src/${rel}`, import.meta.url), 'utf8');
+const read = (rel: any) => readFileSync(new URL(`../src/${rel}`, import.meta.url), 'utf8');
 
 const component = read('client/components/ScheduleDock.tsx');
 const styles = read('client/styles.ts');
 
 /** 数一下 `needle` 出现的次数（用 split，避免正则转义噪音）。 */
-const count = (haystack, needle) => haystack.split(needle).length - 1;
+const count = (haystack: any, needle: any) => haystack.split(needle).length - 1;
 
 /**
  * `DockActions` 函数体的源码切片。
@@ -41,7 +41,7 @@ const count = (haystack, needle) => haystack.split(needle).length - 1;
  * 切到下一个**顶格**的顶层声明为止（顶格很关键：函数体内的 const/function 都带缩进，
  * 不会被误判为边界），所以将来在别人后面追加顶层符号也不会串味。
  */
-const sliceFrom = (source, marker, label) => {
+const sliceFrom = (source: any, marker: any, label: any) => {
   const start = source.indexOf(marker);
   assert.notEqual(start, -1, `缺少 ${label}（${marker}）`);
   const rest = source.slice(start);
@@ -161,7 +161,7 @@ test('动作区仍是同一层 DOM：四个按钮直接是 .ss-dock-actions 的�
 });
 
 /** 取 styles.ts 里某条规则的源码片段（数组元素拼接，故按标记行切）。 */
-const ruleSlice = (from, to) => {
+const ruleSlice = (from: any, to: any) => {
   const start = styles.indexOf(from);
   const end = to === null ? styles.length : styles.indexOf(to);
   assert.notEqual(start, -1, `缺少规则 ${from}`);

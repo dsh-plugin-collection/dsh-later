@@ -80,7 +80,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 
-const read = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8');
+const read = (rel: any) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8');
 
 const styles = read('src/client/styles.ts');
 const component = read('src/client/components/ScheduleDock.tsx');
@@ -88,7 +88,7 @@ const demoUrl = new URL('../docs/dock-stacking-demo.html', import.meta.url);
 const demoExists = existsSync(demoUrl);
 
 /** 数一下 `needle` 出现的次数。 */
-const count = (haystack, needle) => haystack.split(needle).length - 1;
+const count = (haystack: any, needle: any) => haystack.split(needle).length - 1;
 
 /**
  * §2 钉死的三条：选择器 + 声明逐字，**唯一事实来源是设计文档 §2 的代码块**，实现与测试都以它为准，
@@ -107,13 +107,13 @@ const TUBE = [
   { name: 'B2', selector: '[data-slot="conversation.input.dock"] > .ss-dock-root:not(:first-child) .ss-dock-body::after', decl: 'border-top: none;' },
 ];
 /** 单行规则全文（styles.ts 里每条规则是一个数组元素）。 */
-const tubeRule = (t) => `${t.selector} { ${t.decl} }`;
+const tubeRule = (t: any) => `${t.selector} { ${t.decl} }`;
 
 /** 队列条 -9px 负边距里的关键片段：管子方案保留的 3px 消缝重叠（#41 根因 3）。 */
 const OVERLAP = 'calc(0px - var(--dsh-composer-stack-gap) - 3px)';
 
 /** 契约规则的特征：挂在渲染器的插槽锚点上，且以我们自己的 dock 根为锚。 */
-const isContractRule = (r) =>
+const isContractRule = (r: any) =>
   r.selector.includes('[data-slot="conversation.input.dock"]') && r.selector.includes('.ss-dock-root');
 
 /**
@@ -123,11 +123,11 @@ const isContractRule = (r) =>
  * 为什么不在原文上做规则断言：注释里合法地会提到选择器甚至整条规则（#42 就要求就地写明契约），
  * 拿原文计数会把「注释里引用」误算成「规则存在」；剥掉注释后数到的才是真规则。
  */
-const cssFrom = (source) =>
+const cssFrom = (source: any) =>
   source
     .split('\n')
-    .filter((line) => /^\s*['"]/.test(line))
-    .map((line) => {
+    .filter((line: any) => /^\s*['"]/.test(line))
+    .map((line: any) => {
       const text = line.trim().replace(/,$/, '');
       const quote = text[0];
       return (quote === "'" || quote === '"') && text.length > 1 && text.endsWith(quote)
@@ -144,7 +144,7 @@ const css = cssFrom(styles);
  * 单行规则（`'.ss-x { a: b; }',`）与多行规则（收尾行 `'}',`）都收；@media / @keyframes 里的嵌套
  * 规则按「顶层规则」收 —— 对本文件够用：反向守卫正因为这个才连 @media 里的 override 一起管住。
  */
-const parseRules = (text) => {
+const parseRules = (text: any) => {
   const rules = [];
   let pending = null;
   for (const raw of text.split('\n')) {
@@ -177,7 +177,7 @@ const parseRules = (text) => {
 const rules = parseRules(css);
 
 /** 取选择器**逐字**等于 `selector` 的规则（契约是叠加，基础规则的选择器不带插槽锚点前缀）。 */
-const ruleOf = (selector) => {
+const ruleOf = (selector: any) => {
   const hits = rules.filter((r) => r.selector === selector);
   assert.ok(
     hits.length >= 1,
@@ -237,7 +237,7 @@ test('styles.ts 含 §2 三条规则，逐字且各一条；契约形态的规�
  * 取契约规则的**声明体**（按选择器逐字定位）。走剥过注释的规则表而不是原文：
  * §2 要求就地写明契约，注释里合法地会出现同一串选择器，只有规则表才是浏览器真正应用的东西。
  */
-const tubeBodyOf = (selector) => {
+const tubeBodyOf = (selector: any) => {
   const hits = rules.filter((r) => r.selector === selector);
   assert.equal(
     hits.length,
@@ -322,9 +322,9 @@ test('选择器目标仍在：ScheduleDock 根节点挂 ss-dock-root（#42 §1 �
  * 「顺手加回来」的规则头；追溯 #41 的历史请写进 docs/notes/，事实来源本来也在那儿。
  * 代价写明：以后谁想在 styles.ts 注释里提一嘴旧写法，这里会红 —— 那是**有意的**摩擦。
  */
-const queueDockCount = (source) => count(source, 'data-queue-dock');
+const queueDockCount = (source: any) => count(source, 'data-queue-dock');
 
-const assertNoNeighbourSniffing = (source) => {
+const assertNoNeighbourSniffing = (source: any) => {
   assert.equal(
     queueDockCount(source),
     0,
@@ -349,7 +349,7 @@ test('反向守卫 1：styles.ts 里 data-queue-dock 出现 0 次 —— 不再�
  * 或把 A 的落点从 margin-bottom 改成 margin 简写，全都照样报红。守的还是同一件事：
  * attach 态（栈底）那 3px 消缝重叠不许丢。
  */
-const flattenersOf = (source) =>
+const flattenersOf = (source: any) =>
   parseRules(cssFrom(source))
     .filter(
       (r) =>
@@ -359,7 +359,7 @@ const flattenersOf = (source) =>
     )
     .map((r) => `${r.selector} { ${r.body.replace(/\s+/g, ' ').trim()} }`);
 
-const assertOnlyContractFlattens = (source) => {
+const assertOnlyContractFlattens = (source: any) => {
   assert.deepEqual(
     flattenersOf(source),
     [tubeRule(TUBE[0])],
@@ -389,15 +389,15 @@ test('反向守卫 2：只有 §2 A 那一条能把下边距收回 0，其余形
  */
 const DEMO_RULE_MARKERS = ['[data-queue-dock]', '[data-slot="conversation.input.dock"]'];
 
-const demoContractRules = (text) => {
+const demoContractRules = (text: any) => {
   const lines = text.split('\n');
   /** selector（剥前缀后）→ 该选择器在 demo 里的**全部**声明体（多实例不复用同一个 key 覆盖）。 */
   const map = new Map();
-  const push = (selector, body) => {
+  const push = (selector: any, body: any) => {
     if (!map.has(selector)) map.set(selector, []);
     map.get(selector).push(body);
   };
-  lines.forEach((raw, i) => {
+  lines.forEach((raw: any, i: any) => {
     const line = raw.trim();
     if (/^(?:\/\*|\*|<!--|-->|\/\/)/.test(line)) return;
     if (!line.includes('{') || !line.includes('.ss-dock-root')) return;
@@ -471,15 +471,15 @@ test(
      *   这里把形状钉死，是为了让手工采集的结论至少建立在"现场确实存在、确实照真机搭"之上。
      */
     const demo = read('docs/dock-stacking-demo.html');
-    const missing = [];
-    const need = (label, ok) => { if (!ok) missing.push(label); };
+    const missing: any[] = [];
+    const need = (label: any, ok: any) => { if (!ok) missing.push(label); };
 
     /*
      * 探针一律按**元素**数，不按 substring。这不是洁癖：`data-slot-error` / `data-other-dock`
      * 这两个名字在 demo 的散文与 JS 分支里都合法出现，按 substring 数会把「现场已被删掉」
      * 数成「现场还在」（V11 变异实测过：删掉两个空锚点元素，substring 判据照样绿）。
      */
-    const tags = (re) => [...demo.matchAll(re)].map((m) => m[0]);
+    const tags = (re: any) => [...demo.matchAll(re)].map((m) => m[0]);
     const slotAnchors = tags(/<div\b[^>]*\bdata-slot="conversation\.input\.dock"[^>]*>/g);
     need('渲染器锚点容器 <div data-slot="conversation.input.dock"> ≥ 8 处（4 现场 × 两半 + 现场⑤）',
       slotAnchors.length >= 8);
@@ -488,7 +488,7 @@ test(
 
     /** 按开标签取某个现场段的内容（属性顺序不参与判据，别把写法顺序当契约）。 */
     const sectionTags = tags(/<section\b[^>]*>/g);
-    const sectionBody = (impl, scene) => {
+    const sectionBody = (impl: any, scene: any) => {
       const tag = sectionTags.find((t) =>
         t.includes('class="scheme"') && t.includes(`data-scheme="${impl}"`) && t.includes(`data-scene="${scene}"`));
       if (!tag) return null;
@@ -496,7 +496,7 @@ test(
       const end = demo.indexOf('</section>', from);
       return end === -1 ? null : demo.slice(from, end);
     };
-    const hasSection = (impl, scene) => sectionBody(impl, scene) !== null;
+    const hasSection = (impl: any, scene: any) => sectionBody(impl, scene) !== null;
 
     // 四个现场，每个都要 B2（历史判据）与 B3（现行契约）同框，否则「肉眼可比」不成立。
     for (const scene of ['1', '2', '3', '4']) {
@@ -506,7 +506,7 @@ test(
     need('现场 5：我们不在末位（§2 A 规则唯一的可见覆盖）', hasSection('B3', '5'));
 
     /** 现场内的兄弟顺序也是形状的一部分：「上方是 X」不是「页面里某处有个 X」。 */
-    const aboveProbe = (impl, scene, attr) => {
+    const aboveProbe = (impl: any, scene: any, attr: any) => {
       const body = sectionBody(impl, scene);
       if (body === null) return false;
       const neighbour = new RegExp(`<div\\b[^>]*\\b${attr}\\b[^>]*>`);
@@ -544,7 +544,7 @@ test(
 /** 锚点：契约 B1 那一行；变异规则插在它后面，仍在 CSS 数组内（数组外的东西浏览器读不到）。 */
 const MUTATE_ANCHOR = tubeRule(TUBE[1]);
 
-const withExtraRule = (ruleText) => {
+const withExtraRule = (ruleText: any) => {
   const lines = styles.split('\n');
   const at = lines.findIndex((line) => {
     const t = line.trim();

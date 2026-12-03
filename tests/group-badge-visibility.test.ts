@@ -36,10 +36,10 @@ const dictFile = () => readFileSync(new URL('../src/client/locales/settings.ts',
 const client = () => readFileSync(new URL('../src/client/index.tsx', import.meta.url), 'utf8');
 const facetGlue = () => readFileSync(new URL('../src/client/group-status-facet.ts', import.meta.url), 'utf8');
 const logic = () => readFileSync(new URL('../src/client/schedule-facet.ts', import.meta.url), 'utf8');
-const readme = (file) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+const readme = (file: any) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
 
 /** 剥掉块注释与行注释，只留代码体（同 `group-status-facet.test.mjs` 的 `codeOf`）。 */
-function codeOf(src) {
+function codeOf(src: any) {
   return src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
 }
 
@@ -53,7 +53,7 @@ function codeOf(src) {
  * `en` 带映射类型标注（`const en: { [K in keyof typeof zh]: string } = {`），所以不能
  * 只认 `= {` 一种形状，用 `[^=]*=` 跨过类型标注。
  */
-function dictSource(src, lang) {
+function dictSource(src: any, lang: any) {
   const m = new RegExp(`\\n(?:export )?const ${lang}\\b[^=\\n]*=\\s*\\{`).exec(src);
   assert.notEqual(m, null, `settings.ts 源码里找不到 ${lang} 字典`);
   const start = m.index;

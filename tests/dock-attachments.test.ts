@@ -20,7 +20,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const read = (rel) => readFileSync(new URL(`../src/${rel}`, import.meta.url), 'utf8');
+const read = (rel: any) => readFileSync(new URL(`../src/${rel}`, import.meta.url), 'utf8');
 
 const component = read('client/components/ScheduleDock.tsx');
 const styles = read('client/styles.ts');
@@ -31,7 +31,7 @@ const strings = read('client/locales/ui.ts');
 const types = read('client/types.ts');
 
 /** 数一下 needle 出现的次数。 */
-const count = (haystack, needle) => haystack.split(needle).length - 1;
+const count = (haystack: any, needle: any) => haystack.split(needle).length - 1;
 
 /**
  * 从 marker 起切到下一个**顶格**声明（`function ` 或文档块 `/**`）为止。
@@ -40,7 +40,7 @@ const count = (haystack, needle) => haystack.split(needle).length - 1;
  * （`function X({ a, b }: {...}): T {`），`}: {` 那行的 `}` 就在列 0，
  * 会把切片截成几乎为空——本文件第一版就是这么静默切空的，四条断言全红才发现。
  */
-function sliceFrom(source, marker, label) {
+function sliceFrom(source: any, marker: any, label: any) {
   const start = source.indexOf(marker);
   assert.notEqual(start, -1, `找不到 ${label}`);
   const rest = source.slice(start + marker.length);

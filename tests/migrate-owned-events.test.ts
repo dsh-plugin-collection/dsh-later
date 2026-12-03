@@ -25,16 +25,16 @@ import {
 const OWNED_KIND = OWNED_EVENT;
 
 /** 造一条合法的最小会话记录。 */
-function event(seq, type = OWNED_KIND, extra = {}) {
+function event(seq: any, type = OWNED_KIND, extra = {}) {
   return { type, seq, time: 1758000000000 + seq, data: { version: 1, operation: 'create', id: `id-${seq}` }, ...extra };
 }
 
 /** 把事件数组拼成 JSONL（末尾带换行，和真实日志一致）。 */
-function jsonl(events) {
-  return events.map((e) => JSON.stringify(e)).join('\n') + '\n';
+function jsonl(events: any) {
+  return events.map((e: any) => JSON.stringify(e)).join('\n') + '\n';
 }
 
-function tempDir(t) {
+function tempDir(t: any) {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-later-migrate-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
@@ -51,8 +51,10 @@ test('planLog：只给自有事件补 ignorable，其它记录逐字节不动', 
   assert.equal(plan.changed, 1);
 
   const lines = plan.text.trimEnd().split('\n');
-  assert.equal(lines[0], userMessage, '无关记录必须原样保留（包括键序）');
-  const migrated = JSON.parse(lines[1]);
+  // `split('\n')` 的结果在 noUncheckedIndexedAccess 下每项都可能 undefined；
+  // 这些断言本来就要求该行存在，用 `!` 表达「按测试前提它一定在」。
+  assert.equal(lines[0]!, userMessage, '无关记录必须原样保留（包括键序）');
+  const migrated = JSON.parse(lines[1]!);
   assert.equal(migrated.ignorable, true);
   assert.deepEqual(Object.keys(migrated), ['type', 'seq', 'time', 'data', 'ignorable']);
   assert.equal(migrated.data.id, 'id-2', '只加字段，不许动 payload');
@@ -85,7 +87,8 @@ test('planLog：幂等——已带 ignorable 的记录不再改动', () => {
 test('planLog：解析不了的记录让整个文件被拒绝，而不是猜着改', () => {
   const plan = planLog(`${JSON.stringify(event(1))}\n{ 坏行\n`);
   assert.equal(plan.ok, false);
-  assert.match(plan.reason, /解析/);
+  // `reason` 只在失败分支上；`assert.equal` 不是类型谓词，显式取失败面。
+  assert.match((plan as { ok: false; reason: string }).reason, /解析/);
 });
 
 test('planLog：类型不匹配的记录一律不碰', () => {
@@ -159,7 +162,7 @@ test('migrateLog：坏文件被跳过且一字未改', (t) => {
   const result = migrateLog(bad, { apply: true });
   assert.equal(result.ok, false);
   assert.equal(result.written, false);
-  assert.match(result.reason, /解析/);
+  assert.match((result as { ok: false; reason: string }).reason, /解析/);
   assert.equal(readFileSync(bad, 'utf8'), broken);
 });
 

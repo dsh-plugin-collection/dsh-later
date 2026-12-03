@@ -45,7 +45,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(import.meta.url);
 
 /** 从一段声明文本里抽出字符串字面量集合（重复出现视为声明写错）。 */
-function literalsOf(declaration, label) {
+function literalsOf(declaration: any, label: any) {
   const codes = [...declaration.matchAll(/'([^']+)'/g)].map((match) => match[1]);
   assert.ok(codes.length > 0, `${label}：没解析到任何字符串字面量（上游声明格式变了？）`);
   assert.equal(new Set(codes).size, codes.length, `${label}：字面量重复，码表写错了？`);
@@ -96,7 +96,7 @@ function upstreamTypesFile() {
  * 够用的原因：这里要解析的都是**上游自己生成**的类型别名，右侧不会有嵌套到需要
  * 解析器的构造；若真遇上了，后续的联合解析会因「认不出成员」而断言失败，不会静默放行。
  */
-function aliasBody(text, name, label) {
+function aliasBody(text: any, name: any, label: any) {
   const prefix = `export type ${name} =`;
   const start = text.indexOf(prefix);
   assert.notEqual(start, -1, `${label}：找不到 \`${prefix}\``);
@@ -106,7 +106,7 @@ function aliasBody(text, name, label) {
 }
 
 /** 从 `A | B<'c'>` 里取成员名单（按顶层 `|` 切，忽略泛型参数里的 `|`）。 */
-function unionMembers(body, label) {
+function unionMembers(body: any, label: any) {
   const members = [];
   let depth = 0;
   let current = '';
@@ -126,7 +126,7 @@ function unionMembers(body, label) {
 }
 
 /** 取某个接口（或对象类型别名）声明的 `readonly code` 表达式。 */
-function codeOfInterface(name, sources, label) {
+function codeOfInterface(name: any, sources: any, label: any) {
   const declaration = new RegExp(`(?:export interface ${name}\\s*\\{|export type ${name} =\\s*\\{)`);
   for (const text of sources) {
     const start = text.search(declaration);
@@ -146,7 +146,7 @@ function codeOfInterface(name, sources, label) {
  * `sources` 是**全部**候选声明文件的正文：rc.2 的码表分散在 types.d.ts 的多个接口上，
  * 搜索范围不能只盯着类所在的 domain.d.ts。
  */
-function resolveUnionAlias(name, sources, label, seen = new Set()) {
+function resolveUnionAlias(name: any, sources: any, label: any, seen = new Set()) {
   assert.ok(!seen.has(name), `${label}：类型别名 \`${name}\` 出现循环引用`);
   const nextSeen = new Set(seen).add(name);
 
@@ -189,7 +189,7 @@ function resolveUnionAlias(name, sources, label, seen = new Set()) {
  *      再**真的**减掉排除项。
  * 认不出就断言失败——这是护栏本身，不能退化成「解析不到就跳过」。
  */
-function resolveCodeExpression(expression, sources, label, seen = new Set()) {
+function resolveCodeExpression(expression: any, sources: any, label: any, seen = new Set()) {
   const text = expression.trim();
 
   if (text.startsWith("'")) return literalsOf(text, label);

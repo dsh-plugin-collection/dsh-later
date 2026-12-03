@@ -13,7 +13,7 @@ import { loadTranspiledTree } from '../scripts/transpile-module.mjs';
 const { badgeStateFor, hoverScheduleStatus, PRESENCE_URGENT_WINDOW_MS, progressOf, relativeFireLabel, summarizeSchedules } = await loadTranspiledTree('src/client/presence.ts');
 
 const NOW = Date.parse('2026-09-05T12:00:00Z');
-const iso = (offsetMs) => new Date(NOW + offsetMs).toISOString();
+const iso = (offsetMs: any) => new Date(NOW + offsetMs).toISOString();
 
 test('summarizeSchedules：取可解析数量与最早触发时刻', () => {
   const entry = summarizeSchedules([
@@ -47,11 +47,11 @@ test('badgeStateFor：三态判定', () => {
 
 const zhLabels = {
   imminent: '即将发送',
-  minutes: (m) => `${m} 分后`,
-  hours: (h) => `${h} 小时后`,
-  tomorrow: (time) => `明天 ${time}`,
-  clock: (time) => time,
-  date: (date, time) => `${date} ${time}`,
+  minutes: (m: any) => `${m} 分后`,
+  hours: (h: any) => `${h} 小时后`,
+  tomorrow: (time: any) => `明天 ${time}`,
+  clock: (time: any) => time,
+  date: (date: any, time: any) => `${date} ${time}`,
 };
 
 test('relativeFireLabel：到期/即将/分钟/小时/明天/日期 分档', () => {
@@ -90,7 +90,7 @@ test('hoverScheduleStatus：紧急窗口升级 tone、文案保留相对时间',
 });
 
 test('hoverScheduleStatus：紧急窗口边界为闭区间（≤5min 为 urgent）', () => {
-  const at = (ms) => hoverScheduleStatus(
+  const at = (ms: any) => hoverScheduleStatus(
     summarizeSchedules([{ scheduled_at: iso(ms) }]),
     NOW, zhLabels, zhHover, () => '14:00', () => '9月5日',
   ).tone;

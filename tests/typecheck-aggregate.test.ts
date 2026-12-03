@@ -39,7 +39,7 @@ const scriptPath = join(root, 'scripts', 'typecheck-all.mjs');
  * @param {{ hostErrors: number, clientErrors: number }} spec - 两个项目各自要造多少条错误。
  * @returns {{ cwd: string, tsc: string }} 临时目录与假 tsc 路径。
  */
-function makeFakeProject(spec) {
+function makeFakeProject(spec: any) {
   const cwd = mkdtempSync(join(tmpdir(), 'dsh-typecheck-'));
   writeFileSync(join(cwd, 'tsconfig.json'), '{}');
   writeFileSync(join(cwd, 'tsconfig.client.json'), '{}');

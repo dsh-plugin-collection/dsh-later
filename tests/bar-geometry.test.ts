@@ -21,7 +21,7 @@ const firstSeen = new Map();
 const t0 = 1_700_000_000_000;
 
 /** 活动中的 after 任务（2 分钟窗口）。 */
-function activeAfter(scheduledAtMs, windowSec = 120) {
+function activeAfter(scheduledAtMs: any, windowSec = 120) {
   return {
     id: 'u1',
     kind: 'after',
@@ -32,7 +32,7 @@ function activeAfter(scheduledAtMs, windowSec = 120) {
 }
 
 /** 暂停后的 wire 形状：scheduled_at 换成 originalScheduledAt，window 仍是原窗口。 */
-function pausedAfter(originalScheduledAtMs, windowSec, remainingSec, pausedAtMs, id = 'u1') {
+function pausedAfter(originalScheduledAtMs: any, windowSec: any, remainingSec: any, pausedAtMs: any, id = 'u1') {
   return {
     id,
     kind: 'after',
@@ -227,14 +227,14 @@ test('推进连续性：逐帧增量恒定（视觉匀速、无锯齿）', () =>
   const p = planBarAnimation(totalMs, elapsedMs);
   assert.ok(p);
   if (!p) return;
-  const widthAt = (t) => (-p.delayMs + t) / p.durationMs;
-  const samples = [];
+  const widthAt = (t: any) => (-p.delayMs + t) / p.durationMs;
+  const samples: number[] = [];
   for (let t = 0; t <= 5_000; t += 100) samples.push(widthAt(t));
   for (let i = 1; i < samples.length; i++) {
-    assert.ok(samples[i] >= samples[i - 1], '宽度必须单调不减');
+    assert.ok(samples[i]! >= samples[i - 1]!, '宽度必须单调不减');
   }
-  const deltas = [];
-  for (let i = 1; i < samples.length; i++) deltas.push(samples[i] - samples[i - 1]);
+  const deltas: number[] = [];
+  for (let i = 1; i < samples.length; i++) deltas.push(samples[i]! - samples[i - 1]!);
   assert.ok(Math.max(...deltas) - Math.min(...deltas) < 1e-12, '线性推进的逐帧增量必须恒定');
   assert.ok(Math.max(...deltas) < 0.01, '每 100ms 增量远小于旧实现的每秒跳变量');
 });

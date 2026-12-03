@@ -22,7 +22,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const read = (rel) => readFileSync(new URL(`../src/${rel}`, import.meta.url), 'utf8');
+const read = (rel: any) => readFileSync(new URL(`../src/${rel}`, import.meta.url), 'utf8');
 
 const component = read('client/components/ScheduleDock.tsx');
 // dock UI 词条搬家：`client/strings.ts` 现在只放 CLIENT_ERR 令牌，字典在
@@ -31,10 +31,10 @@ const strings = read('client/locales/ui.ts');
 const styles = read('client/styles.ts');
 
 /** 数一下 `needle` 出现的次数。 */
-const count = (haystack, needle) => haystack.split(needle).length - 1;
+const count = (haystack: any, needle: any) => haystack.split(needle).length - 1;
 
 /** 取一个源码切片：从 `marker` 起，到下一个顶格声明止。 */
-const sliceFrom = (source, marker, label) => {
+const sliceFrom = (source: any, marker: any, label: any) => {
   const start = source.indexOf(marker);
   assert.notEqual(start, -1, `缺少 ${label}（${marker}）`);
   const rest = source.slice(start);

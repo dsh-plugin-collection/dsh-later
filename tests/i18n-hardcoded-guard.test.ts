@@ -69,7 +69,7 @@ function sourceFiles(dir = 'src', out = []) {
 }
 
 /** 一行是不是注释。 */
-const isComment = (line) => /^\s*(\*|\/\/|\/\*)/.test(line);
+const isComment = (line: any) => /^\s*(\*|\/\/|\/\*)/.test(line);
 
 /**
  * 「用户可见属性」的白名单。
@@ -135,10 +135,10 @@ function findHardcodedReceipts() {
  * @param {string} rel - 文件名（仅用于回报定位）。
  * @returns {Array<{file: string, line: number, text: string}>}
  */
-function scanText(text, rel) {
-  const hits = [];
+function scanText(text: any, rel: any) {
+  const hits: any[] = [];
   const lines = text.split('\n');
-    lines.forEach((line, i) => {
+    lines.forEach((line: any, i: any) => {
     if (isComment(line)) return;
     /*
      * 行内块注释剥离：`{/* … *\/}` 是本仓组件里最常见的写法，而它的正文常常是中文。

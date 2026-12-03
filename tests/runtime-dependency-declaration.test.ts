@@ -50,8 +50,8 @@ const repoRoot = fileURLToPath(new URL('..', import.meta.url));
 const pkg = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8'));
 
 /** 从一份 emit 产物里取静态裸包说明符（`from 'x'` / `import 'x'` / `export * from 'x'`）。 */
-export function bareSpecifiersOf(source) {
-  const found = new Set();
+export function bareSpecifiersOf(source: any): Set<string> {
+  const found = new Set<string>();
   // 同时覆盖 import/export ... from 'x' 与副作用 import 'x'；
   // `import('x')` 是动态导入，同样需要运行时解析，一并收。
   for (const match of source.matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)['"]([^'"]+)['"]/g)) {
@@ -81,14 +81,16 @@ test('lib/ 里每条静态 import 的裸包都在 dependencies 或 peerDependenc
   const files = hostEmittedFiles();
   assert.ok(files.length > 0, 'lib/ 里没有 host 产物：先 npm run build，别让这条判据空转');
 
-  const declared = new Set([
-    ...Object.keys(pkg.dependencies ?? {}),
-    ...Object.keys(pkg.peerDependencies ?? {}),
+  // `pkg` 经 allowJs 从 package.json 推断，`dependencies` 可能落到 `unknown`；
+  // 这里只关心键名集合。
+  const declared = new Set<string>([
+    ...Object.keys((pkg.dependencies ?? {}) as Record<string, string>),
+    ...Object.keys((pkg.peerDependencies ?? {}) as Record<string, string>),
   ]);
 
   const missing = [];
   for (const file of files) {
-    for (const spec of bareSpecifiersOf(readFileSync(file, 'utf8'))) {
+    for (const spec of bareSpecifiersOf(readFileSync(file, 'utf8')) as Set<string>) {
       if (declared.has(spec)) continue;
       missing.push(`${file.slice(repoRoot.length + 1)} → ${spec}`);
     }
@@ -151,11 +153,12 @@ test('profile 里没有 zod 时 lib/index.js 仍能加载（判据前提：zod �
 
   // 正向：没 zod 时必须失败。改前实测信息是
   // `Cannot find package 'zod' imported from lib/projection.js`。
-  let failure;
+  // 捕获的具体形状是本文件自己断言的（code/message）；标成 Node 的错误形状即可。
+  let failure: (Error & { code?: string }) | undefined;
   try {
     await import(join(dir, 'lib/index.js'));
   } catch (error) {
-    failure = error;
+    failure = error as Error & { code?: string };
   }
   assert.ok(failure !== undefined, '没有 zod 竟然加载成功了？说明 host 入口已不再静态依赖 zod——本反证可以退役');
   assert.equal(failure.code, 'ERR_MODULE_NOT_FOUND', `失败原因不是缺包：${failure.code} ${failure.message}`);

@@ -296,9 +296,11 @@ test('CLI：指向一个临时 lib 目录时按该目录判定（可注入，不
 
 test('cli 与 package.json scripts 接线：check:lib-reach 指向本脚本', () => {
   const pkg = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8'));
+  // 后缀跟着 scripts 的 mjs→ts 迁移走：守的是「直接跑本脚本、CI 与本地同一条命令」
+  // 这件事，不把某一代后缀钉死（否则迁移期每改一次 package.json 就要改一次守卫）。
   assert.equal(
     pkg.scripts['check:lib-reach'],
-    'node scripts/lib-reachability.mjs',
+    'node scripts/lib-reachability.ts',
     'package.json 的 check:lib-reach 应直接跑本脚本（CI 与本地是同一条命令）',
   );
 });

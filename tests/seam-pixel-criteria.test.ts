@@ -32,10 +32,19 @@ import {
   toImagePx,
 } from '../scripts/seam-check/criteria.mjs';
 
-const frame = (name) => decodePngRgb(new URL(`../docs/media/${name}.png`, import.meta.url).pathname);
+const frame = (name: any) => decodePngRgb(new URL(`../docs/media/${name}.png`, import.meta.url).pathname);
 
 /** 造一张纯色图，可选在第 lineY 行画一条横贯的线。 */
-function synthetic({ width = 400, height = 40, bg = [28, 31, 35], lineY = null, line = [56, 61, 67] }) {
+/** RGB 三元组（`[r, g, b]`）——比 `number[]` 更精确，下标访问不必逐项 `!`。 */
+type Rgb = readonly [number, number, number];
+
+function synthetic({
+  width = 400,
+  height = 40,
+  bg = [28, 31, 35] as Rgb,
+  lineY = null,
+  line = [56, 61, 67] as Rgb,
+}: { width?: number; height?: number; bg?: Rgb; lineY?: number | null; line?: Rgb } = {}) {
   const data = Buffer.alloc(width * height * 3);
   for (let i = 0; i < width * height; i += 1) {
     data[i * 3] = bg[0]; data[i * 3 + 1] = bg[1]; data[i * 3 + 2] = bg[2];
@@ -155,13 +164,13 @@ test('PNG 解码器与参照值逐字节一致（判据不建立在错像素上�
   const img = frame('demo-scheme0-seam');
   assert.equal(img.width, 820);
   assert.equal(img.height, 68);
-  const channelMean = (y, c) => {
+  const channelMean = (y: any, c: any) => {
     const row = rowOf(img, y);
     let s = 0;
     for (let x = 0; x < img.width; x += 1) s += row[x * 3 + c];
     return Math.round(s / img.width);
   };
-  const mean = (y) => [0, 1, 2].map((c) => channelMean(y, c));
+  const mean = (y: any) => [0, 1, 2].map((c) => channelMean(y, c));
   // 参照值由 PIL 独立算出（见 issue #42 讨论），对不上说明解码器错了
   assert.deepEqual(mean(30), [28, 31, 35], '接缝上一行应是面板背景色');
   assert.deepEqual(mean(31), [56, 61, 67], '接缝行应是 border-l1 描边色');
@@ -172,7 +181,7 @@ test('PNG 解码器与参照值逐字节一致（判据不建立在错像素上�
   assert.ok(maxDeviationSpan(rowOf(img, 30), img.width, base, 12) < 0.1);
 });
 
-function rowOf(img, y) {
+function rowOf(img: any, y: any) {
   return img.data.subarray(y * img.width * 3, (y + 1) * img.width * 3);
 }
 
@@ -188,13 +197,13 @@ function rowOf(img, y) {
  */
 const MATRIX_MANIFEST = new URL('../docs/media/seam-matrix/manifest.json', import.meta.url).pathname;
 const matrix = JSON.parse(readFileSync(MATRIX_MANIFEST, 'utf8'));
-const mframe = (rel) => decodePngRgb(new URL(`../${rel}`, import.meta.url).pathname);
+const mframe = (rel: any) => decodePngRgb(new URL(`../${rel}`, import.meta.url).pathname);
 
 /**
  * 去掉 `-dprN` 后缀得到「组合身份」：同一组合在两档 DPR 下各有一帧，
  * 用它做配对比较（issue #62）。模块级——多条用例都要按它配对。
  */
-const baseOf = (tag) => tag.replace(/-dpr\d+$/, '');
+const baseOf = (tag: any) => tag.replace(/-dpr\d+$/, '');
 
 /**
  * 矩阵齐备（issue #62）：断言的是**DPR 档位覆盖**，不是帧数。
@@ -206,7 +215,7 @@ const baseOf = (tag) => tag.replace(/-dpr\d+$/, '');
  * （否则"两档判定一致"是在拿不同样本互比）；③ 每档的帧数相等。
  */
 test('矩阵齐备：DPR 档位 ⊇ {1,2}，且每个组合在两档都采到', () => {
-  const dprs = new Set(matrix.map((e) => e.dpr));
+  const dprs = new Set(matrix.map((e: any) => e.dpr));
   assert.ok(dprs.has(1) && dprs.has(2), `manifest 必须同时覆盖 dpr=1 与 dpr=2，实得 {${[...dprs].sort().join(', ')}}`);
 
   /** 同一组合在两档各出现一次（`baseOf` 见模块级定义）。 */
@@ -220,13 +229,13 @@ test('矩阵齐备：DPR 档位 ⊇ {1,2}，且每个组合在两档都采到', 
   const [first, ...rest] = [...combosByDpr.values()].map((s) => [...s].sort().join('|'));
   for (const other of rest) assert.equal(other, first, '2x 档必须采到与 1x 完全相同的组合集');
 
-  const tags = matrix.map((e) => e.tag);
-  assert.ok(tags.some((t) => t.startsWith('B2-')));
-  assert.ok(tags.some((t) => t.startsWith('0-')));
-  assert.ok(tags.some((t) => t.startsWith('solo-')));
+  const tags = matrix.map((e: any) => e.tag);
+  assert.ok(tags.some((t: any) => t.startsWith('B2-')));
+  assert.ok(tags.some((t: any) => t.startsWith('0-')));
+  assert.ok(tags.some((t: any) => t.startsWith('solo-')));
   // 深浅主题都要有，否则"方向无关"这条没被真实数据覆盖
-  assert.ok(tags.some((t) => t.endsWith('dark')));
-  assert.ok(tags.some((t) => t.endsWith('light')));
+  assert.ok(tags.some((t: any) => t.endsWith('dark')));
+  assert.ok(tags.some((t: any) => t.endsWith('light')));
 });
 
 test('判据 1 在真实矩阵上：B2 全 PASS、scheme0 全 FAIL（两档 DPR 都是）', () => {
@@ -246,7 +255,7 @@ test('判据 1 在真实矩阵上：B2 全 PASS、scheme0 全 FAIL（两档 DPR 
     checked += 1;
     checkedDprs.add(e.dpr);
   }
-  const expectedFrames = matrix.filter((e) => e.crop && e.seamsInCrop).length;
+  const expectedFrames = matrix.filter((e: any) => e.crop && e.seamsInCrop).length;
   assert.equal(checked, expectedFrames, '带接缝裁图的帧应全部被判定过，不能有静默跳过');
   assert.ok(checkedDprs.has(1) && checkedDprs.has(2), `判据 1 必须在两档 DPR 上都被验过，实得 {${[...checkedDprs].join(', ')}}`);
 });
@@ -256,7 +265,7 @@ test('判据 1 的双锚点不可省：按 #42 原文的单锚点会漏判 schem
    * 这条以前只取 1x 那一帧。现在按 DPR 成对跑：如果 2x 档上「单锚点漏判」不复现，
    * 说明锚点换算或带宽换算有一处没对齐 —— 那正是 #62 要防的「1x 巧合成立」。
    */
-  const pairs = matrix.filter((e) => baseOf(e.tag) === '0-r1-s1-dark' || e.tag === '0-r1-s1-dark');
+  const pairs = matrix.filter((e: any) => baseOf(e.tag) === '0-r1-s1-dark' || e.tag === '0-r1-s1-dark');
   assert.equal(pairs.length, 2, 'scheme0 深色对照帧应在 1x 与 2x 各一帧');
   for (const e of pairs) {
     const img = mframe(e.crop);
@@ -330,7 +339,7 @@ test('判据 2 在真实矩阵上：B2 侧线连续、scheme0 断裂（两档 DP
  * 会让 1x 的 scheme0 从 `15/15` 掉到 `5/5`，与直角组的 `3/3` 再也分不开，等于为了单位
  * 对齐悄悄改了判据语义。
  */
-const cornerProbeRow = (e) => {
+const cornerProbeRow = (e: any) => {
   assert.ok(Number.isInteger(e.panelTopInCrop), `${e.tag}: manifest 缺已换算的 panelTopInCrop，不能退回 CSS 几何重算`);
   return e.panelTopInCrop;
 };
@@ -397,20 +406,22 @@ test('判据 4：solo 基线自比零差异、跨主题判不同（每一档 DPR
    * 于是这条用例悄悄退回只验 1x。改成**按档配对**：同档内自比、同档内跨主题比，
    * 绝不跨档比（1x 与 2x 的图尺寸不同，跨档比的是分辨率而不是内容）。
    */
-  const dprs = new Set(matrix.map((e) => e.dpr));
+  const dprs = new Set(matrix.map((e: any) => e.dpr));
   assert.ok(dprs.has(1) && dprs.has(2), `solo 基线要在两档 DPR 上都有，实得 {${[...dprs].join(', ')}}`);
-  for (const dpr of [...dprs].sort((a, b) => a - b)) {
-    const dark = matrix.find((e) => e.scheme === 'solo' && e.theme === 'dark' && e.dpr === dpr);
-    const light = matrix.find((e) => e.scheme === 'solo' && e.theme === 'light' && e.dpr === dpr);
+  for (const dpr of [...dprs].sort((a: any, b: any) => (a as number) - (b as number))) {
+    const dark = matrix.find((e: any) => e.scheme === 'solo' && e.theme === 'dark' && e.dpr === dpr);
+    const light = matrix.find((e: any) => e.scheme === 'solo' && e.theme === 'light' && e.dpr === dpr);
     assert.ok(dark?.tube && light?.tube, `dpr=${dpr}: solo 深色/浅色基线缺一帧`);
-    const A = mframe(dark.tube);
+    const A = mframe(dark!.tube);
     const self = assertPixelIdentical(A, A);
     assert.equal(self.pass, true, `dpr=${dpr}: 自比必须零差异`);
     assert.equal(self.diffPixels, 0, `dpr=${dpr}: 自比的 diffPixels 必须是 0`);
-    const cross = assertPixelIdentical(A, mframe(light.tube));
+    const cross = assertPixelIdentical(A, mframe(light!.tube));
     assert.equal(cross.pass, false, `dpr=${dpr}: 跨主题必须判不同`);
     // 修正过的口径：diffPixels 是像素数，不可能超过总像素
-    assert.ok(cross.diffPixels <= cross.totalPixels,
+    // `diffPixels`/`totalPixels` 在零差异时可能为 null/undefined（该判据只在跨主题
+    // 比较上用，此时两者都有值）；显式 `!` 表达这个前提。
+    assert.ok(cross.diffPixels! <= cross.totalPixels!,
       `dpr=${dpr}: diffPixels(${cross.diffPixels}) 不该超过 totalPixels(${cross.totalPixels}) —— 超过说明数的还是通道`);
   }
 });
