@@ -37,10 +37,10 @@
  */
 import { createRequire } from 'node:module';
 import { readFileSync, realpathSync, statSync } from 'node:fs';
-import { dirname, isAbsolute, join, resolve as resolvePath } from 'node:path';
+import { isAbsolute, join, resolve as resolvePath } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { name } from './domain.js';
-import { KERNEL_SCOPED_PACKAGES } from './upstream-compat.js';
+import { KERNEL_SCOPED_PACKAGES, versionNearEntry } from './upstream-compat.js';
 
 /** 同源判定三态。`unknown` 是「没测出来」，语义上不等于 `same`。 */
 export type KernelIdentityStatus = 'same' | 'different' | 'unknown';
@@ -206,38 +206,20 @@ export function aggregateIdentityStatus(
   return 'unknown';
 }
 
-/** 从 specifier 取包名（去掉子路径），如 `@scope/pkg/sub` → `@scope/pkg`。 */
-function packageNameOf(specifier: string): string {
-  const [first, second] = specifier.split('/');
-  if (first === undefined) return specifier;
-  return first.startsWith('@') && second !== undefined ? `${first}/${second}` : first;
-}
-
-/** 从模块文件向上找 package.json，读取同名包的 version（best-effort）。 */
+/**
+ * 从模块文件向上找 package.json，读取同名包的 version（best-effort）。
+ *
+ * 实现住在 `upstream-compat.ts` 的 {@link versionNearEntry}（那里的注释解释了
+ * 「为什么不 require `<pkg>/package.json`」与「上溯上限为什么是 12」）。本文件保留这层
+ * 薄包装只为两条既有语义：
+ *  - 非 `file:` 的 URL 直接判 `undefined`（这里的入参来自 ESM/`createRequire` 解析，
+ *    非 file 协议意味着拿不到可读的磁盘路径，不是「向上找不到」）；
+ *  - 默认读法固定为 `readFileSync(..., 'utf8')`，而 `versionNearEntry` 的 `readFile`
+ *    由调用方注入（测试可桩）。
+ */
 function readVersionDefault(specifier: string, url: string): string | undefined {
   if (!url.startsWith('file:')) return undefined;
-  let dir: string;
-  try {
-    dir = dirname(fileURLToPath(url));
-  } catch {
-    return undefined;
-  }
-  const packageName = packageNameOf(specifier);
-  for (let depth = 0; depth < 12; depth += 1) {
-    try {
-      const parsed = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as {
-        name?: unknown;
-        version?: unknown;
-      };
-      if (parsed.name === packageName && typeof parsed.version === 'string') return parsed.version;
-    } catch {
-      /* 该层没有可读的 package.json，继续向上 */
-    }
-    const parent = dirname(dir);
-    if (parent === dir) break;
-    dir = parent;
-  }
-  return undefined;
+  return versionNearEntry(specifier, url, (filePath) => readFileSync(filePath, 'utf8'));
 }
 
 /** 探测参数（全部可注入，测试不依赖真实 GUI/真实内核安装）。 */

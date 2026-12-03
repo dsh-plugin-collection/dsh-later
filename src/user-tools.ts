@@ -21,28 +21,15 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import type { Session, SessionEvent, SessionEventMap } from '@deepseek-ai/dsh-session';
-import * as schedNs from '@deepseek-ai/dsh-schedule';
 import { resolveEveryOccurrence } from '@deepseek-ai/dsh-schedule';
 import { ScheduleId, ScheduleInputError } from '@deepseek-ai/dsh-schedule';
 import type { ScheduleRecord } from '@deepseek-ai/dsh-schedule';
-
-/**
- * `foldScheduleEvents` 与 `scheduleView` 在 `dsh-schedule@0.2.2-alpha.3` 起被
- * 移除（改为 domain / task 模型，见 GitHub issue #12）。**不能**用具名 import：
- * ESM 在导出缺失时是链接期硬失败，整个插件一条 fiber 都不激活，运行期接不住。
- *
- * 这里走 namespace + 属性访问：新内核上取不到就退化为本仓自己的等价实现，
- * 而不是让插件整体消失。语义对照：
- *
- *  - `foldScheduleEvents(events, inherited)` 把 `schedule/change` 叠加成
- *    `{active, seenIds}`；本仓只创建 after/at/every 且只关心自己的读视图，
- *    自有实现见 {@link foldScheduleEventsCompat}。
- *  - `scheduleViewCompat(record, now)` 只是 `{...record, state, deliveryMode:'host'}`，
- *    其中 `state` 由 `now >= scheduledAt` 决定，见 {@link scheduleViewCompat}。
- */
-function pickExport<T>(name: string): T | undefined {
-  return (schedNs as unknown as Record<string, unknown>)[name] as T | undefined;
-}
+import {
+  decodeRecordTolerant,
+  decodeScheduleChangeCompat,
+  pickUpstreamExport,
+  type ScheduleChange,
+} from './schedule-compat.js';
 
 /**
  * `ScheduleView` / `ScheduleState` / `ScheduleDeliveryMode` / `ScheduleChange`
@@ -53,7 +40,9 @@ function pickExport<T>(name: string): T | undefined {
  *  - `ScheduleState`：`scheduled`（还没到点）/ `overdue`（已到点未派发）；
  *  - `ScheduleDeliveryMode`：本插件恒为 `'host'`（提醒不离开所属会话）；
  *  - `ScheduleView` = `ScheduleRecord` + 上面两项；
- *  - `ScheduleChange`：`schedule/change` 事件解出的三种操作。
+ *  - `ScheduleChange`：`schedule/change` 事件解出的三种操作，**声明在
+ *    `schedule-compat.ts`**（与解码器同处一层），这里再导出以保住
+ *    `lib/types/user-tools.d.ts` 的既有导出面。
  */
 export type ScheduleState = 'scheduled' | 'overdue';
 export type ScheduleDeliveryMode = 'host';
@@ -61,10 +50,7 @@ export type ScheduleView = ScheduleRecord & {
   readonly state: ScheduleState;
   readonly deliveryMode: ScheduleDeliveryMode;
 };
-export type ScheduleChange =
-  | { readonly operation: 'create'; readonly schedule: ScheduleRecord }
-  | { readonly operation: 'delete'; readonly id: string }
-  | { readonly operation: 'dispatch'; readonly id: string; readonly acceptedAt?: string };
+export type { ScheduleChange } from './schedule-compat.js';
 
 type FoldScheduleEvents = (
   events: readonly SessionEvent[],
@@ -73,61 +59,9 @@ type FoldScheduleEvents = (
 type ScheduleViewFn = (record: ScheduleRecord, now: number) => ScheduleView;
 
 /** 上游 `foldScheduleEvents`；`0.2.2-alpha.3` 起不存在。 */
-const upstreamFold = pickExport<FoldScheduleEvents>('foldScheduleEvents');
+const upstreamFold = pickUpstreamExport<FoldScheduleEvents>('foldScheduleEvents');
 /** 上游 `scheduleView`；`0.2.2-alpha.3` 起不存在。 */
-const upstreamView = pickExport<ScheduleViewFn>('scheduleView');
-/** 上游 `decodeScheduleChange`；`0.2.2-alpha.3` 起不存在（本仓 fold 的等价实现需要它）。 */
-const decodeChange = pickExport<(data: unknown) => ScheduleChange>('decodeScheduleChange');
-
-/**
- * 变更解码的本仓等价实现。
- *
- * `0.2.2-alpha.3` 移除了 `decodeScheduleChange`，但保留了 `decodeScheduleRecord`
- * （只解记录、不解 `{operation, schedule}` 这层包装）。载荷形状两代一致
- * （`version` / `operation` / `schedule | id`），所以在本仓把包装拆开、把 `schedule`
- * 交给上游 `decodeScheduleRecord` 校验，语义与旧解码器一致：
- *  - 非法载荷由 `decodeScheduleRecord` 抛出，与旧实现抛 `ScheduleLogError` 等价；
- *  - `unknown` 操作一律拒绝。
- *
- * 上游两代都没有 `decodeScheduleRecord` 时（极老代次）退化为**形状检查**：
- * 只认 `create.schedule.id` 是字符串，不做字段级校验——比拒绝整条日志好。
- */
-function decodeChangeCompat(data: unknown): ScheduleChange {
-  const upstream = decodeChange;
-  if (upstream !== undefined) return upstream(data);
-  if (typeof data !== 'object' || data === null || Array.isArray(data)) {
-    throw new TypeError('schedule change must be an object');
-  }
-  const payload = data as Record<string, unknown>;
-  const operation = payload['operation'];
-  if (operation === 'create') {
-    const raw = payload['schedule'];
-    // 记录解码走 `decodeRecordTolerant`：上游拒读**只因 title** 时补一个派生名字重试，
-    // 其它拒读理由照旧抛给调用方的 `catch { continue; }`。原因是历史记录（0.1.2 /
-    // 0.1.5 写的）没有 title 字段，而上游 0.1.7-rc.2 起把它变成必填——不补齐的话，
-    // 升级内核后用户自己的旧提醒会被静默跳过，连列表都看不见。与 `projection.ts`
-    // 同一实现（两处必须一起改，只改一处就是「fold 通了、投影还是空」）。
-    const record = decodeRecordTolerant(raw) as ScheduleRecord;
-    if (typeof (record as { id?: unknown })?.id !== 'string') {
-      throw new TypeError('schedule change create requires a record with a string id');
-    }
-    return { operation: 'create', schedule: record };
-  }
-  if (operation === 'delete') {
-    const id = payload['id'];
-    if (typeof id !== 'string') throw new TypeError('schedule change delete requires a string id');
-    return { operation: 'delete', id };
-  }
-  if (operation === 'dispatch') {
-    const id = payload['id'];
-    if (typeof id !== 'string') throw new TypeError('schedule change dispatch requires a string id');
-    const acceptedAt = payload['acceptedAt'];
-    return typeof acceptedAt === 'string'
-      ? { operation: 'dispatch', id, acceptedAt }
-      : { operation: 'dispatch', id };
-  }
-  throw new TypeError(`unknown schedule change operation ${String(operation)}`);
-}
+const upstreamView = pickUpstreamExport<ScheduleViewFn>('scheduleView');
 
 /**
  * `scheduleView` 的本仓等价实现。
@@ -175,7 +109,7 @@ function foldScheduleEventsCompat(
     if (event.type !== 'schedule/change') continue;
     let change: ScheduleChange;
     try {
-      change = decodeChangeCompat(event.data);
+      change = decodeScheduleChangeCompat(event.data);
     } catch {
       continue;
     }
@@ -234,7 +168,6 @@ export function foldScheduleEventsLikeUpstream(
 
 import {
   allocateScheduleIdCompat as allocateScheduleId,
-  decodeRecordTolerant,
   createAfterRecord as createAfterScheduleRecord,
   createAtRecord as createAtScheduleRecord,
   createEveryRecord as createEveryScheduleRecord,

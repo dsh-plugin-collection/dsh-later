@@ -25,6 +25,9 @@ import {
 } from '../primitives-compat.js';
 import { useSchedT, type LocaleFaceLike, type SchedTranslate } from '../useSchedT.js';
 import { readLaterMarker, type LaterUserMessageMarker } from '../../later-message-source.js';
+// `pad2` 与 `time-utils.ts` 共用一份（host/client 共享模块，只有纯函数）：
+// 复刻官方 `formatMessageClock` 时的补零不该在组件里再抄一遍。
+import { pad2 } from '../../time-utils.js';
 import {
   useSchedulerSettings,
   type BubbleMarkerStyle,
@@ -92,11 +95,6 @@ function prepareContent(data: UserNodeData): PreparedContent {
     extraBlocks: rest,
     ...(data.referenceLabels === undefined ? {} : { referenceLabels: data.referenceLabels }),
   };
-}
-
-/** 两个补零。 */
-function pad2(value: number): string {
-  return value < 10 ? `0${value}` : String(value);
 }
 
 /** 本地零点（毫秒）。 */

@@ -284,7 +284,14 @@ export function canonicalInstantString(raw: unknown): string | undefined {
   return `${base}${fraction}${normalizedOffset}`;
 }
 
-/** 两位补零。 */
-function pad2(value: number): string {
+/**
+ * 两位补零。
+ *
+ * 从本模块**导出**而不是各文件自留一份：客户端 `LaterUserMessageView.tsx` 复刻官方
+ * `formatMessageClock` 时也要补零，两份逐字相同。本模块是 host/client 共享的纯函数模块
+ * （见 `docs/architecture.md` 与文件头），把 `pad2` 放这里不会把 8 门宿主字典拖进 client
+ * bundle——那本字典本来就不在本文件里。
+ */
+export function pad2(value: number): string {
   return value < 10 ? `0${value}` : String(value);
 }

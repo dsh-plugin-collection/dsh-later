@@ -321,7 +321,7 @@ export const KERNEL_GENERATIONS = [
      * ESM 链接期硬失败 ⇒ 整条 fiber 不激活、命令和面板全不可用（`1.12.0` 及更早全部中招）。
      *
      * 修复不是本表（本表只管「声明 + 逐代验证」），而是把那三处改成 namespace 访问 +
-     * 缺失时用本仓等价实现（见 `projection.ts` 的 `decodeScheduleChangeCompat` 与
+     * 缺失时用本仓等价实现（见 `schedule-compat.ts` 的 `decodeScheduleChangeCompat` 与
      * `user-tools.ts` 的 `scheduleViewCompat` / `foldScheduleEventsCompat`）。
      *
      * **仍在的符号**（实测 alpha.3 / rc.1 的 `export {}`）：`resolveEveryOccurrence`、
@@ -941,8 +941,14 @@ function resolveSpecifierDefault(specifier: string): string {
   return import.meta.resolve(specifier);
 }
 
-/** specifier 的包名（`@scope/name` 或 `name`；子路径取前两段）。 */
-function packageNameOf(specifier: string): string {
+/**
+ * 从 specifier 取包名（去掉子路径）：`@scope/pkg/sub` → `@scope/pkg`，`pkg/sub` → `pkg`。
+ *
+ * 唯一实现。`kernel-identity.ts` 的 `readVersionDefault` 曾自己抄了一份（判据相同、
+ * 边界写法不同），合并后两处同源——`@scope` 的包名必须带两段，去掉 scope 拼路径会
+ * 找错 `package.json`（`@deepseek-ai/dsh` 在 `node_modules/@deepseek-ai/dsh/` 下）。
+ */
+export function packageNameOf(specifier: string): string {
   return specifier.startsWith('@') ? specifier.split('/').slice(0, 2).join('/') : specifier.split('/')[0]!;
 }
 
@@ -952,14 +958,28 @@ function packageNameOf(specifier: string): string {
  * 为什么不直接 `require('<pkg>/package.json>')`：实测 `@deepseek-ai/dsh@0.1.5-rc.1` 的
  * `exports` 里**没有** `./package.json` 这一条（0.1.7 起才有），直接 require 在旧代次会
  * `ERR_PACKAGE_PATH_NOT_EXPORTED`。跨代次都站得住的做法是解析到入口再向上走目录找
- * name 匹配的那一份——`kernel-identity.ts:readVersionDefault` 用的正是同一手法。
+ * name 匹配的那一份。
+ *
+ * 这里也是**唯一实现**：`kernel-identity.ts` 的 `readVersionDefault` 用的是同一手法
+ * （它比对插件的解析结果与宿主解析结果的版本号，看的是同一批 `package.json`），
+ * 合并后统一走本函数，只是 `readFile` 由调用方给——`kernel-identity` 默认直接
+ * `readFileSync`，测试可注入桩。
+ *
+ * `entry` 可以是 `file:` URL，也可以是裸路径（`kernel-identity` 的解析器返回 URL、
+ * 宿主 `createRequire` 那条也已被转成 file URL）。
+ *
+ * @param specifier 包 specifier（取包名用，见 {@link packageNameOf}）。
+ * @param entry 该包的入口（解析结果）。
+ * @param readFile 读文本文件；不可读时应当**抛**（本函数吞掉并继续向上）。
  */
-function versionNearEntry(specifier: string, entry: string, readFile: (filePath: string) => string): string | undefined {
+export function versionNearEntry(specifier: string, entry: string, readFile: (filePath: string) => string): string | undefined {
   const url = entry.startsWith('file:') ? fileURLToPath(entry) : entry;
   const packageName = packageNameOf(specifier);
   let dir = dirname(url);
-  // 上溯层数上限与 kernel-identity 一致：够穿过 pnpm 的 `.pnpm/<pkg>@<ver>/node_modules/<pkg>`
-  // 深链，又不会一路走到文件系统根去读别人的 package.json。
+  // 上溯层数上限 12：够穿过 pnpm 的 `.pnpm/<pkg>@<ver>/node_modules/<pkg>` 深链
+  // （实测 `@deepseek-ai/dsh` 在 pnpm 布局下要穿 5～6 层才到含 name+version 的那份），
+  // 又不会一路走到文件系统根去读别人的 package.json（`/` 下读到的任意一份都会让
+  // 「版本号」变成不相干的数，比读不到更坏——它是静默错值，不是降级）。
   for (let depth = 0; depth < 12; depth += 1) {
     let raw: string | undefined;
     try {

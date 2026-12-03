@@ -27,80 +27,25 @@
  */
 import { z } from 'zod';
 import type { SessionEvent } from '@deepseek-ai/dsh-session';
-import * as schedNs from '@deepseek-ai/dsh-schedule';
 import { resolveEveryOccurrence } from '@deepseek-ai/dsh-schedule';
-import { decodeRecordTolerant } from './schedule-compat.js';
-
-/**
- * `decodeScheduleChange` 在 `dsh-schedule@0.2.2-alpha.3` 起被移除（改为
- * domain / task 模型，见 GitHub issue #12）。**不能**用具名 import：ESM 在
- * 目标导出缺失时是链接期硬失败，整个插件一条 fiber 都不激活
- * （`SyntaxError: The requested module … does not provide an export named …`），
- * 运行期 try/catch 也接不住。这里走 namespace + 属性访问，缺符号时退化为
- * 「该事件不解码」，由下面的解码失败分支原地跳过。
- *
- * 与 `schedule-compat.ts` 的 `pick()` 同一口径；那边是模块私有，这里保持
- * 本文件自足，避免为一个属性访问引入跨模块依赖。
- */
-function pickExport<T>(name: string): T | undefined {
-  return (schedNs as unknown as Record<string, unknown>)[name] as T | undefined;
-}
-
-/**
- * 旧代次的变更解码器；`0.2.2-alpha.3` 起不存在（返回 undefined）。
- *
- * 但**不能就此跳过**：alpha.3 保留了 `decodeScheduleRecord`（只解记录、不解
- * `{operation, schedule}` 包装），而载荷形状两代一致。取不到旧解码器时在本仓库
- * 拆开包装、把 `schedule` 交给 `decodeScheduleRecord` 校验——语义与旧解码器一致。
- *
- * 这条与 `user-tools.ts` 的 `decodeChangeCompat` 是**同一件事的两处实现**：
- * 两处都必须有，只改一处就会出现「fold 通了、投影还是空」的半残状态
- * （0.2.2-alpha.3 上真实发生过：提醒能建、能投递，GUI 上什么都看不见）。
- */
-const upstreamDecodeChange = pickExport<(data: unknown) => ScheduleChange>('decodeScheduleChange');
-
-function decodeScheduleChangeCompat(data: unknown): ScheduleChange {
-  const upstream = upstreamDecodeChange;
-  if (upstream !== undefined) return upstream(data);
-  if (typeof data !== 'object' || data === null || Array.isArray(data)) {
-    throw new TypeError('schedule change must be an object');
-  }
-  const payload = data as Record<string, unknown>;
-  const operation = payload['operation'];
-  if (operation === 'create') {
-    const raw = payload['schedule'];
-    // 记录解码走 `decodeRecordTolerant`：上游拒读**只因 title** 时补一个派生名字
-    // 重试，其它拒读理由照旧抛给下面的「跳过该事件」分支。历史记录（0.1.2 /
-    // 0.1.5 写的）没有 title，而上游 0.1.7-rc.2 起把它变成必填——不补齐就会在
-    // 升级内核后把用户的旧提醒整条丢出投影。与 `user-tools.ts` 同一实现。
-    const record = decodeRecordTolerant(raw);
-    if (typeof (record as { id?: unknown })?.id !== 'string') {
-      throw new TypeError('schedule change create requires a record with a string id');
-    }
-    return { operation: 'create', schedule: record as AfterScheduleRecord };
-  }
-  if (operation === 'delete') {
-    const id = payload['id'];
-    if (typeof id !== 'string') throw new TypeError('schedule change delete requires a string id');
-    return { operation: 'delete', id };
-  }
-  if (operation === 'dispatch') {
-    const id = payload['id'];
-    if (typeof id !== 'string') throw new TypeError('schedule change dispatch requires a string id');
-    const acceptedAt = payload['acceptedAt'];
-    return typeof acceptedAt === 'string'
-      ? { operation: 'dispatch', id, acceptedAt }
-      : { operation: 'dispatch', id };
-  }
-  throw new TypeError(`unknown schedule change operation ${String(operation)}`);
-}
+import { decodeScheduleChangeCompat } from './schedule-compat.js';
 
 /**
  * 仅供 `tests/schedule-change-decode-parity.test.mjs` 使用的兜底解码器出口。
  *
+ * 这里曾经有一份自己的 `pickExport` + `decodeScheduleChangeCompat`，与 `user-tools.ts`
+ * 的那份逐字重复——issue #12 第二段就是这么来的：只在投递通道补了解码器，投影通道
+ * 静默跳过事件，「能投递但 GUI 上什么都看不见」。两份已合并为 `schedule-compat.ts`
+ * 里的一份，「只改一处」在结构上不可能再发生；版本分支理由与 `ScheduleChange` 的类型面
+ * 理由（上游 `0.2.2-alpha.3` 起不再导出它、本仓自行声明）都写在新归属处。
+ *
  * 为什么必须导出：开发树里 `dsh-schedule` 一直有 `decodeScheduleChange`，所以
  * 正常路径**永远走不到兜底分支**——不导出就只能靠真内核复现，而这正是 issue #12
  * 第二段「只改了一处、单测全绿」的成因。导出让单测能直接钉住兜底语义。
+ *
+ * 合并后这里只做**再导出**：实现与版本分支理由都在 `schedule-compat.ts`，导出名保持
+ * 不变（`tests/schedule-change-decode-parity.test.mjs`、`tests/schedule-title-backfill.test.mjs`
+ * 都按 `lib/projection.js` 的这个名字 import）。
  */
 export const __decodeScheduleChangeCompatForTest = decodeScheduleChangeCompat;
 
@@ -109,15 +54,6 @@ import type {
   AtScheduleRecord,
   EveryScheduleRecord,
 } from '@deepseek-ai/dsh-schedule';
-
-/**
- * `schedule/change` 事件解出的三种操作。上游 `0.2.2-alpha.3` 起类型面不再导出
- * `ScheduleChange`（GitHub issue #12），本仓按旧版语义自行声明。
- */
-type ScheduleChange =
-  | { readonly operation: 'create'; readonly schedule: unknown }
-  | { readonly operation: 'delete'; readonly id: string }
-  | { readonly operation: 'dispatch'; readonly id: string; readonly acceptedAt?: string };
 import { OWNED_EVENT, PROJECTION_KEY } from './domain.js';
 import {
   allOwnership,
