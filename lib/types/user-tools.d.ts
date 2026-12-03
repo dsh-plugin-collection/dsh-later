@@ -14,20 +14,16 @@ export declare function foldScheduleEventsLikeUpstream(events: readonly SessionE
     readonly seenIds: readonly string[];
 };
 import type { UserScheduleDelivery } from './domain.js';
-import { hostDictFor } from './locales/host.js';
-import type { HostUIKey } from './locales/host.js';
+import { currentLocale, enterLocale, hostTextFor, resetLocaleScopeForTest } from './locale-scope.js';
+import type { HostText } from './locale-scope.js';
 import type { ScheduledAttachment } from './ownership-store.js';
 export declare const DEFAULT_MAX_SCHEDULES = 100;
 export declare const DEFAULT_MAX_PROMPT_CHARS = 1000;
-export declare function currentHostLocale(): string | undefined;
-export declare function enterHostLocale(locale: string | undefined): () => void;
-export declare function resetHostLocaleForTest(): void;
-export interface HostText {
-    readonly dict: ReturnType<typeof hostDictFor>;
-    readonly t: (key: HostUIKey) => string;
-    readonly tf: (key: HostUIKey, params: Record<string, string | number>) => string;
-}
-export declare function hostTextFor(locale: string | undefined): HostText;
+export declare const currentHostLocale: typeof currentLocale;
+export declare const enterHostLocale: typeof enterLocale;
+export declare const resetHostLocaleForTest: typeof resetLocaleScopeForTest;
+export { hostTextFor };
+export type { HostText };
 export declare function withHostLocale<T>(locale: string | undefined, body: (text: HostText) => Promise<T>): Promise<T>;
 export declare function isValidScheduleId(id: unknown): id is string;
 export interface PromptLimits {
