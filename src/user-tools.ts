@@ -180,6 +180,14 @@ import type { UserScheduleOwnedChange, UserScheduleDelivery } from './domain.js'
 import { hostDictFor, hostFormat } from './locales/host.js';
 import type { HostUIKey } from './locales/host.js';
 import {
+  currentLocale,
+  enterLocale,
+  hostTextFor,
+  resetLocaleScopeForTest,
+  withLocaleScope,
+} from './locale-scope.js';
+import type { HostText } from './locale-scope.js';
+import {
   allOwnership,
   findScheduleIdByUid,
   getOwnership,
@@ -215,135 +223,60 @@ export const DEFAULT_MAX_SCHEDULES = 100;
 export const DEFAULT_MAX_PROMPT_CHARS = 1000;
 
 /**
- * 当前宿主语言的取值器。
+ * 本模块读语言的**唯一**入口是把作用域模块的再导出接过来（实现见 `locale-scope.ts`）。
  *
- * ## 为什么是「进程内可变 + 一个 setter」，而不是给每个函数加 locale 形参
+ * ## 为什么本模块不再自己持有栈（这是本轮修掉的那条缺陷）
  *
- * 本模块的校验函数（`validatePrompt` / `validateCreateInput`）是**导出的纯函数**，
- * 被 `commands.ts`、`index.ts` 与 `tests/at-time-normalize.test.mjs`、
- * `tests/user-tools-prompt-limits.test.mjs` 直接调用，测试按**中文字面量**断言 message。
- * 若把 locale 做成必填形参，每个调用点都要改、每条断言都要带上 locale，且「某个调用点
- * 忘了传」不会编译期报错（可选参数），只会在该路径上悄悄退回中文——正是这次要修的缺陷。
+ * 这里曾有一份私有 `hostLocaleStack`，`schedule-parser.ts` 另有一份 `localeStack`。
+ * 两套栈互不相通，于是同一个进程里「命令面」与「工具面」可以停在不同的语言上；
+ * 而两边的回执都靠「此刻栈顶是什么」判语言，那个判据在并发调用下会串味（A 压 en、
+ * 挂起、B 压 zh、A 恢复后读到 B 的 zh）。栈能表达「谁在最上面」，表达不了「哪一次调用」。
  *
- * 于是把 locale 收成模块级状态：
- *  - 工具/命令的入口（`index.ts` 的 `getLocale`）在每次执行时调用
- *    {@link enterHostLocale}，拿到一个「退出时恢复」的函数，用 `try/finally` 括住整次调用；
- *  - 校验函数在**没有活动作用域**时按 `'zh'` 渲染——这就是「测试直接调用」的语境，
- *    也是 v1 的默认语言，历史断言因此逐字不变。
+ * 现在语言由 `locale-scope.ts` 的 `AsyncLocalStorage` 按**异步调用链**保存：一次
+ * `withLocaleScope` 覆盖该链上所有 `await` 之后的部分，链与链之间互不可见。本模块与
+ * `schedule-parser.ts` 都只从那里读，所以「同一时刻只能有一种语言」这件事在实现层面
+ * 就成立，不必靠两边各自小心。
  *
- * ## 为什么用栈而不是一个变量
+ * ## 为什么这里保留三个同义的导出名
  *
- * 同一事件循环里，工具执行（已进入 en 作用域）可能同步调用另一个导出函数，
- * 或者测试想临时切语言再嵌套切回。单变量 + 保存/恢复在**同步**路径上其实够用，
- * 但栈让「异常打断」的恢复点仍然明确（`finally` 里弹出的是自己压的那一层）。
+ * `enterHostLocale` / `currentHostLocale` / `resetHostLocaleForTest` 是 `lib/user-tools.js`
+ * 的既有导出面，`tests/user-tools-i18n.test.ts` 等直接按这些名字 import。合并改的是
+ * **实现位置**，不是导出面：这里原样转出，调用点与历史用例一个都不用改。
  *
- * ## 但栈只覆盖**同步窗口**，跨事务边界必须靠入口钉住的局部字典（issue #197）
+ * ## 为什么默认值仍是「无作用域 ⇒ zh」
  *
- * 写路径不短：所有读改写都排在 `runUserScheduleTransaction` 的微任务里
- * （`tails.get(agent).then(operation)`）。入口的 `try` 里 `return` 那个 promise 之后，
- * `finally { leaveLocale() }` 立刻把栈弹空——那一刻事务体**还没起跑**。于是事务体内
- * `hostT()` 取到的是空栈 ⇒ zh，`locale:'en'` 只对外层同步校验生效，回执永远中文。
+ * `validatePrompt` / `validateCreateInput` 是导出的纯函数，测试按**中文字面量**断言
+ * message；把 locale 做成必填形参会让每条断言都得带上 locale，而且「某个调用点忘了传」
+ * 不会编译期报错，只会悄悄退回中文——正是这次要修的缺陷。所以未进作用域时按 zh 渲染，
+ * 那是「测试直接调用」的语境，也是 v1 的默认语言。
  *
- * 旧注释曾写「本模块所有路径都是同步的（不 await 跨作用域），所以不需要
- * AsyncLocalStorage」。路径确实是同步的，但事务体不在**同一个**同步窗口里——
- * 这句话是错的，它把「代码里没有跨作用域 await」误当成「栈的生命周期覆盖整次调用」。
- *
- * 现在两类位置各用各的来源，判据只有一条「此刻在不在入口的同步窗口内」：
- *  - **纯函数**（`validatePrompt` / `validateCreateInput` / `validateUpdateInput`）
- *    仍在同步窗口内，走栈即可；测试也是独立调用它们，靠 `enterHostLocale` 指定语言。
- *  - **导出函数的读改写事务体**在入口用 {@link hostTextFor} 钉一份局部字典，闭包
- *    带着它进微任务，语言不再依赖「此刻栈里是什么」。
- *
- * 仍然不引入 AsyncLocalStorage：它救的是「忘了传语言」，而这里要的恰恰是**显式**
- * 一份随闭包走的值——事务体是唯一读者，多一层隐式传递只会让漏传更难发现。
+ * ⚠️ 作用域只覆盖**同一条异步调用链**。读改写事务体排在 `runUserScheduleTransaction`
+ * 的微任务里，虽然 `AsyncLocalStorage` 会把语言带过去，但入口仍然**显式**把字典交给
+ * 事务闭包（{@link HostText}）：语言是这次调用的属性，让它在签名上可见，比让读者去追
+ * 「此刻作用域里是什么」可靠。
  */
-let hostLocaleStack: string[] = [];
-
-/** 当前活动 scope 的语言 id（无 scope 时返回 undefined，由调用方决定回退）。 */
-export function currentHostLocale(): string | undefined {
-  return hostLocaleStack.length > 0 ? hostLocaleStack[hostLocaleStack.length - 1] : undefined;
-}
+export const currentHostLocale = currentLocale;
+export const enterHostLocale = enterLocale;
+export const resetHostLocaleForTest = resetLocaleScopeForTest;
+export { hostTextFor };
+export type { HostText };
 
 /**
- * 进入一个语言作用域，返回退出函数（幂等：重复调用只会弹出一次）。
+ * 把「进语言作用域 → 钉一份文案 → 跑事务 → 退出」包成一步。
  *
- * 用法：`const exit = enterHostLocale(getLocale()); try { … } finally { exit(); }`
- * @param locale - 宿主 locale 服务的 active id；`undefined` 表示「拿不到」。
- */
-export function enterHostLocale(locale: string | undefined): () => void {
-  hostLocaleStack.push(locale ?? 'zh');
-  let popped = false;
-  return () => {
-    // 幂等：`finally` 与可能的二次调用都安全。
-    if (popped) return;
-    popped = true;
-    hostLocaleStack.pop();
-  };
-}
-
-/**
- * 清空作用域栈（仅供测试在用例之间复位）。
- *
- * 不导出成产品 API：生产路径一律走 `enterHostLocale` 的 `finally`。
- * 之所以需要它，是因为测试进程里多个用例共用一个模块实例，前一条用例若因为
- * 未捕获异常没能走到 `finally`，会把语言泄漏给后面的用例，那种失败最难查。
- */
-export function resetHostLocaleForTest(): void {
-  hostLocaleStack = [];
-}
-
-/**
- * 入口钉住的一份文案来源：字典 + 渲染器都取自**进调用那一刻**的语言。
- *
- * 为什么不是「再读一次栈」：读改写事务体排在微任务里（见 `runUserScheduleTransaction`），
- * 那时入口的 `finally` 已经弹栈。闭包带着这份值走，语言就不再是「此刻栈里是什么」的
- * 函数（issue #197 的根因）。纯函数不需要它——它们本就在同步窗口内，走栈更省。
- */
-export interface HostText {
-  readonly dict: ReturnType<typeof hostDictFor>;
-  /** 无参键的回执文案。 */
-  readonly t: (key: HostUIKey) => string;
-  /** 带 `{name}` 占位符的回执文案。 */
-  readonly tf: (key: HostUIKey, params: Record<string, string | number>) => string;
-}
-
-/**
- * 在入口处钉一份文案来源（`undefined` 同样回退 zh，与 `hostDictFor` 同规则）。
- */
-export function hostTextFor(locale: string | undefined): HostText {
-  const dict = hostDictFor(locale);
-  return {
-    dict,
-    t: (key) => dict[key],
-    tf: (key, params) => hostFormat(dict[key], params),
-  };
-}
-
-/**
- * 把「进语言作用域 → 钉一份文案 → 跑事务 → 弹栈」包成一步。
- *
- * **必须是非 async 函数、且 `try` 里直接 `return body(text)`（不得 `await`）**：
- * 这一条看着像风格问题，其实是本模块语言语义的唯一支点。入口的同步窗口要覆盖
- * body 里**同步跑**的那段（`validateCreateInput` / `validatePrompt` 这些纯函数走
- * 栈上的 `hostT()`），而事务体排在微任务里、靠闭包带走的 `text`。写成
- * `async` + `return await body(text)` 会让 `finally` 拖到事务体落定之后才弹栈：
- * 栈于是在 await 期间跨着留在一个 locale 上，两个并发的不同语言调用就会互相
- * 串味（A 的 `te` 还在栈里，B 的 `zh` 又压上去，A 恢复时弹掉的是 B 的）。
- * 现在的形状与旧写法逐字等价：body 返回 promise 的那一刻 `finally` 已经跑完。
- * @param locale - 宿主 locale 服务的 active id；`undefined` 回退 zh。
+ * 形状取自 `locale-scope.ts` 的 {@link withLocaleScope}：**非 async、`try` 里直接
+ * `return body(text)`**。写成 `async` + `return await body(text)` 会把「退出作用域」
+ * 推到事务体落定之后，而在旧栈实现里那意味着作用域跨着留在某个 locale 上（并发调用
+ * 互相串味的正主）。`locale` 传 `undefined` 时**沿用当前作用域**，不翻回 zh——
+ * 命令层已经钉了 en，它调进来的工具层就该用 en，否则又回到「命令面英文、工具面中文」。
+ * @param locale - 宿主 locale 服务的 active id；`undefined` 表示本入口没指定。
  * @param body - 事务体；拿到本调用钉住的 {@link HostText}。
  */
 export function withHostLocale<T>(
   locale: string | undefined,
   body: (text: HostText) => Promise<T>,
 ): Promise<T> {
-  const leaveLocale = enterHostLocale(locale);
-  const text = hostTextFor(locale);
-  try {
-    return body(text);
-  } finally {
-    leaveLocale();
-  }
+  return withLocaleScope(locale, body);
 }
 
 /**
@@ -364,8 +297,8 @@ export function isValidScheduleId(id: unknown): id is string {
 /**
  * 取当前作用域的宿主字典。
  *
- * 只给**同步窗口内**的纯函数用；事务体一律读入口钉住的 {@link HostText}
- * （理由见上面「栈只覆盖同步窗口」那段）。
+ * 只给**不需要跨 await 的纯函数**用（校验函数那一批）；事务体一律读入口钉住的
+ * {@link HostText}——那条路径上的语言必须显式随闭包走，见本模块上方那段说明。
  *
  * `hostDictFor(undefined)` 会回退 zh（`isLocaleId` 判假），与本模块的历史行为一致。
  */
@@ -374,7 +307,7 @@ function hostT(): ReturnType<typeof hostDictFor> {
 }
 
 /**
- * 按当前作用域语言格式化一条带占位符的回执（同样只给同步窗口内的纯函数用）。
+ * 按当前作用域语言格式化一条带占位符的回执（同样只给不需要跨 await 的纯函数用）。
  *
  * 占位符走 `hostFormat` 的 `{name}` 语法而**不是**模板字符串拼接：拼接会把「语序」
  * 固化进代码（中文「{date} {time} 在 {tz} 里…」与德语「Zur Zeit … in {tz}」语序不同），
@@ -864,7 +797,7 @@ export function foldUserState(session: Session): UserFoldState {
  * 闭包错误值（`ok: false` 与 `UserScheduleError` 的判别式同源，故 `if (!r.ok)` 即可收窄）。
  * 不用 `instanceof` / 自定义类：回执值是会被 JSON 化的字面量，保持纯数据。
  * @param agent - 目标会话的 agent。
- * @param text - 本调用钉住的文案来源（事务体里一律用它，不读栈）。
+ * @param text - 本调用钉住的文案来源（事务体里一律用它，不依赖「此刻作用域是什么」）。
  */
 export function foldOrFail(
   agent: Agent,
@@ -873,8 +806,9 @@ export function foldOrFail(
   try {
     return { ok: true, state: foldUserState(agent.session) };
   } catch {
-    // 裸 `text.t(...)` 而不是 `internalError(text)`：后者的 `dict` 兜底走 `hostT()`，
-    // 而这里是事务体（栈已弹），必须用随闭包带进来的这一份。
+    // 裸 `text.t(...)` 而不是 `internalError(text)`：后者在没拿到字典时兜底走
+    // `hostT()`（当前作用域），而这里要的恰恰是随闭包带进来的那一份——事务体里
+    // 「此刻作用域是什么」不该再被读一次。
     return { ok: false, code: 'internal_error', message: text.t('errToolLogUnreadable') };
   }
 }
@@ -1155,8 +1089,8 @@ export async function userScheduleCreate(
   options?: UserScheduleCreateOptions,
   limits?: PromptLimits,
 ): Promise<UserScheduleCreateResult> {
-  // 语言的取值必须包住整次调用：同步窗口内的 `validateCreateInput` 走栈，
-  // 事务体（微任务）走 `withHostLocale` 钉住的 `text`（见该函数的注释）。
+  // 语言的取值必须包住整次调用：同步段里的 `validateCreateInput` 读当前作用域，
+  // 事务体（微任务）读 `withHostLocale` 钉住的 `text`（见该函数的注释）。
   return withHostLocale(options?.locale, async (text) => {
     const validated = validateCreateInput(input, limits);
     if (!validated.ok) return validated;
