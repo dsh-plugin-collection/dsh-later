@@ -148,6 +148,7 @@ dsh-later/
 │   │       └── src/client/media-url.ts                    # 上述入口的纯字符串实现（跨代唯一的实现）
 │   │
 │   └── ── 语言资源 ──
+│       ├── src/locale-scope.ts                      # 语言作用域的唯一实现（AsyncLocalStorage，一次调用钉一个 locale）
 │       ├── src/locales/locale-id.ts                 # 语言 id 的唯一来源（打断三棵字典树之间的循环 import）
 │       ├── src/locales/index.ts                     # 宿主侧字典的统一入口（只汇总 host 与 locale-id）
 │       ├── src/locales/host.ts                      # 宿主文案 8 语言字典（zh 定义键集、en 与 hostDicts 都在本文件）
