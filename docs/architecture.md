@@ -58,6 +58,7 @@ dsh-later/
 │   ├── projection.ts         # userSchedules 投影 fold（fork 隔离；stateSchema+wire 契约）
 │   ├── runtime.ts            # 用户提醒调度器（武装 timer、到期 dispatch + followup、delivery 分流）
 │   ├── commands.ts           # 客户端↔宿主变更通道（slash command：create/list/delete/edit/schedule/later）
+│   ├── schedule-parser.ts    # 时间文法解析（纯函数；`/schedule`/`/later` 的一句写法 → 1..N 个时刻）
 │   ├── smart-window.ts       # 智能时段计算（纯函数，host/client 共享）
 │   ├── time-utils.ts         # 时间格式化（纯函数，host/client 共享；相对/绝对时间支持 zh/en）
 │   └── client/
