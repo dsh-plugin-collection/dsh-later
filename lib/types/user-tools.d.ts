@@ -8,17 +8,7 @@ export type ScheduleView = ScheduleRecord & {
     readonly state: ScheduleState;
     readonly deliveryMode: ScheduleDeliveryMode;
 };
-export type ScheduleChange = {
-    readonly operation: 'create';
-    readonly schedule: ScheduleRecord;
-} | {
-    readonly operation: 'delete';
-    readonly id: string;
-} | {
-    readonly operation: 'dispatch';
-    readonly id: string;
-    readonly acceptedAt?: string;
-};
+export type { ScheduleChange } from './schedule-compat.js';
 export declare function foldScheduleEventsLikeUpstream(events: readonly SessionEvent[], inheritedEventCount?: number): {
     readonly active: readonly ScheduleRecord[];
     readonly seenIds: readonly string[];

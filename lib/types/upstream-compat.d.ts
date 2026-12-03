@@ -94,6 +94,8 @@ export interface KernelVersionSources {
     readFile?: (filePath: string) => string;
     specifiers?: readonly string[];
 }
+export declare function packageNameOf(specifier: string): string;
+export declare function versionNearEntry(specifier: string, entry: string, readFile: (filePath: string) => string): string | undefined;
 export declare function readKernelVersion(sources?: KernelVersionSources): KernelVersion | undefined;
 export interface ParsedVersion {
     readonly major: number;

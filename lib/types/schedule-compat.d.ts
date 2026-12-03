@@ -3,6 +3,7 @@ import type { ScheduleRecord } from '@deepseek-ai/dsh-schedule';
 import { type KernelVersion } from './upstream-compat.js';
 declare const ScheduleId: typeof sched.ScheduleId;
 export declare const SCHEDULE_TITLE_MAX = 120;
+export declare function pickUpstreamExport<T>(name: string): T | undefined;
 export declare function allocateScheduleIdCompat(_folded?: unknown): ReturnType<typeof ScheduleId>;
 export declare function deriveScheduleTitle(prompt: string): string;
 export declare function createAfterRecord(id: ReturnType<typeof ScheduleId>, prompt: string, afterSeconds: number, now: number): ScheduleRecord;
@@ -29,5 +30,17 @@ export declare function asLegacySchedules(folded: unknown): {
 };
 export declare function withScheduleTitle<T extends object>(record: T): T;
 export declare function decodeRecordTolerant(value: unknown): unknown;
+export type ScheduleChange = {
+    readonly operation: 'create';
+    readonly schedule: ScheduleRecord;
+} | {
+    readonly operation: 'delete';
+    readonly id: string;
+} | {
+    readonly operation: 'dispatch';
+    readonly id: string;
+    readonly acceptedAt?: string;
+};
+export declare function decodeScheduleChangeCompat(data: unknown): ScheduleChange;
 export declare function toChangePayload(record: ScheduleRecord): never;
 export {};
