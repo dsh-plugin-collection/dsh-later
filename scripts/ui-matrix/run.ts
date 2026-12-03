@@ -30,6 +30,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'no
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isScriptEntry } from '../lib/script-entry.ts';
 import { KERNEL_GENERATIONS } from '../../lib/upstream-compat.js';
 import { captureUi, loadPlaywright } from './capture.ts';
 import { createInstance, listVersionTrees, seedWorkspaceStore, startWeb, stopInstance } from './instance.ts';
@@ -327,8 +328,11 @@ export async function runMatrix(versions: readonly string[] = VERSIONS): Promise
 }
 
 // 只在被当作脚本运行时执行（import 时保持纯函数，测试要 import renderMatrixHtml）。
-const invoked = process.argv[1] === undefined ? undefined : resolve(process.argv[1]);
-if (invoked !== undefined && invoked === fileURLToPath(import.meta.url)) {
+// 入口判定统一走 `isScriptEntry`：它同时认 `.ts` 本体与同名 `.mjs` shim 两种身份。
+// 早先这里写的是 `resolve(argv[1]) === fileURLToPath(import.meta.url)`，一旦入口变成
+// shim（`.mjs` re-export `.ts`），该式**永远为假** —— 于是 `node scripts/ui-matrix/run.mjs`
+// 静默退出、零输出、退出码 0，把「根本没跑」伪装成「跑过且没发现问题」。
+if (isScriptEntry(import.meta.url, process.argv[1])) {
   const rows = await runMatrix();
   /**
    * 退出码必须用 rowVerdict，不能用 `r.ok`。`ok` 只代表"浏览器起来了、截图没炸"，
