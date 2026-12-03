@@ -268,7 +268,9 @@ test('端到端：零匹配时脚本非零退出，并说清「一条测试都�
 });
 
 test('端到端：显式文件列表这条路真跑得通（子集 + pass 解析 + 退 0）', () => {
-  const run = runScript(root, ['--pattern', 'tests/bar-geometry.test.mjs']);
+  // 后缀不敏感（`bar-geometry` 在测试转 TS 期间是 `.ts`，别把 fixtures 的后缀写死在这条断言里）：
+  // `tests/bar-geometry.test.*` 仍然只匹配同基名的那一个文件，所以下面的「1 个文件」断言不变。
+  const run = runScript(root, ['--pattern', 'tests/bar-geometry.test.*']);
   assert.equal(run.status, 0, `应当通过，实际 stderr:\n${run.stderr}`);
   assert.match(run.stdout, /pass\s+16/, 'bar-geometry 是 16 条用例，pass 数要被如实转发出来');
   assert.match(run.stderr, /run-tests: 1 个文件/, '结论行要有文件数，光看 pass 数看不出是不是全量');
@@ -351,6 +353,6 @@ test('端到端：严格档下「一条都没跳」照常放行（别把它做�
 });
 
 test('端到端：认不出的参数不被静默吞掉（转交 node --test 后由它判红）', () => {
-  const run = runScript(root, ['--paltern', 'tests/bar-geometry.test.mjs']);
+  const run = runScript(root, ['--paltern', 'tests/bar-geometry.test.*']);
   assert.notEqual(run.status, 0, '手滑写成 --paltern 时，绝不能「照默认全量跑完再退 0」');
 });

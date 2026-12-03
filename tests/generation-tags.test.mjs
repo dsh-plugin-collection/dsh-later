@@ -91,7 +91,8 @@ test('代际 tag：台账里没有的代次必须被拒绝（这是本轮事故�
 
 test('代际 tag：脚本的默认模式不含 --apply（只读是默认，写必须显式）', () => {
   // 这条防的是「有人给脚本加了个默认写」的改动。检查源码里的开关语义。
-  const src = readFileSync(new URL('../scripts/sync-generation-tags.mjs', import.meta.url), 'utf8');
+  // `scripts/` 已整体转 .ts（迁移期仍留一行 `.mjs` shim）；这里读**实现本体**。
+  const src = readFileSync(new URL('../scripts/sync-generation-tags.ts', import.meta.url), 'utf8');
   assert.match(src, /const APPLY = argv\.has\('--apply'\)/u, 'APPLY 必须由显式的 --apply 决定');
   assert.match(src, /if \(!APPLY\) process\.exit\(0\)/u, '不传 --apply 时必须在写操作之前退出');
 });

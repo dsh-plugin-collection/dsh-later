@@ -51,26 +51,65 @@ const PKG_VERSION = JSON.parse(
 const CURRENT = PKG_VERSION.replace(/-.*$/, '');
 const IS_PRERELEASE = PKG_VERSION !== CURRENT;
 
-test('台账模块不得回退成 .ts：两个 tsconfig 都只 include src/**，scripts/ 从未被类型检查过', () => {
-  // issue #208：(c) 那一面的病灶。`scripts/lib/verified-on.ts` 写着 `type` 与 `satisfies`，
-  // 看起来有类型保障，但 `tsconfig.json` / `tsconfig.client.json` 的 include 都只有 `src/**`，
-  // 于是这个模块的类型从没被 tsc 看过一眼 —— 把参数收紧、把联合写错，两个消费者照样绿。
+test('台账模块必须有类型面覆盖，且只留一份实质实现', () => {
+  // ## 原始病灶（issue #208 (c)，2026-12 之前）
+  //
+  // `scripts/lib/verified-on.ts` 写着 `type` 与 `satisfies`，看起来有类型保障，但
+  // `tsconfig.json` / `tsconfig.client.json` 的 include 都只有 `src/**`，于是这个模块的
+  // 类型从没被 tsc 看过一眼 —— 把参数收紧、把联合写错，两个消费者照样绿。
   // 而它又是靠「Node 直连 .ts」加载的，而 engines.node 允许 ^22.19（CI 跑 node:22），
   // 直连 .ts 在 22 上是赌 flag 行为。两道风险一起绕开：改成 .mjs + JSDoc。
-  const ledgerDir = new URL('../scripts/lib/', import.meta.url);
+  //
+  // ## 追记（2026-12，scripts/ 整体转 TS 之后）
+  //
+  // 上一段的两条前提**都变了**，所以判据从「必须是 `.mjs`」改成「必须有类型面覆盖」：
+  //
+  //  1. **类型面**：新增的 `tsconfig.scripts.json` 把 `scripts/**/*.ts` 整个纳入类型检查
+  //     （跑过，0 错误；CI 的 `typecheck-all.mjs` 会读它），`.ts` 不再等于「假类型保障」。
+  //     所以现在钉的是「**存在**一个覆盖 `scripts/` 的 tsconfig」，而不是某一具体后缀。
+  //  2. **Node 直连 `.ts`**：实测 Node **22.22.2** 上 `.ts` 直连与 `.mjs`→`.ts` 的再导出
+  //     都跑得通且无实验性告警（`process.features.typescript === 'strip'`，默认开）。
+  //     ⚠️ 已知边界：**实测于 22.22，未实测 22.19**（`engines.node` 的下界）。22.18 起该
+  //     特性转正，22.19→22.22 无已知破坏性变更，故保留 `^22.19` 下界、不为它抬门槛。
+  //
+  // **不变的那条实质**：台账只许有一份实现在场。两份迟早一份过期，而"过期的台账"正是
+  // 这个文件最怕的东西（它驱动 dist-tag，错了就让用户装到没验过的版本）。
+  const scriptsRoot = new URL('../', import.meta.url);
+  const ledgerTs = new URL('scripts/lib/verified-on.ts', scriptsRoot);
+  const ledgerMjs = new URL('scripts/lib/verified-on.mjs', scriptsRoot);
+
+  // ① 类型面：必须有 tsconfig 把 `scripts/**` include 进来。
+  //    判据是机械的：读 `tsconfig.scripts.json` 的 include 数组，必须有一条覆盖 `scripts/`。
+  const scriptsTsconfig = JSON.parse(
+    readFileSync(new URL('tsconfig.scripts.json', scriptsRoot), 'utf8'),
+  );
+  const includes = Array.isArray(scriptsTsconfig.include) ? scriptsTsconfig.include : [];
   assert.ok(
-    existsSync(new URL('verified-on.mjs', ledgerDir)),
-    '台账必须是 .mjs：.ts 既不在 tsconfig 面内，又要求 Node 直连类型剥离',
+    includes.some((p) => typeof p === 'string' && p.startsWith('scripts/')),
+    `tsconfig.scripts.json 的 include 必须覆盖 scripts/（实得 ${JSON.stringify(includes)}）——` +
+      ' 否则 scripts/ 里的 .ts 又回到「从没被 tsc 看过一眼」的状态，这正是 issue #208 (c) 的病灶',
   );
-  assert.equal(
-    existsSync(new URL('verified-on.ts', ledgerDir)),
-    false,
-    '.ts 版本必须删掉，别留两份台账（两份迟早一份过期）',
+  // 不允许把 displacing 关掉：`noEmit` 与 `allowImportingTsExtensions` 是「只检查、不产出」的前提。
+  assert.equal(scriptsTsconfig.compilerOptions?.noEmit, true, 'tsconfig.scripts.json 必须 noEmit');
+
+  // ② 单一台账：`.ts` 本体在（shim 允许在同目录但只能是一行再导出），且不许存在第二份实现。
+  assert.ok(
+    existsSync(ledgerTs),
+    '台账必须有一份实质实现（.ts）：scripts/ 已由 tsconfig.scripts.json 纳入类型面',
   );
-  // 两个消费者都指向 .mjs（下面那条 import 断言已经把测试侧钉住，这里钉脚本侧）
-  const sync = readFileSync(new URL('../scripts/sync-generation-tags.mjs', import.meta.url), 'utf8');
-  assert.match(sync, /'verified-on\.mjs'/, 'sync:tags 必须 import .mjs 台账');
-  assert.doesNotMatch(sync, /'verified-on\.ts'/, '脚本里不许再直连 .ts');
+  if (existsSync(ledgerMjs)) {
+    const shim = readFileSync(ledgerMjs, 'utf8');
+    const stripped = shim.replace(/^\s*\/\/.*$/gm, '').replace(/\s+/g, '');
+    assert.equal(
+      stripped,
+      "export*from'./verified-on.ts';",
+      '同名的 .mjs 只能是再导出 shim；出现第二份实现就是两份台账（迟早一份过期）',
+    );
+  }
+
+  // ③ 消费者指向本体（下面那条 import 断言已经把测试侧钉住，这里钉脚本侧）。
+  const sync = readFileSync(new URL('scripts/sync-generation-tags.ts', scriptsRoot), 'utf8');
+  assert.match(sync, /'verified-on\.ts'/, 'sync:tags 必须 import .ts 台账本体');
 });
 
 test('通道 tag：三条通道与内核 dist-tag 一一对应', () => {
