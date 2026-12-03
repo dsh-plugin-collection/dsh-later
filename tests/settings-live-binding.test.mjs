@@ -50,7 +50,7 @@ import assert from 'node:assert/strict';
 import { Context } from '@deepseek-ai/cordis';
 import * as plugin from '../lib/index.js';
 import { UserScheduleRuntime } from '../lib/runtime.js';
-import { freshOwnershipDir } from './helpers/ownership-state.mjs';
+import { freshOwnershipDir } from './helpers/ownership-state.ts';
 
 /** 让微任务（含 cordis `_reload` 的 `await Promise.resolve()`）与已 unref 的定时器各跑一轮。 */
 const flush = () => new Promise((resolve) => setTimeout(resolve, 5));

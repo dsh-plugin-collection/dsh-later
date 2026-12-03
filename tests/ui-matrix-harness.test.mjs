@@ -135,16 +135,16 @@ test('rowVerdict：badge 为 0 就是不通过，哪怕其余三面全好', asyn
 });
 
 test('结构：badge 与 warning 必须进采集结论（否则"0 错误"会掩盖漂移告警）', () => {
-  const capture = readFileSync(join(root, 'scripts', 'ui-matrix', 'capture.mjs'), 'utf8');
+  const capture = readFileSync(join(root, 'scripts', 'ui-matrix', 'capture.ts'), 'utf8');
   assert.match(capture, /m\.type\(\) === 'warning'/, 'console warning 要收进结果');
   assert.match(capture, /driftWarns/, 'badge 漂移自检那条要单独挑出来');
   assert.match(capture, /\.ss-presence/, 'badge 必须被观测');
-  const run = readFileSync(join(root, 'scripts', 'ui-matrix', 'run.mjs'), 'utf8');
+  const run = readFileSync(join(root, 'scripts', 'ui-matrix', 'run.ts'), 'utf8');
   assert.match(run, /process\.exit\(rows\.every\(\(r\) => rowVerdict\(r\)\.pass\)/, '退出码必须用同一份结论');
 });
 
 test('结构：采集件不许静态依赖 playwright（CI 里没有它，静态 import 会让门禁直接红）', () => {
-  const capture = readFileSync(join(root, 'scripts', 'ui-matrix', 'capture.mjs'), 'utf8');
+  const capture = readFileSync(join(root, 'scripts', 'ui-matrix', 'capture.ts'), 'utf8');
   assert.doesNotMatch(capture, /^import .*from 'playwright'/m, 'playwright 必须是动态解析');
   // issue #208 卫生第 4 条之后：裸解析与 PLAYWRIGHT_MODULE 都搬进了共享 loader，
   // 这里断言的是「采集件仍然经由它加载」，而不是「每个文件各自写一份解析顺序」。
@@ -161,22 +161,24 @@ test('结构：采集件不许静态依赖 playwright（CI 里没有它，静态
  */
 test('结构：只许 playwright-loader 读 PLAYWRIGHT_MODULE（四处 .mjs 不得再各写一遍）', () => {
   const files = [
-    'scripts/seam-check/capture.mjs',
-    'scripts/seam-check/capture-demo.mjs',
-    'scripts/seam-check/capture-b3-scenes.mjs',
-    'scripts/ui-matrix/capture.mjs',
+    // 迁移期这些文件是 `.ts` 本体 + 一行 `.mjs` shim；判断「有没有手抄解析顺序」
+    // 必须看**本体**（shim 里只有一条 `export *`，读它永远绿 —— 等于这条断言失效）。
+    'scripts/seam-check/capture.ts',
+    'scripts/seam-check/capture-demo.ts',
+    'scripts/seam-check/capture-b3-scenes.ts',
+    'scripts/ui-matrix/capture.ts',
   ];
   for (const rel of files) {
     const body = readFileSync(join(root, rel), 'utf8');
     assert.doesNotMatch(
       body,
       /process\.env\.PLAYWRIGHT_MODULE/,
-      `${rel} 里又出现了 process.env.PLAYWRIGHT_MODULE：解析顺序只允许在 scripts/lib/playwright-loader.mjs 里`,
+      `${rel} 里又出现了 process.env.PLAYWRIGHT_MODULE：解析顺序只允许在 scripts/lib/playwright-loader.ts 里`,
     );
-    assert.match(body, /playwright-loader\.mjs/, `${rel} 必须经由共享 loader 加载 playwright`);
+    assert.match(body, /playwright-loader\.ts/, `${rel} 必须经由共享 loader 加载 playwright`);
   }
   // 反向锚点：那个模块自己当然要读，否则上面几条会把它也判红却没有替代实现。
-  const loader = readFileSync(join(root, 'scripts', 'lib', 'playwright-loader.mjs'), 'utf8');
+  const loader = readFileSync(join(root, 'scripts', 'lib', 'playwright-loader.ts'), 'utf8');
   assert.match(loader, /PLAYWRIGHT_MODULE/, 'loader 必须自己读环境变量');
   assert.match(loader, /import\('playwright'\)/, '裸包名这条路要留在 loader 里');
   assert.match(loader, /npm i -D playwright/, '统一提示要给出装法（别只说「找不到」');
@@ -230,7 +232,7 @@ test('行为：loader 按 env → 裸包名解析，env 指错了要报出原因
 });
 
 test('结构：实例引导必须处理两处跨代次差异（否则老代次起不来）', () => {
-  const inst = readFileSync(join(root, 'scripts', 'ui-matrix', 'instance.mjs'), 'utf8');
+  const inst = readFileSync(join(root, 'scripts', 'ui-matrix', 'instance.ts'), 'utf8');
   assert.match(inst, /classifyLauncher\(/, '启动器形态要判');
   assert.match(inst, /ensureModuleFallbackManifest\(/, '模块回退清单要补');
   assert.match(inst, /\.credentials\.yaml/, '凭据要软链（否则 API 全 401、插件按钮不渲染）');
@@ -240,7 +242,7 @@ test('结构：实例引导必须处理两处跨代次差异（否则老代次�
 test('结构：package.json 有 verify:ui 入口，且默认跑 KERNEL_GENERATIONS', () => {
   const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
   assert.equal(pkg.scripts['verify:ui'], 'node scripts/ui-matrix/run.mjs');
-  const run = readFileSync(join(root, 'scripts', 'ui-matrix', 'run.mjs'), 'utf8');
+  const run = readFileSync(join(root, 'scripts', 'ui-matrix', 'run.ts'), 'utf8');
   assert.match(run, /KERNEL_GENERATIONS/, '代次清单取自 lib/upstream-compat.js，不另写一份');
   assert.match(run, /\.verify/, '产物落在 gitignore 的 .verify 下');
 });
@@ -280,7 +282,7 @@ test('buildEvidenceManifest：清单钉住「哪次运行 / 什么结论 / 哪�
 });
 
 test('结构：证据落盘必须缩图（26M 原件不进仓）且与 matrix.html 同源', () => {
-  const run = readFileSync(join(root, 'scripts', 'ui-matrix', 'run.mjs'), 'utf8');
+  const run = readFileSync(join(root, 'scripts', 'ui-matrix', 'run.ts'), 'utf8');
   assert.match(run, /downscale\(/, '进仓的是缩略图，不是 DPR=2 原始截图');
   assert.match(run, /900/, '缩略图宽度写在代码里');
   assert.match(run, /matrix\.html/, '拼图对 matrix.html 截图 —— 图与结论同源');

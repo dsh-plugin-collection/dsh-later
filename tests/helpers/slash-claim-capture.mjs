@@ -22,6 +22,7 @@
  *
  * @module tests/helpers/slash-claim-capture
  */
+
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -30,7 +31,7 @@ import { createInstance, seedWorkspaceStore, startWeb, stopInstance } from '../.
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const argv = process.argv.slice(2);
-const opt = (name, dflt) => {
+const opt = (name: any, dflt: any) => {
   const i = argv.indexOf(`--${name}`);
   return i >= 0 && argv[i + 1] !== undefined ? argv[i + 1] : dflt;
 };
@@ -48,7 +49,7 @@ const PKG_VERSION = JSON.parse(readFileSync(resolve(PLUGIN_DIR, 'package.json'),
 /** 被测的那行：issue 原文里复现用的形状（带 JSON 载荷）。 */
 const LINE = '/user-schedule-delete {"id":"schedule-does-not-exist"}';
 
-const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+const sleep = (ms: any) => new Promise((done) => setTimeout(done, ms));
 
 async function main() {
   mkdirSync(OUT, { recursive: true });
@@ -68,18 +69,21 @@ async function main() {
   const page = await context.newPage();
 
   /** 所有 POST /api/session/prompt 的载荷，判据就是它的条数。 */
-  const promptPosts = [];
-  page.on('request', (req) => {
+  const promptPosts: any[] = [];
+  page.on('request', (req: any) => {
     if (req.method() === 'POST' && req.url().includes('/api/session/prompt')) {
       promptPosts.push({ url: req.url(), body: (req.postData() ?? '').slice(0, 400) });
     }
   });
-  const consoleErrors = [];
-  page.on('console', (msg) => {
+  const consoleErrors: any[] = [];
+  page.on('console', (msg: any) => {
     if (msg.type() === 'error') consoleErrors.push(msg.text().slice(0, 300));
   });
 
-  const result = { label: LABEL, line: LINE, pluginVersion: PKG_VERSION };
+  // 证据记录是**逐步累加**的：采集过程中陆续挂上 promptPostsBefore/promptBodies/
+  // verdict 等字段，最后整体落盘。类型写成 Record<string, any> 正是这个采集器的
+  // 真实形状（字段随步骤出现），不是「懒得写类型」。
+  const result: Record<string, any> = { label: LABEL, line: LINE, pluginVersion: PKG_VERSION };
   try {
     await page.goto(`http://127.0.0.1:${PORT}/`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
     await page.waitForTimeout(4500);
@@ -88,7 +92,7 @@ async function main() {
     // 按钮文案随界面语言变：英文是 "Continue"，中文是「继续」——两种都要认。
     // （ui-matrix/capture.mjs 只找「继续」，在英文界面下匹配不到，这里不复用它的写法。）
     const dismissed = await page.evaluate(() => {
-      const label = (b) => (b.textContent || '').trim();
+      const label = (b: any) => (b.textContent || '').trim();
       const target = [...document.querySelectorAll('button')].find((b) => label(b) === 'Continue' || label(b) === '继续');
       target?.click();
       return target !== undefined;
@@ -99,11 +103,11 @@ async function main() {
     const stillBlocking = await page.evaluate(() => {
       const dialog = document.querySelector('[role="presentation"]');
       if (dialog === null) return false;
-      return (dialog.offsetWidth || dialog.offsetHeight) > 0;
+      return ((dialog as any).offsetWidth || (dialog as any).offsetHeight) > 0;
     });
     result.overlayStillBlocking = stillBlocking;
     await page.evaluate(() => {
-      const label = (b) => (b.textContent || '').trim();
+      const label = (b: any) => (b.textContent || '').trim();
       const fresh = [...document.querySelectorAll('button')].find((b) => label(b) === 'New Session' || label(b) === '新会话' || b.getAttribute('aria-label') === '新建会话');
       fresh?.click();
     });
@@ -117,7 +121,7 @@ async function main() {
     await composer.click();
     await page.keyboard.insertText(LINE);
     await sleep(400);
-    result.draftBeforeEnter = await composer.evaluate((el) => el.textContent ?? '');
+    result.draftBeforeEnter = await composer.evaluate((el: any) => el.textContent ?? '');
     const shotBefore = resolve(OUT, `${LABEL}-1-typed.png`);
     await page.screenshot({ path: shotBefore });
 
@@ -129,7 +133,7 @@ async function main() {
     result.promptPostsAfter = promptPosts.length;
     result.promptRequestsIssued = promptPosts.length - before;
     result.promptBodies = promptPosts.slice(before);
-    result.draftAfterEnter = await composer.evaluate((el) => el.textContent ?? '');
+    result.draftAfterEnter = await composer.evaluate((el: any) => el.textContent ?? '');
     result.consoleErrors = consoleErrors;
     const shotAfter = resolve(OUT, `${LABEL}-2-after-enter.png`);
     await page.screenshot({ path: shotAfter });

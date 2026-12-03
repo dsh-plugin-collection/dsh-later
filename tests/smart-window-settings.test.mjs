@@ -24,7 +24,7 @@ import {
   compileClientModule,
   findNode,
   makeHostRequire,
-} from './helpers/settings-render-harness.mjs';
+} from './helpers/settings-render-harness.ts';
 
 const TZ = 'Asia/Shanghai';
 /**

@@ -23,6 +23,7 @@
  *
  * @module tests/helpers/hover-capture
  */
+
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -31,7 +32,7 @@ import { createInstance, seedWorkspaceStore, startWeb, stopInstance } from '../.
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const argv = process.argv.slice(2);
-const opt = (name, dflt) => {
+const opt = (name: any, dflt: any) => {
   const i = argv.indexOf(`--${name}`);
   return i >= 0 && argv[i + 1] !== undefined ? argv[i + 1] : dflt;
 };
@@ -47,7 +48,7 @@ const MINUTES = Number(opt('minutes', 40));
 const pkgVersion = JSON.parse(readFileSync(resolve(PLUGIN_DIR, 'package.json'), 'utf8')).version;
 const MARKER = `悬停证据 ${LABEL} v${pkgVersion}`;
 
-const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+const sleep = (ms: any) => new Promise((done) => setTimeout(done, ms));
 
 /**
  * 采集 `document.body` 直系子元素的 DOM（SPEC §3.1 要求的形状）：
@@ -58,23 +59,34 @@ const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
  * div.hoverContent`）时，3 层正好停在识别逻辑失配的地方、看不到状态行长什么样，
  * 也就无法判断「改对了吗 / 该往哪改」。浮层本身很小，全抄进证据文件不贵。
  */
-const BODY_DUMP = () => {
-  const attrs = (el) => {
-    const out = {};
-    for (const a of Array.from(el.attributes ?? [])) out[a.name] = a.value;
+/** `BODY_DUMP` 造出来的一段结构化 DOM（落盘证据的节点形状）。 */
+interface DumpedNode {
+  tag: string;
+  attrs: Record<string, string>;
+  text: string;
+  children?: DumpedNode[];
+}
+
+const BODY_DUMP = (): DumpedNode[] => {
+  const attrs = (el: any): Record<string, string> => {
+    const out: Record<string, string> = {};
+    for (const a of Array.from(el.attributes ?? []) as any[]) out[a.name] = a.value;
     return out;
   };
-  const text = (el) => {
+  const text = (el: any): string => {
     // 只看**自身**文本节点，别把整棵子树的拼接当成一坨。
-    const own = Array.from(el.childNodes).filter((n) => n.nodeType === 3).map((n) => n.textContent ?? '').join('');
+    const own = Array.from(el.childNodes)
+      .filter((n: any) => n.nodeType === 3)
+      .map((n: any) => n.textContent ?? '')
+      .join('');
     return own.replace(/\s+/g, ' ').trim();
   };
-  const node = (el, depth) => {
-    const item = { tag: el.tagName, attrs: attrs(el), text: text(el) };
-    if (depth > 0) item.children = Array.from(el.children).map((c) => node(c, depth - 1));
+  const node = (el: any, depth: number): DumpedNode => {
+    const item: DumpedNode = { tag: el.tagName, attrs: attrs(el), text: text(el) };
+    if (depth > 0) item.children = Array.from(el.children).map((c: any) => node(c, depth - 1));
     return item;
   };
-  return Array.from(document.body.children).map((el) => node(el, 8));
+  return Array.from(document.body.children).map((el) => node(el as any, 8));
 };
 
 /**
@@ -84,11 +96,11 @@ const BODY_DUMP = () => {
  */
 const ROW_DUMP = () => {
   const rows = Array.from(document.querySelectorAll('[role="treeitem"]')).filter((r) => !r.hasAttribute('aria-expanded'));
-  const findFiber = (el) => {
+  const findFiber = (el: any) => {
     const key = Object.keys(el).find((k) => k.startsWith('__reactFiber$'));
     return key === undefined ? undefined : el[key];
   };
-  const sessionIdOf = (el) => {
+  const sessionIdOf = (el: any) => {
     let node = findFiber(el);
     for (let d = 0; d < 8 && node !== undefined; d += 1) {
       const id = node.memoizedProps?.node?.id;
@@ -104,7 +116,7 @@ const ROW_DUMP = () => {
     /** 插件侧栏 badge（有活动提醒的行才有）：数据面在位的证据，与卡片是否注入分开判。 */
     badge: (() => {
       const b = r.querySelector('.ss-presence') ?? (r.nextElementSibling?.classList?.contains('ss-presence') ? r.nextElementSibling : null);
-      return b === null ? null : { state: b.dataset.state ?? null, aria: b.getAttribute('aria-label'), title: b.getAttribute('title'), inside: b === r.querySelector('.ss-presence') };
+      return b === null ? null : { state: (b as any).dataset.state ?? null, aria: b.getAttribute('aria-label'), title: b.getAttribute('title'), inside: b === r.querySelector('.ss-presence') };
     })(),
     /**
      * 宿主自己的「进行中」orb：`.ss-presence` **外面**的 svg 才算。
@@ -134,41 +146,41 @@ const ROW_DUMP = () => {
  *    回答「宿主卡片实际长什么样、插件行实际在不在里面」。
  */
 const CARD_DUMP = () => {
-  const attrs = (el) => {
-    const out = {};
-    for (const a of Array.from(el.attributes ?? [])) out[a.name] = a.value;
+  const attrs = (el: any): Record<string, string> => {
+    const out: Record<string, string> = {};
+    for (const a of Array.from(el.attributes ?? []) as any[]) out[a.name] = a.value;
     return out;
   };
-  const txt = (el) => (el.textContent ?? '').replace(/\s+/g, ' ').trim();
-  const isDot = (el) => el !== null && el.tagName === 'SPAN' && el.getAttribute('aria-hidden') === 'true';
+  const txt = (el: any): string => (el.textContent ?? '').replace(/\s+/g, ' ').trim();
+  const isDot = (el: any) => el !== null && el.tagName === 'SPAN' && el.getAttribute('aria-hidden') === 'true';
   /** 放宽版：类名词尾 `*_hoverStatus`，或「有状态点 + 非空文本」。 */
-  const isRow = (el) => {
+  const isRow = (el: any) => {
     const cls = typeof el.className === 'string' ? el.className : '';
     if (/(^|\s)[A-Za-z0-9_-]*_hoverStatus(\s|$)/.test(cls)) return true;
     return isDot(el.firstElementChild) && txt(el).length > 0;
   };
   /** 原版复刻（插件的 findHoverCard 只用这个）：首子元素是状态点 + ≥2 子节点。 */
-  const isRowShallow = (el) => el.children.length >= 2 && isDot(el.firstElementChild);
-  const hostRows = (host) => {
+  const isRowShallow = (el: any) => el.children.length >= 2 && isDot(el.firstElementChild);
+  const hostRows = (host: any) => {
     if (host === null) return [];
     const kids = Array.from(host.children).filter(
-      (c) => !(typeof c.className === 'string' ? c.className : '').includes('ss-hover-status'),
+      (c: any) => !(typeof c.className === 'string' ? c.className : '').includes('ss-hover-status'),
     );
     const direct = kids.filter(isRow);
-    return direct.length > 0 ? direct : kids.flatMap((c) => Array.from(c.children).filter(isRow));
+    return direct.length > 0 ? direct : kids.flatMap((c: any) => Array.from(c.children).filter(isRow));
   };
-  const findHost = (root) => {
-    const order = [];
-    const walk = (el, d) => {
+  const findHost = (root: any) => {
+    const order: any[] = [];
+    const walk = (el: any, d: any) => {
       if (d > 8) return;
       order.push(el);
       for (const c of Array.from(el.children)) walk(c, d + 1);
     };
     walk(root, 0);
-    for (const el of order) if (hostRows(el).length > 0) return el;
+    for (const el of order) if (hostRows(el).length > 0) return el as any;
     return null;
   };
-  const out = [];
+  const out: any[] = [];
   const overlays = Array.from(document.body.children).filter(
     (el) => el.nodeType === 1 && el.id !== 'root' && ['DIV', 'SPAN', 'ASIDE'].includes(el.tagName),
   );
@@ -184,14 +196,14 @@ const CARD_DUMP = () => {
      * —— 与 §3.1 记录的「只量 body 直系子元素」是同一个坑，只是换了个位置。
      * 现在取 `statusHost` 或卡片壳里**面积最大**的那个矩形，并要求正文非空。
      */
-    const boxes = [card, ...Array.from(card.querySelectorAll('*')).slice(0, 40)]
+    const boxes = [card, ...Array.from(card.querySelectorAll('*') as unknown as any[]).slice(0, 40)]
       .map((el) => el.getBoundingClientRect())
       .filter((b) => b.width > 0 && b.height > 0);
-    const r = boxes.sort((a, b) => b.width * b.height - a.width * a.height)[0] ?? card.getBoundingClientRect();
+    const r = boxes.sort((a: any, b: any) => b.width * b.height - a.width * a.height)[0] ?? card.getBoundingClientRect();
     if (r.width <= 0 || r.height <= 0 || txt(card) === '') continue;
     const shallow = card.firstElementChild;
-    const rowParent = rows.length > 0 ? rows[0].parentElement : null;
-    out.push({
+    const rowParent = rows.length > 0 ? (rows[0] as any).parentElement : null;
+    (out as any[]).push({
       cardTag: card.tagName,
       cardBox: { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) },
       cardAttrs: attrs(card),
@@ -199,7 +211,7 @@ const CARD_DUMP = () => {
       statusHostAttrs: host === null ? null : attrs(host),
       statusHostDepth: (() => {
         let d = 0;
-        let n = host;
+        let n: any = host;
         while (n !== null && n !== card) { n = n.parentElement; d += 1; }
         return n === null ? null : d;
       })(),
@@ -211,8 +223,8 @@ const CARD_DUMP = () => {
        */
       hostRowParentAttrs: rowParent === null ? null : attrs(rowParent),
       hostRowParentChain: (() => {
-        const chain = [];
-        let n = card;
+        const chain: string[] = [];
+        let n: any = card;
         while (n !== null && n !== document.body) {
           chain.push(n.tagName + (typeof n.className === 'string' && n.className ? `.${n.className.split(/\s+/)[0]}` : ''));
           if (n === rowParent) break;
@@ -220,10 +232,10 @@ const CARD_DUMP = () => {
         }
         return chain;
       })(),
-      hostRows: rows.map((el) => ({ tag: el.tagName, attrs: attrs(el), text: txt(el), hasDot: isDot(el.firstElementChild), children: Array.from(el.children).map((c) => ({ tag: c.tagName, attrs: attrs(c), text: txt(c) })) })),
-      injectedRows: injected.map((el) => ({ tag: el.tagName, attrs: attrs(el), text: txt(el) })),
+      hostRows: rows.map((el: any) => ({ tag: el.tagName, attrs: attrs(el), text: txt(el), hasDot: isDot(el.firstElementChild), children: Array.from(el.children).map((c: any) => ({ tag: c.tagName, attrs: attrs(c), text: txt(c) })) })),
+      injectedRows: injected.map((el: any) => ({ tag: el.tagName, attrs: attrs(el), text: txt(el) })),
       hostStatusTexts: rows.map(txt),
-      statusHostChildrenTags: host === null ? [] : Array.from(host.children).map((c) => c.tagName),
+      statusHostChildrenTags: host === null ? [] : Array.from(host.children).map((c: any) => c.tagName as string),
       statusHostHtml: host === null ? null : host.innerHTML,
     });
   }
@@ -241,7 +253,7 @@ async function main() {
 
   const playwright = await loadPlaywright();
   const browser = await playwright.chromium.launch({ headless: true });
-  const report = {
+  const report: Record<string, any> = {
     label: LABEL,
     capturedAt: new Date().toISOString(),
     pluginDir: PLUGIN_DIR,
@@ -252,7 +264,7 @@ async function main() {
     scheduleMinutes: MINUTES,
     steps: [],
   };
-  const step = (name, info) => {
+  const step = (name: any, info?: any) => {
     report.steps.push(name);
     process.stdout.write(`· ${name}${info === undefined ? '' : `：${JSON.stringify(info).slice(0, 300)}`}\n`);
   };
@@ -260,13 +272,13 @@ async function main() {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'zh-CN', deviceScaleFactor: 2 });
     await context.addCookies([{ ...mintCookie(PORT), domain: '127.0.0.1', path: '/' }]);
     const page = await context.newPage();
-    const consoleErrors = [];
-    const consoleWarns = [];
-    page.on('console', (m) => {
+    const consoleErrors: any[] = [];
+    const consoleWarns: any[] = [];
+    page.on('console', (m: any) => {
       if (m.type() === 'error') consoleErrors.push(m.text().slice(0, 240));
       if (m.type() === 'warning') consoleWarns.push(m.text().slice(0, 240));
     });
-    page.on('pageerror', (e) => consoleErrors.push(`pageerror: ${String(e).slice(0, 240)}`));
+    page.on('pageerror', (e: any) => consoleErrors.push(`pageerror: ${String(e).slice(0, 240)}`));
 
     await page.goto(`http://127.0.0.1:${PORT}/`, { waitUntil: 'domcontentloaded' });
     await sleep(5000);
@@ -305,16 +317,16 @@ async function main() {
     const badgeDeadline = Date.now() + 180_000;
     for (;;) {
       rows = await page.evaluate(ROW_DUMP);
-      if (rows.some((r) => r.badge !== null)) break;
+      if (rows.some((r: any) => r.badge !== null)) break;
       if (Date.now() > badgeDeadline) break;
       await sleep(3000);
     }
     report.rows = rows;
-    step('侧栏会话行', rows.map((r) => ({ i: r.index, sid: r.sessionId, badge: r.badge?.state ?? null, orb: r.hostOrb })));
+    step('侧栏会话行', rows.map((r: any) => ({ i: r.index, sid: r.sessionId, badge: r.badge?.state ?? null, orb: r.hostOrb })));
 
     // 样本选择：**有 badge（= 有活动提醒）**的行优先；再要求宿主 orb 不在（= 非「进行中」）。
     // 空闲这一条不靠猜：卡片里宿主状态行的文本随后会落进 cardDump，见 sampleProof。
-    const target = rows.find((r) => r.badge !== null && r.hostOrb === false) ?? rows.find((r) => r.badge !== null) ?? rows[0];
+    const target = rows.find((r: any) => r.badge !== null && r.hostOrb === false) ?? rows.find((r: any) => r.badge !== null) ?? rows[0];
     if (target === undefined) throw new Error('侧栏没有可悬停的会话行');
     report.targetRow = target;
     step('选定样本行', { index: target.index, sid: target.sessionId, text: target.text.slice(0, 60) });
@@ -340,7 +352,7 @@ async function main() {
     }
     report.cards = cards;
     report.bodyDump = await page.evaluate(BODY_DUMP);
-    step('弹出卡片', cards.map((c) => ({ host: c.hostRows.length, injected: c.injectedRows.length, tags: c.statusHostChildrenTags })));
+    step('弹出卡片', cards.map((c: any) => ({ host: c.hostRows.length, injected: c.injectedRows.length, tags: c.statusHostChildrenTags })));
 
     // 截图：整页 + 卡片裁切（卡片坐标在 hover 态才有效，所以先裁再移鼠标）。
     const fullShot = `${LABEL}-gui-full.png`;
@@ -365,8 +377,8 @@ async function main() {
     //  ③ `.ss-hover-status` 真在卡片里吗（injectedRows）。
     // ①真 ②假 ③0 = issue #153 说的「识别失效」；①真 ③真 但宿主行还在 = 「并列」。两者要分得开。
     const card0 = cards[0] ?? null;
-    const injectedAnywhere = cards.reduce((n, c) => n + c.injectedRows.length, 0);
-    const hostRowTexts = cards.flatMap((c) => c.hostStatusTexts);
+    const injectedAnywhere = cards.reduce((n: any, c: any) => n + c.injectedRows.length, 0);
+    const hostRowTexts = cards.flatMap((c: any) => c.hostStatusTexts);
     /**
      * ⚠️ **「插件干活了没有」不能只看 `.ss-hover-status` 行数**（issue #153 的判据修正）。
      * 合并语义下，「宿主空闲」那一档是**替换文案**、根本不新增行，于是 `.ss-hover-status`
@@ -374,18 +386,18 @@ async function main() {
      * 「状态区里现在显示的是不是插件的定时文案」。
      */
     const pluginTextPattern = /定时提醒|已到期|已暂停|scheduled reminder|paused reminder/i;
-    const adoptedRows = cards.flatMap((c) => c.hostRows.filter((r) => pluginTextPattern.test(r.text)));
+    const adoptedRows = cards.flatMap((c: any) => c.hostRows.filter((r: any) => pluginTextPattern.test(r.text)));
     const pluginWorked = injectedAnywhere > 0 || adoptedRows.length > 0;
     report.verdict = {
       hoverCardVisible: cards.length > 0,
       pluginRecognizesCard: card0?.pluginRecognizes ?? false,
       statusHostDepth: card0?.statusHostDepth ?? null,
       injectedRows: injectedAnywhere,
-      adoptedRows: adoptedRows.map((r) => r.text),
+      adoptedRows: adoptedRows.map((r: any) => r.text),
       /** 插件在卡片状态区生效了（追加行 或 替换行都算）。 */
       pluginLineInjected: pluginWorked,
       hostStatusRowTexts: hostRowTexts,
-      sampleIsIdle: hostRowTexts.some((t) => /空闲|idle/i.test(t)),
+      sampleIsIdle: hostRowTexts.some((t: any) => /空闲|idle/i.test(t)),
       dataSideBadgePresent: target.badge !== null,
       sampleHasActiveReminder: dockRows > 0 && target.badge !== null,
       consoleErrors,

@@ -18,7 +18,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 // 先导入 helper：它在求值时就把 sidecar 指向一次性临时目录（见该文件的历史教训）。
-import { freshOwnershipDir, markOwnership } from './helpers/ownership-state.mjs';
+import { freshOwnershipDir, markOwnership } from './helpers/ownership-state.ts';
 import { foldUserState, userScheduleCreate } from '../lib/user-tools.js';
 import { readFoldInput } from '../lib/upstream-compat.js';
 import { ownershipGeneration } from '../lib/ownership-store.js';

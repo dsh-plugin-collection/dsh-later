@@ -3,8 +3,12 @@
     "target": "ES2022",
     "module": "ESNext",
     "moduleResolution": "Bundler",
-    "lib": ["ES2023"],
-    "types": ["node"],
+    "lib": [
+      "ES2023"
+    ],
+    "types": [
+      "node"
+    ],
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "noImplicitOverride": true,
@@ -20,8 +24,17 @@
     "rootDir": "src",
     "sourceMap": false,
     "removeComments": true,
-    "newLine": "lf"
+    "newLine": "lf",
+    "allowJs": true
   },
-  "include": ["src/**/*.ts", "src/**/*.tsx"],
-  "exclude": ["src/client", "tests", "node_modules", "lib"]
+  "include": [
+    "src/**/*.ts",
+    "src/**/*.tsx"
+  ],
+  "exclude": [
+    "src/client",
+    "tests",
+    "node_modules",
+    "lib"
+  ]
 }
