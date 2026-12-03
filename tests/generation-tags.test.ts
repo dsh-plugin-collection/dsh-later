@@ -113,8 +113,11 @@ test('代际 tag：README 的「安装句柄」列与白名单逐项一致（不
 
   // 反向：README 里出现的每个 `dsh-later@dsh-…` 都必须在白名单里。
   const wanted = new Set(readmeList.map((g) => `dsh-later@${tagNameFor(g)}`));
-  for (const [name, text] of [['README.md', readmeZh], ['README.en.md', readmeEn]]) {
-    for (const m of text.matchAll(/dsh-later@(dsh-[0-9a-z-]+)/gu)) {
+  for (const [name, text] of [
+    ['README.md', readmeZh],
+    ['README.en.md', readmeEn],
+  ] as Array<[string, string]>) {
+    for (const m of text.matchAll(/dsh-later@(dsh-[0-9a-z-]+)/gu) as Iterable<RegExpExecArray>) {
       const handle = `dsh-later@${m[1]}`;
       assert.ok(wanted.has(handle), `${name} 里的 ${handle} 不在 TAGGED_GENERATIONS 白名单里`);
     }
@@ -125,6 +128,6 @@ test('代际 tag：README 的句柄只出现在台账内的代次上', () => {
   const readmeZh = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
   const ledgerTags = new Set(LEDGER_IDS.map(tagNameFor));
   for (const m of readmeZh.matchAll(/dsh-later@(dsh-[0-9a-z-]+)/gu)) {
-    assert.ok(ledgerTags.has(m[1]), `README 的句柄 ${m[1]} 对应的代次不在 KERNEL_GENERATIONS 里`);
+    assert.ok(ledgerTags.has(m[1] ?? ''), `README 的句柄 ${m[1]} 对应的代次不在 KERNEL_GENERATIONS 里`);
   }
 });

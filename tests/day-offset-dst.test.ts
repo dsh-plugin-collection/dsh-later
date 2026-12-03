@@ -30,7 +30,7 @@ import { parseScheduleInput } from '../lib/commands.js';
 const LA = 'America/Los_Angeles';
 
 /** 某时区某 epoch 的本地日期（`YYYY-MM-DD`），用于断言「用户看到的是哪一天」。 */
-function localDate(epoch, timeZone) {
+function localDate(epoch: any, timeZone: any) {
   const parts = Object.fromEntries(
     new Intl.DateTimeFormat('en-US-u-ca-iso8601-nu-latn', {
       timeZone,
@@ -45,10 +45,10 @@ function localDate(epoch, timeZone) {
 }
 
 /** 解析一句时间 + 内容，成功则返回首个目标的本地日期；失败抛出（带原回执）。 */
-function firstDateOf(spec, now, timeZone) {
+function firstDateOf(spec: any, now: any, timeZone: any) {
   const result = parseScheduleInput(`${spec} 开会`, now, timeZone);
   assert.equal(result.ok, true, `「${spec}」应当解析成功，实际：${result.ok ? '' : result.error}`);
-  return localDate(result.targets[0].epoch, timeZone);
+  return localDate((result as any).targets[0].epoch, timeZone);
 }
 
 // 春令时前夜：本地 2026-03-07 23:30（PST）。次日只有 23 小时。

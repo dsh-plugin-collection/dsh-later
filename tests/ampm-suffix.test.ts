@@ -30,12 +30,12 @@ const TZ = 'Asia/Shanghai';
 const LOCALES = [...LOCALE_IDS, undefined];
 
 /** 按 locale 解析，返回 `{ time, content }`；失败返回 undefined。 */
-function parse(spec, locale) {
-  const result = parseScheduleInput(spec, NOW, TZ, undefined, { advancedSyntax: true, locale });
+function parse(spec: string, locale: any = undefined) {
+  const result = parseScheduleInput(spec, NOW, TZ, undefined, { advancedSyntax: true, locale } as any);
   if (!result.ok) return undefined;
-  const target = result.targets[0];
+  const target = (result as any).targets[0];
   if (target.kind !== 'at') return undefined;
-  return { time: target.at.time.slice(0, 5), date: target.at.date, content: result.content };
+  return { time: target.at.time.slice(0, 5), date: target.at.date, content: (result as any).content };
 }
 
 test('am/pm：所有 locale 下解出同一个时刻，且不把标记漏进正文', () => {
@@ -74,7 +74,7 @@ test('am/pm：空格、大小写、与中文时刻混写都收', () => {
     ['9点pm 开会', '21:00'],
     ['9点半pm 开会', '21:30'],
   ];
-  for (const [spec, expected] of cases) {
+  for (const [spec, expected] of cases as Array<[string, string]>) {
     const parsed = parse(spec);
     assert.equal(parsed?.time, expected, `「${spec}」应解成 ${expected}`);
     assert.equal(parsed?.content, '开会', `「${spec}」的正文应干净`);

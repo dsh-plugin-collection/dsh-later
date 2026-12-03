@@ -26,7 +26,7 @@ const fakeAgent = () => ({ id: `agent-${Math.random().toString(36).slice(2)}` })
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 /** 记录启动/结束顺序的工厂：慢操作先起、快操作后起，才能看出是否真的排了队。 */
-const tracked = (trace, label, delayMs, shouldThrow = false) => async () => {
+const tracked = (trace: any, label: any, delayMs: any, shouldThrow = false) => async () => {
   trace.push(`start:${label}`);
   await new Promise((resolve) => setTimeout(resolve, delayMs));
   trace.push(`end:${label}`);
@@ -35,7 +35,7 @@ const tracked = (trace, label, delayMs, shouldThrow = false) => async () => {
 };
 
 test('两个并发操作必须串行：第二个不得在第一个结束前启动', async () => {
-  const trace = [];
+  const trace: any[] = [];
   const agent = fakeAgent();
 
   const first = runUserScheduleTransaction(agent, tracked(trace, 'a', 20));
@@ -50,7 +50,7 @@ test('两个并发操作必须串行：第二个不得在第一个结束前启�
 });
 
 test('第三个操作必须排在第二个之后（清位过早会让并发在第二位重开）', async () => {
-  const trace = [];
+  const trace: any[] = [];
   const agent = fakeAgent();
 
   const a = runUserScheduleTransaction(agent, tracked(trace, 'a', 15));
@@ -65,7 +65,7 @@ test('第三个操作必须排在第二个之后（清位过早会让并发在�
 });
 
 test('操作抛错不得卡死队列，后续操作照常执行且仍彼此串行', async () => {
-  const trace = [];
+  const trace: any[] = [];
   const agent = fakeAgent();
 
   await assert.rejects(
@@ -88,7 +88,7 @@ test('操作抛错不得卡死队列，后续操作照常执行且仍彼此串�
 });
 
 test('不同 agent 之间互不排队（队列身份是 agent，不是全局）', async () => {
-  const trace = [];
+  const trace: any[] = [];
   const one = runUserScheduleTransaction(fakeAgent(), tracked(trace, 'p', 20));
   const two = runUserScheduleTransaction(fakeAgent(), tracked(trace, 'q', 1));
   await flush();

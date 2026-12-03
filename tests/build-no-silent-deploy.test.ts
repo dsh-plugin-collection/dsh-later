@@ -19,7 +19,7 @@ import { shouldRelink, RELINK_SKIP_NOTICE } from '../scripts/relink-policy.mjs';
 import { canBuild, runBuildIn } from './helpers/staged-build.ts';
 
 const repoRoot = realpathSync(new URL('..', import.meta.url).pathname);
-const read = (rel) => readFileSync(join(repoRoot, rel), 'utf8');
+const read = (rel: any) => readFileSync(join(repoRoot, rel), 'utf8');
 
 /* ---------------- 1. 策略：默认关，开要显式 ---------------- */
 
@@ -140,7 +140,7 @@ test('端到端：默认 npm run build 不改写 profile；--deploy 才改', { s
  */
 after(() => {
   const base = realpathSync(tmpdir());
-  for (const home of pendingHomes) {
+  for (const home of pendingHomes as Set<string>) {
     const rel = `fake-dsh-home-`;
     const underTmp = home.startsWith(base + '/');
     const namedLikeOurs = home.slice(base.length + 1).split('/')[0] === rel ||

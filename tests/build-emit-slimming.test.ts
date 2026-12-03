@@ -22,7 +22,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));
-const read = (rel) => readFileSync(join(repoRoot, rel), 'utf8');
+const read = (rel: any) => readFileSync(join(repoRoot, rel), 'utf8');
 
 /**
  * 数 `\uXXXX` 转义里落在中日韩区间的那些。
@@ -31,10 +31,10 @@ const read = (rel) => readFileSync(join(repoRoot, rel), 'utf8');
  * @param {string} source
  * @returns {string[]}
  */
-function cjkEscapes(source) {
+function cjkEscapes(source: any) {
   const all = source.match(/\\u[0-9a-fA-F]{4}/g) ?? [];
   /** @param {string} escape */
-  return all.filter((escape) => {
+  return all.filter((escape: any) => {
     const code = Number.parseInt(escape.slice(2), 16);
     return (
       (code >= 0x2e80 && code <= 0x9fff) ||

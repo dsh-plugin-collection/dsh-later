@@ -19,6 +19,13 @@ let n = 0;
 
 /** 现代形状的最小假 Session：`seq` + `eventAt` + 每次新数组的 `ownEvents`。 */
 class FakeLog {
+  // 假 Session 的字段在构造函数里赋值，TS 需要先声明（allowJs→ts 迁移的机械补充）。
+  header: any;
+  inheritedEventCount: any;
+  log: any[];
+  ownEventsCalls: any;
+  eventAtCalls: any;
+
   constructor() {
     this.header = { id: `session-delivery-${++n}` };
     this.inheritedEventCount = 0;
@@ -36,13 +43,13 @@ class FakeLog {
     return Object.freeze(this.log.slice(this.inheritedEventCount));
   }
 
-  eventAt(at) {
+  eventAt(at: any) {
     this.eventAtCalls += 1;
     return this.log[at];
   }
 
   /** 模拟宿主把一条 user/message 落进日志。 */
-  pushMessage(messageId) {
+  pushMessage(messageId: any) {
     const event = { type: 'user/message', seq: this.log.length, time: Date.now(), data: { id: messageId } };
     this.log.push(event);
     return event;

@@ -45,7 +45,7 @@ const NOW = new Date('2026-11-16T10:00:00+08:00').getTime();
 const TZ = 'Asia/Shanghai';
 
 /** 在该 locale 的语言作用域里跑一次 `parseScheduleSpec`（与命令 handler 的调用形态一致）。 */
-function parseSpecIn(locale, sample) {
+function parseSpecIn(locale: any, sample: any) {
   const exit = enterCommandLocale(locale);
   try {
     return parseScheduleSpec(sample, NOW, TZ);
@@ -67,9 +67,9 @@ const samplesByLocale = {
 };
 
 test('提示一致性：parseUnrecognizedSpec 里列的每个示例，解析器在该 locale 下都要接受', () => {
-  for (const locale of LOCALE_IDS) {
-    const text = hostDicts[locale].parseUnrecognizedSpec;
-    for (const sample of samplesByLocale[locale]) {
+  for (const locale of LOCALE_IDS as string[]) {
+    const text = (hostDicts as any)[locale].parseUnrecognizedSpec;
+    for (const sample of (samplesByLocale as any)[locale]) {
       // ① 示例必须真的出现在该门的文案里
       assert.ok(text.includes(sample), `${locale} 的 parseUnrecognizedSpec 里应包含示例「${sample}」：${text}`);
       // ② 而且解析器真的接受它
@@ -86,9 +86,9 @@ test('提示一致性：parseUnrecognizedSpec 里列的每个示例，解析器�
 test('提示一致性：非 zh 门的 spec 提示里不出现中文示例（照抄会失败或跑偏）', () => {
   // 这两条是 zh 门的写法。`明天9点` 在 en/de/es/fr/ru/pt 下会被词表直接拒（隔离生效），
   // `30分钟后` 虽然能过，但它不是这些门用户的语言，列出来只会误导（见文件头注释）。
-  for (const locale of LOCALE_IDS) {
+  for (const locale of LOCALE_IDS as string[]) {
     if (locale === 'zh') continue;
-    const text = hostDicts[locale].parseUnrecognizedSpec;
+    const text = (hostDicts as any)[locale].parseUnrecognizedSpec;
     for (const chinese of ['明天9点', '30分钟后']) {
       assert.ok(
         !text.includes(chinese),
@@ -102,7 +102,7 @@ test('提示一致性：spec 提示只列单一时刻，不列多次/序列写�
   // `parseScheduleSpec` 用 `parseSpecMultiOnly` / `parseSpecChainOnly` 拒掉这两类写法；
   // 提示里一旦列了 `+1h*3` 或 `+1h+1h+0.5h`，用户照抄会撞上另一条回执，同样是被教错。
   for (const locale of LOCALE_IDS) {
-    const text = hostDicts[locale].parseUnrecognizedSpec;
+    const text = (hostDicts as any)[locale].parseUnrecognizedSpec;
     assert.doesNotMatch(text, /\+\d+\w?\*/u, `${locale} 的 spec 提示里出现了等间隔重复写法：${text}`);
     assert.doesNotMatch(text, /\+1h\+1h/u, `${locale} 的 spec 提示里出现了序列写法：${text}`);
   }

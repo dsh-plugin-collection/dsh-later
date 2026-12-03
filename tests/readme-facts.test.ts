@@ -25,12 +25,12 @@ import { KERNEL_GENERATIONS } from '../lib/upstream-compat.js';
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 
 /** @param {'README.md' | 'README.en.md'} file */
-const readme = (file) => readFileSync(fileURLToPath(new URL(`../${file}`, import.meta.url)), 'utf8');
+const readme = (file: any) => readFileSync(fileURLToPath(new URL(`../${file}`, import.meta.url)), 'utf8');
 
 const FILES = ['README.md', 'README.en.md'];
 
 /** 兼容小节里那张代次表：从「支持」标题起，到下一个标题止，取**第一张**表的第一列。 */
-function matrixSection(text, heading) {
+function matrixSection(text: any, heading: any) {
   const start = text.indexOf(heading);
   assert.notEqual(start, -1, `README 缺少标题「${heading}」：支持矩阵整节就等于用户在猜`);
   const next = text.indexOf('\n### ', start + heading.length);
@@ -42,7 +42,7 @@ function matrixSection(text, heading) {
    * 只取第一张表：本小节后面还有「老内核降级」表，它的第一列是 `0.1.2` 这类**代次段**，
    * 把两张表一起收进来会让这条断言按构造永假。
    */
-  const first = lines.findIndex((line) => line.startsWith('|'));
+  const first = lines.findIndex((line: any) => line.startsWith('|'));
   assert.ok(first > -1, `${heading} 一节里没有代次表`);
   const rows = [];
   for (const line of lines.slice(first)) {
@@ -59,7 +59,7 @@ function matrixSection(text, heading) {
  * 含 `0.2.2-alpha.2`，正则只认 `-rc.N` 的话表格明明写对了，断言却会以「表里少了一代」
  * 的**假红**形式失败 —— 那时最容易被误改成去动表格。
  */
-function idsFromCells(cells) {
+function idsFromCells(cells: any) {
   const found = [];
   for (const cell of cells) {
     for (const match of cell.matchAll(/`(\d+\.\d+\.\d+(?:-(?:rc|alpha|beta)\.\d+)?)`/g)) found.push(match[1]);
@@ -112,7 +112,7 @@ for (const file of FILES) {
     assert.ok(match, '找不到 dock 小节');
     const wanted = file === 'README.md' ? [/暂停/, /恢复/] : [/[Pp]ause/, /[Rr]esume/];
     for (const pattern of wanted) {
-      assert.match(match[1], pattern, `dock 小节没提到 ${pattern.source}：ScheduleDock 的按钮就摆在那儿`);
+      assert.match(((match as RegExpExecArray)[1] ?? ''), pattern, `dock 小节没提到 ${pattern.source}：ScheduleDock 的按钮就摆在那儿`);
     }
   });
 }

@@ -38,15 +38,15 @@ const settings = () => ({
  *
  * @param failOn - 第几次 register 调用抛错（1 起）；省略表示全部成功。
  */
-function drive({ failOn } = {}) {
-  const attempted = [];
-  const succeeded = [];
-  const undone = [];
+function drive({ failOn }: { failOn?: number } = {}): any {
+  const attempted: any[] = [];
+  const succeeded: any[] = [];
+  const undone: any[] = [];
   let calls = 0;
 
   const toolCtx = {
     tools: {
-      register(definition) {
+      register(definition: any) {
         calls += 1;
         attempted.push(definition.name);
         if (calls === failOn) throw new Error(`fake host refuses ${definition.name}`);
@@ -58,8 +58,8 @@ function drive({ failOn } = {}) {
   };
 
   /** 半途失败时本函数会原样上抛；这里收下它，让断言只管侧效应。 */
-  let error;
-  let dispose;
+  let error: any;
+  let dispose: any;
   try {
     dispose = registerUserScheduleTools(
       { logger: { warn: () => undefined } },

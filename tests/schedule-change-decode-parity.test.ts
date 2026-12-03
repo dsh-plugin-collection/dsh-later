@@ -18,7 +18,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 /** 一条最小的 after 记录（形状与 `createAfterScheduleRecord` 产出一致）。 */
-function afterRecord(id, prompt = 'P') {
+function afterRecord(id: any, prompt = 'P') {
   const now = Date.now();
   return {
     id,
@@ -30,7 +30,7 @@ function afterRecord(id, prompt = 'P') {
   };
 }
 
-function createEvent(record) {
+function createEvent(record: any) {
   return {
     type: 'schedule/change',
     seq: 1,
@@ -52,7 +52,7 @@ test('投影通道：没有上游 decodeScheduleChange 时，apply 仍能折出 
     1,
     'apply 必须把 create 事件折进 active；为 0 说明解码器缺失时被静默跳过了（issue #12 的第二段）',
   );
-  assert.equal(state.active[0].id, record.id);
+  assert.equal((state.active[0] as any)?.id, record.id);
 });
 
 test('投影通道：view 在 sidecar 之外也能凭 fold 结果产出 wire 项', async () => {

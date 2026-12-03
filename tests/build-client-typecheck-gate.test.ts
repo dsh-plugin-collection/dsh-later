@@ -35,7 +35,7 @@ import { fileURLToPath } from 'node:url';
 import { canBuild, disposeAll, stageBuildableTree } from './helpers/staged-build.ts';
 
 const root = realpathSync(fileURLToPath(new URL('..', import.meta.url)));
-const read = (rel) => readFileSync(join(root, rel), 'utf8');
+const read = (rel: any) => readFileSync(join(root, rel), 'utf8');
 const buildable = canBuild(root);
 
 /* ---------------- 1. 接线 ---------------- */
@@ -96,7 +96,7 @@ test('#56 的兜底闸门只管 host，client 侧不得出现第二种产物形�
 
 /* ---------------- 3. 端到端 ---------------- */
 
-const staged = [];
+const staged: any[] = [];
 after(() => {
   disposeAll(staged);
 });
