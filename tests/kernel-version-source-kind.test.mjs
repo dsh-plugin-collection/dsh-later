@@ -278,8 +278,10 @@ test('schedule-compat 的主判据是版本，符号探测只活在兜底分支'
 });
 
 test('rc.1 已登记进代次矩阵，peer 枚举跟着带上它', () => {
-  const compat = readFileSync(new URL('../src/upstream-compat.ts', import.meta.url), 'utf8');
-  assert.match(compat, /id: '0\.1\.7-rc\.1'/, '代次表必须显式列 rc.1：它不是 rc.2 的预发布，是一代独立行为');
+  // 代次台账住在 `kernel-matrix.ts`（`upstream-compat.ts` 现在只是再导出门面，
+  // 源码里不再有这张表）。护栏跟台账走，判据本身不变。
+  const matrix = readFileSync(new URL('../src/kernel-matrix.ts', import.meta.url), 'utf8');
+  assert.match(matrix, /id: '0\.1\.7-rc\.1'/, '代次表必须显式列 rc.1：它不是 rc.2 的预发布，是一代独立行为');
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
   for (const [name, range] of Object.entries(pkg.peerDependencies ?? {})) {
     if (!name.startsWith('@deepseek-ai/dsh-')) continue;
