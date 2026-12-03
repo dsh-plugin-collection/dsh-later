@@ -56,7 +56,7 @@ test('tsconfig.json 开 removeComments：注释不随 tsc 产物走', () => {
 });
 
 test('build.mjs 的 client esbuild 步骤带 charset: utf8', () => {
-  const build = read('build.mjs');
+  const build = read('build.ts');
   assert.match(
     build,
     /^\s*charset:\s*'utf8',$/m,
@@ -65,7 +65,7 @@ test('build.mjs 的 client esbuild 步骤带 charset: utf8', () => {
 });
 
 test('charset 的注释同时讲清「为什么安全」「文档两条边界」「宿主取证」', () => {
-  const build = read('build.mjs');
+  const build = read('build.ts');
   const start = build.indexOf("entryPoints: ['src/client/index.tsx']");
   assert.notEqual(start, -1, "找不到 client 那步 esbuild 的 build({...})");
   const end = build.indexOf('\n});', start);

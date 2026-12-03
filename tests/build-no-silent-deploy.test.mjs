@@ -59,7 +59,7 @@ test('跳过部署时必须打印提示，并给出显式路径（否则会被�
 /* ---------------- 2. 接线：build/watch 都必须走同一策略 ---------------- */
 
 test('build.mjs 的重链块由 shouldRelink 把关', () => {
-  const src = read('build.mjs');
+  const src = read('build.ts');
   assert.match(src, /import \{ shouldRelink, RELINK_SKIP_NOTICE \} from '\.\/scripts\/relink-policy\.mjs'/);
   assert.match(src, /if \(!shouldRelink\(process\.argv\.slice\(2\)\)\)/, '重链必须挂在策略后面');
   // linkSync 只能出现在被把关的那个分支里
@@ -69,7 +69,7 @@ test('build.mjs 的重链块由 shouldRelink 把关', () => {
 });
 
 test('watch.mjs 不自建重链，而是复用 npm run build 的策略', () => {
-  const src = read('watch.mjs');
+  const src = read('watch.ts');
   assert.doesNotMatch(src, /linkSync|profiles/, 'watch 不得自己重链 profile');
   assert.match(src, /execSync\('npm run build'/, 'watch 必须经由 build 走同一策略');
 });

@@ -88,7 +88,7 @@ test('兜底告警必须醒目，并写明「产物形态不同、测试结果�
 /* ---------------- 3. 接线：失败路径挂在策略后面 ---------------- */
 
 test('build.mjs 的 host tsc 失败路径由 shouldAllowFallback 把关', () => {
-  const src = read('build.mjs');
+  const src = read('build.ts');
   assert.match(src, /from '\.\/scripts\/build-fallback-policy\.mjs'/);
   assert.match(src, /shouldAllowFallback\(argv\)/);
   // exit(1) 必须在策略判断之后：默认路径先中止，不碰兜底写盘
@@ -104,14 +104,14 @@ test('host tsc 以 --noEmitOnError 运行（失败时 lib/ 不被改写）', () 
   // tsc 默认即使有类型错误也 emit；不加这个开关，「非零退出」与「lib/ 未被改写」
   // 就不能同时成立。端到端在 build-artifact-shape.test.mjs 里实测。
   assert.match(
-    read('build.mjs'),
+    read('build.ts'),
     /npx tsc -p tsconfig\.json --noEmitOnError/,
     'host tsc 必须带 --noEmitOnError，否则失败时仍会写 lib/',
   );
 });
 
 test('兜底时不得再打「tsc 产物」绿勾（收尾回报要如实）', () => {
-  const src = read('build.mjs');
+  const src = read('build.ts');
   const tail = src.slice(src.indexOf('if (hostFallbackUsed)'));
   assert.match(tail, /esbuild 兜底/, '兜底收尾必须标明是 esbuild 兜底');
   assert.match(tail, /测试结果不可用于判定回归/);

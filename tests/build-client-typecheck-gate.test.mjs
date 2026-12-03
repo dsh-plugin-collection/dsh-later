@@ -41,8 +41,10 @@ const buildable = canBuild(root);
 /* ---------------- 1. 接线 ---------------- */
 
 test('build.mjs 的 client 检查复用 typecheck-all 的 runTypecheck，不再自带 npx tsc', () => {
-  const src = read('build.mjs');
-  assert.match(src, /import \{ runTypecheck \} from '\.\/scripts\/typecheck-all\.mjs'/);
+  const src = read('build.ts');
+  // `.mjs` 与 `.ts` 都认：迁移期 `build.mjs` 已转 `build.ts`，import 指向 `.ts` 本体。
+  // （这条只放宽扩展名，断言的实质不变：client 检查必须复用 typecheck-all 的 runTypecheck。）
+  assert.match(src, /import \{ runTypecheck \} from '\.\/scripts\/typecheck-all\.(?:mjs|ts)'/);
   assert.match(src, /runTypecheck\(\{ projects: \['tsconfig\.client\.json'\] \}\)/);
   assert.doesNotMatch(
     src,
@@ -52,7 +54,7 @@ test('build.mjs 的 client 检查复用 typecheck-all 的 runTypecheck，不再�
 });
 
 test('失败即退出：旧的「warn 后继续」文案与 try/catch 吞异常都不许回来', () => {
-  const src = read('build.mjs');
+  const src = read('build.ts');
   assert.doesNotMatch(src, /继续用 esbuild 构建/, '这行 warn 就是本轮的病灶本身');
   assert.doesNotMatch(src, /client tsc 遇到依赖类型差异/);
   const clientGate = src.indexOf("runTypecheck({ projects: ['tsconfig.client.json'] })");
@@ -63,7 +65,7 @@ test('失败即退出：旧的「warn 后继续」文案与 try/catch 吞异常�
 });
 
 test('顺序：client 检查在写 lib/client.js 之前（失败时不留半成品）', () => {
-  const src = read('build.mjs');
+  const src = read('build.ts');
   const gate = src.indexOf("runTypecheck({ projects: ['tsconfig.client.json'] })");
   const bundle = src.indexOf("entryPoints: ['src/client/index.tsx']");
   const write = src.indexOf("writeFileSync('lib/client.js'");
@@ -71,7 +73,7 @@ test('顺序：client 检查在写 lib/client.js 之前（失败时不留半成�
 });
 
 test('判据覆盖：找不到 tsc 与 tsconfig 缺席都判红，不能静默跳过', () => {
-  const src = read('build.mjs');
+  const src = read('build.ts');
   assert.match(src, /clientCheck\.tsc === undefined/, '没有 tsc 是环境问题，用退出码 2 与类型回归区分开');
   assert.match(src, /clientCheck\.missing\.length > 0/, 'tsconfig.client.json 不在就等于门禁空转，必须判红');
   assert.match(src, /clientCheck\.ok/, '结论取自 runTypecheck 的汇总，不自己重算');
@@ -80,7 +82,7 @@ test('判据覆盖：找不到 tsc 与 tsconfig 缺席都判红，不能静默�
 /* ---------------- 2. 语义保留：不引入 client 兜底形态 ---------------- */
 
 test('#56 的兜底闸门只管 host，client 侧不得出现第二种产物形态', () => {
-  const src = read('build.mjs');
+  const src = read('build.ts');
   const clientGate = src.indexOf("runTypecheck({ projects: ['tsconfig.client.json'] })");
   const clientBlock = src.slice(clientGate, src.indexOf("entryPoints: ['src/client/index.tsx']"));
   assert.doesNotMatch(clientBlock, /shouldAllowFallback|FALLBACK_ALLOWED_NOTICE|hostFallbackUsed/,
