@@ -106,7 +106,21 @@ export function canBuild(repoRoot: string): boolean {
  */
 export function stageBuildableTree(repoRoot: string, purpose: string): StagedTree {
   const dir = mkdtempSync(join(tmpdir(), `dsh-later-${purpose}-`));
-  for (const rel of ['build.mjs', 'tsconfig.json', 'tsconfig.client.json', 'package.json']) {
+  // `build.mjs` / `watch.mjs` 或许只是一行 `export * from './build.ts'` 的 shim
+  // （2026-12 的入口 mjs→ts 迁移），所以**两代都要复制**：只复制 `.mjs` 会让暂存树里的
+  // shim 指向不存在的 `.ts`，端到端构建报 ERR_MODULE_NOT_FOUND —— 与「注入的类型错误」
+  // 完全无关，却让整组 build 门禁红。
+  for (const rel of [
+    'build.mjs',
+    'build.ts',
+    'watch.mjs',
+    'watch.ts',
+    'tsconfig.json',
+    'tsconfig.client.json',
+    'package.json',
+  ]) {
+    // 某一代不存在时跳过（迁移期不是每份文件都同时有 .mjs 与 .ts）。
+    if (!existsSync(join(repoRoot, rel))) continue;
     cpSync(join(repoRoot, rel), join(dir, rel));
   }
   cpSync(join(repoRoot, 'src'), join(dir, 'src'), { recursive: true });
@@ -119,11 +133,24 @@ export function stageBuildableTree(repoRoot: string, purpose: string): StagedTre
   // 与「注入的类型错误」完全无关，却让整组端到端门禁红。
   // 两代共存期（shim 还在 / 只剩 .ts）都要能跑，故按后缀白名单整份复制；
   // 子目录（seam-check 等）不复制（build.mjs 不引用它们）。
-  for (const name of readdirSync(join(repoRoot, 'scripts'), { withFileTypes: true })) {
-    if (!name.isFile()) continue;
-    if (!/\.(mjs|ts|js|json)$/.test(name.name)) continue;
-    cpSync(join(repoRoot, 'scripts', name.name), join(dir, 'scripts', name.name));
-  }
+  // 递归复制：`scripts/lib/` 这类**子目录**也在依赖链上（`typecheck-all.ts` →
+  // `./lib/script-entry.ts`）。迁移期两代文件共存，白名单按后缀筛，不按目录深度。
+  const copyScripts = (from: string, to: string): void => {
+    for (const entry of readdirSync(from, { withFileTypes: true })) {
+      const src = join(from, entry.name);
+      const dst = join(to, entry.name);
+      if (entry.isDirectory()) {
+        // 只下探一层（`scripts/lib/`、`scripts/seam-check/` 都是平铺的）；
+        // 更深层目前不存在，出现时这里会自然递归下去。
+        mkdirSync(dst, { recursive: true });
+        copyScripts(src, dst);
+        continue;
+      }
+      if (!/\.(mjs|ts|js|json)$/.test(entry.name)) continue;
+      cpSync(src, dst);
+    }
+  };
+  copyScripts(join(repoRoot, 'scripts'), join(dir, 'scripts'));
   symlinkSync(join(repoRoot, 'node_modules'), join(dir, 'node_modules'), 'dir');
   mkdirSync(join(dir, 'lib'), { recursive: true });
 

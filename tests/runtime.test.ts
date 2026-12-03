@@ -11,6 +11,8 @@ import { renderReminderFraming } from '@deepseek-ai/dsh-schedule';
 import { foldScheduleEventsLikeUpstream as foldScheduleEvents } from '../lib/user-tools.js';
 import { getPaused, recordPaused, recordOwnership } from '../lib/ownership-store.js';
 import { freshOwnershipDir } from './helpers/ownership-state.ts';
+import { FakeAgent, asAgent } from './helpers/fake-agent.ts';
+import { FakeSession, asSession } from './helpers/fake-session.ts';
 
 const S = (over = {}) => ({
   id: 's1',
@@ -22,7 +24,7 @@ const S = (over = {}) => ({
 });
 
 /** 干净的 at 记录（无多余字段，可通过 dsh-schedule 严格解码）。 */
-const S_AT = (id, scheduledAt) => ({
+const S_AT = (id: any, scheduledAt: any) => ({
   id,
   kind: 'at',
   prompt: 'p',
@@ -33,7 +35,9 @@ test('决策：无到期 → wait 返回下一个目标', () => {
   const now = Date.parse('2099-01-01T00:00:00.000Z');
   const d = dueUserDecision([S()], now);
   assert.equal(d.kind, 'wait');
-  if (d.kind === 'wait') assert.equal(d.target, Date.parse('2999-01-01T08:00:00.000Z'));
+  // `dueUserDecision` 返回判别联合；`assert.equal` 不是类型谓词，收窄不了，
+  // 所以仍在 `if` 里收一次（保留原来的判断条件，只是让类型跟上）。
+  if (d.kind === 'wait') assert.equal((d as { target: number }).target, Date.parse('2999-01-01T08:00:00.000Z'));
 });
 
 test('决策：到期一次性 → one-shot（最早优先）', () => {
@@ -61,7 +65,7 @@ test('决策：P1-5 积压批次按投递形态分组，取最早组', () => {
   if (d.kind === 'one-shot') {
     // context 组最早（07:50 < user 组 08:00）→ 本轮只派发 context 组
     assert.equal(d.delivery, 'context');
-    assert.deepEqual(d.records.map((r) => r.id), ['ctx-early', 'ctx-late']);
+    assert.deepEqual(d.records.map((r: any) => r.id), ['ctx-early', 'ctx-late']);
   }
   // 反之 user 组更早时派发 user 组
   const d2 = dueUserDecision(
@@ -72,7 +76,7 @@ test('决策：P1-5 积压批次按投递形态分组，取最早组', () => {
   assert.equal(d2.kind, 'one-shot');
   if (d2.kind === 'one-shot') {
     assert.equal(d2.delivery, 'user');
-    assert.deepEqual(d2.records.map((r) => r.id), ['u']);
+    assert.deepEqual(d2.records.map((r: any) => r.id), ['u']);
   }
 });
 
@@ -91,62 +95,13 @@ test('决策：到期固定间隔 → every 批次', () => {
 });
 
 /** 假 Session（支持 events/header/append）。 */
-class FakeSession {
-  constructor(seed = []) {
-    this.header = { seedLength: 0 };
-    this.events = seed;
-  }
-  append(type, data) {
-    const seq = this.events.length;
-    this.events.push({ type, seq, time: Date.now(), data });
-  }
-}
+// 假件已收到 `tests/helpers/`（FakeSession / FakeAgent 各只此一份）。
+// 本文件要三样既有行为：
+//  - `echo: true`：投递写 `user/message`（送达确认核对该事件，见 src/delivery.ts）
+//  - `maintenanceGuard: true`：`runMaintenance` 互斥（已在跑就抛，证明不会重入）
+//  - `busy`：测试可写，模拟「agent 正忙」
 
-/**
- * 假 Agent：message 收集 + 简易 runMaintenance/whenIdle/steer。
- *
- * 投递会写入一条 `user/message`，因为宿主侧的**送达确认**正是核对该事件
- * （见 src/delivery.ts）。不 echo 的假 agent 会让确认判定失败——那是假件失真，
- * 不是实现缺陷；这里保持与真实核心一致的行为。
- */
-class FakeAgent {
-  constructor(session) {
-    this.id = 'agent-runtime';
-    this.session = session;
-    this.messages = [];
-    this.busy = false;
-    this.steered = [];
-  }
-  #echo(message) {
-    this.session.append('user/message', {
-      content: message.content,
-      source: { kind: 'user' },
-      role: 'user',
-      id: message.id,
-    });
-  }
-  followup(message) {
-    this.messages.push(message);
-    this.#echo(message);
-  }
-  steer(message) {
-    // 与 dsh-agent-loop 一致：busy 时也可投（排在下一个 step boundary），不 throw。
-    this.steered.push(message);
-    this.#echo(message);
-  }
-  async whenIdle() {}
-  async runMaintenance(job) {
-    if (this.busy) throw new Error('agent already has active work');
-    this.busy = true;
-    try {
-      return await job();
-    } finally {
-      this.busy = false;
-    }
-  }
-}
-
-function fakeCtx(agent) {
+function fakeCtx(agent: any) {
   return {
     sessions: { flush: async () => true },
     agents: { get: () => agent, roots: () => [agent] },
@@ -186,7 +141,7 @@ test('runtime：到期一次性提醒被派发并注入用户消息', async () =
       data: { version: 1, operation: 'add', id: 's1' },
     },
   ]);
-  const agent = new FakeAgent(session);
+  const agent = new FakeAgent({ id: 'agent-runtime', session, echo: true, maintenanceGuard: true });
   const runtime = new UserScheduleRuntime(fakeCtx(agent), agent, settingsOf);
   runtime.requestDrive();
   // 等待目标时间 + 派发余量
@@ -194,7 +149,7 @@ test('runtime：到期一次性提醒被派发并注入用户消息', async () =
   await runtime.dispose();
 
   assert.equal(agent.messages.length, 1);
-  assert.match(agent.messages[0].content[0].text, /\[SCHEDULE REMINDER\]/);
+  assert.match(agent.messages[0]!.content[0].text, /\[SCHEDULE REMINDER\]/);
   const dispatch = session.events.filter((e) => e.type === 'schedule/change' && e.data.operation === 'dispatch');
   assert.equal(dispatch.length, 1);
   // 已派发后 fold 里不再活动（与 dsh-schedule 一致 → 不会双触发）
@@ -221,7 +176,7 @@ test('runtime：nothing 到期时不注入、不写 dispatch', async () => {
       data: { version: 1, operation: 'add', id: 'far' },
     },
   ]);
-  const agent = new FakeAgent(session);
+  const agent = new FakeAgent({ id: 'agent-runtime', session, echo: true, maintenanceGuard: true });
   const runtime = new UserScheduleRuntime(fakeCtx(agent), agent, settingsOf);
   runtime.requestDrive();
   await new Promise((r) => setTimeout(r, 200));
@@ -235,7 +190,7 @@ test('runtime：nothing 到期时不注入、不写 dispatch', async () => {
 test('runtime：P1-5 积压多条一次性合并为一条批次注入', async () => {
   // 三条在首次 drive 前就已同时过期（模拟关网页期间积压）；x1 最早
   const base = Date.now() - 1000;
-  const mk = (id, offset) => S_AT(id, new Date(base + offset).toISOString());
+  const mk = (id: any, offset: any) => S_AT(id, new Date(base + offset).toISOString());
   const session = new FakeSession(
     ['x1', 'x2', 'x3'].flatMap((id, index) => [
       {
@@ -252,7 +207,7 @@ test('runtime：P1-5 积压多条一次性合并为一条批次注入', async ()
       },
     ]),
   );
-  const agent = new FakeAgent(session);
+  const agent = new FakeAgent({ id: 'agent-runtime', session, echo: true, maintenanceGuard: true });
   const runtime = new UserScheduleRuntime(fakeCtx(agent), agent, settingsOf);
   runtime.requestDrive();
   await new Promise((r) => setTimeout(r, 400));
@@ -260,11 +215,12 @@ test('runtime：P1-5 积压多条一次性合并为一条批次注入', async ()
 
   // 一条批次消息，而非三条刷屏
   assert.equal(agent.messages.length, 1);
-  assert.match(agent.messages[0].content[0].text, /\[SCHEDULE REMINDER BATCH\]/);
+  assert.match(agent.messages[0]!.content[0].text, /\[SCHEDULE REMINDER BATCH\]/);
   const payload = JSON.parse(
-    /reminders_json: (.+)/.exec(agent.messages[0].content[0].text)[1],
+    // `agent.messages.length === 1` 已在上文断言，按 0 取是安全的。
+    (/reminders_json: (.+)/.exec(agent.messages[0]!.content[0].text) as RegExpExecArray)[1] as string,
   );
-  assert.deepEqual(payload.map((entry) => entry.schedule_id), ['x1', 'x2', 'x3']);
+  assert.deepEqual(payload.map((entry: any) => entry.schedule_id), ['x1', 'x2', 'x3']);
   // 三条 dispatch 全部落日志；fold 后不再 active（去重语义不变）
   const dispatch = session.events.filter((e) => e.type === 'schedule/change' && e.data.operation === 'dispatch');
   assert.equal(dispatch.length, 3);
@@ -273,7 +229,7 @@ test('runtime：P1-5 积压多条一次性合并为一条批次注入', async ()
 });
 
 /** 构造含一条已到点 owned 一次性提醒的 session。 */
-function sessionWithDueAt(id, scheduledAtIso) {
+function sessionWithDueAt(id: any, scheduledAtIso: any) {
   return new FakeSession([
     {
       type: 'schedule/change',
@@ -293,7 +249,7 @@ function sessionWithDueAt(id, scheduledAtIso) {
 test('steer：busy agent（in-flight 插话主场景）插话成功且写 dispatch', async () => {
   const due = new Date(Date.now() - 5000).toISOString(); // 已到点
   const session = sessionWithDueAt('s1', due);
-  const agent = new FakeAgent(session);
+  const agent = new FakeAgent({ id: 'agent-runtime', session, echo: true, maintenanceGuard: true });
   // 模拟 auto-driver 正忙：runMaintenance 会 throw，旧实现在此必然 internal_error
   agent.busy = true;
   const runtime = new UserScheduleRuntime(fakeCtx(agent), agent, settingsOf);
@@ -304,7 +260,7 @@ test('steer：busy agent（in-flight 插话主场景）插话成功且写 dispat
   // 结构上避开 turn/start 抢 claim 导致的静默丢失。
   assert.equal(agent.messages.length, 1);
   assert.equal(agent.steered.length, 0);
-  assert.match(agent.messages[0].content[0].text, /\[SCHEDULE REMINDER\]/);
+  assert.match(agent.messages[0]!.content[0].text, /\[SCHEDULE REMINDER\]/);
   // dispatch 已落日志 → fold 后不再 active（无双触发）
   const dispatch = session.events.filter((e) => e.type === 'schedule/change' && e.data.operation === 'dispatch');
   assert.equal(dispatch.length, 1);
@@ -316,7 +272,7 @@ test('steer：busy agent（in-flight 插话主场景）插话成功且写 dispat
 test('steer：未到点也允许插话（QueueDock「插话发送」语义），成功即出列', async () => {
   const future = new Date(Date.now() + 60000).toISOString();
   const session = sessionWithDueAt('s1', future);
-  const agent = new FakeAgent(session);
+  const agent = new FakeAgent({ id: 'agent-runtime', session, echo: true, maintenanceGuard: true });
   const runtime = new UserScheduleRuntime(fakeCtx(agent), agent, settingsOf);
   const result = await runtime.steerById('s1');
 
@@ -333,7 +289,7 @@ test('steer：未到点也允许插话（QueueDock「插话发送」语义），
 
 test('steer：不存在的 id 拒绝', async () => {
   const session = sessionWithDueAt('s1', new Date(Date.now() - 5000).toISOString());
-  const agent = new FakeAgent(session);
+  const agent = new FakeAgent({ id: 'agent-runtime', session, echo: true, maintenanceGuard: true });
   const runtime = new UserScheduleRuntime(fakeCtx(agent), agent, settingsOf);
   const result = await runtime.steerById('ghost');
 
@@ -353,16 +309,16 @@ const SID_STEER_PAUSED = 'session-paused-steer-1';
 
 /** 带 sessionId 的 FakeSession（暂停路径需要 header.id 才能读 sidecar）。 */
 class FakeSessionWithId extends FakeSession {
-  constructor(seed = []) {
+  constructor(seed: any[] = []) {
     super(seed);
-    this.header = { id: SID_STEER_PAUSED, seedLength: 0 };
+    this.header.id = SID_STEER_PAUSED;
   }
 }
 
 test('暂停项插话：从 sidecar 取材投递，成功后清掉留档', async () => {
   freshOwnershipDir();
-  const session = new FakeSessionWithId([]);
-  const agent = new FakeAgent(session);
+  const session = new FakeSessionWithId([] as any[]);
+  const agent = new FakeAgent({ id: 'agent-runtime', session, echo: true, maintenanceGuard: true });
   const runtime = new UserScheduleRuntime(fakeCtx(agent), agent, settingsOf);
 
   // 造一条暂停留档（等价于用 /later 建好再暂停后的状态）
@@ -384,7 +340,7 @@ test('暂停项插话：从 sidecar 取材投递，成功后清掉留档', async
   assert.equal(agent.messages.length, 1);
   assert.equal(agent.steered.length, 0);
   // context 形态 → 走注入防护 framing
-  assert.match(agent.messages[0].content[0].text, /\[SCHEDULE REMINDER\]/);
+  assert.match(agent.messages[0]!.content[0].text, /\[SCHEDULE REMINDER\]/);
   // 投递成功即出列
   assert.equal(getPaused(SID_STEER_PAUSED, 'uid-paused-1'), undefined, '留档应被清掉');
   // 关键：**不得补写 schedule/change**（该 id 不在日志里，补写会让 fold 抛错），
@@ -405,8 +361,8 @@ test('暂停项插话：从 sidecar 取材投递，成功后清掉留档', async
 
 test('暂停项插话：delivery=user 时以本人身份代发', async () => {
   freshOwnershipDir();
-  const session = new FakeSessionWithId([]);
-  const agent = new FakeAgent(session);
+  const session = new FakeSessionWithId([] as any[]);
+  const agent = new FakeAgent({ id: 'agent-runtime', session, echo: true, maintenanceGuard: true });
   const runtime = new UserScheduleRuntime(fakeCtx(agent), agent, settingsOf);
   recordPaused(SID_STEER_PAUSED, {
     uid: 'uid-paused-2',
@@ -423,16 +379,16 @@ test('暂停项插话：delivery=user 时以本人身份代发', async () => {
   assert.deepEqual(result, { ok: true, id: 'uid-paused-2', steered: true });
   assert.equal(agent.messages.length, 1);
   // user 形态：原样内容，不加 reminder framing
-  assert.equal(agent.messages[0].content[0].text, '关火');
-  assert.equal(agent.messages[0].source?.kind, 'user');
+  assert.equal(agent.messages[0]!.content[0].text, '关火');
+  assert.equal(agent.messages[0]!.source?.kind, 'user');
   assert.equal(getPaused(SID_STEER_PAUSED, 'uid-paused-2'), undefined);
   await runtime.dispose();
 });
 
 test('暂停项插话：不存在的 id 仍走日志路径并返回 schedule_not_found', async () => {
   freshOwnershipDir();
-  const session = new FakeSessionWithId([]);
-  const agent = new FakeAgent(session);
+  const session = new FakeSessionWithId([] as any[]);
+  const agent = new FakeAgent({ id: 'agent-runtime', session, echo: true, maintenanceGuard: true });
   const runtime = new UserScheduleRuntime(fakeCtx(agent), agent, settingsOf);
   const result = await runtime.steerById('ghost');
   assert.equal(result.ok, false);
@@ -450,17 +406,17 @@ test('暂停项插话：不存在的 id 仍走日志路径并返回 schedule_not
 const SID_STEER_UID = 'session-steer-uid-1';
 
 class FakeSessionUid extends FakeSession {
-  constructor(seed = []) {
+  constructor(seed: any[] = []) {
     super(seed);
-    this.header = { id: SID_STEER_UID, seedLength: 0 };
+    this.header.id = SID_STEER_UID;
   }
 }
 
 test('回归：插话接受 wire 的 uid（而非只认日志 scheduleId）', async () => {
   freshOwnershipDir();
   const due = new Date(Date.now() - 5000).toISOString();
-  const session = new FakeSessionUid(sessionWithDueAt('schedule-1', due).events);
-  const agent = new FakeAgent(session);
+  const session = new FakeSessionUid(sessionWithDueAt('schedule-1', due).events as any[]);
+  const agent = new FakeAgent({ id: 'agent-runtime', session, echo: true, maintenanceGuard: true });
   const runtime = new UserScheduleRuntime(fakeCtx(agent), agent, settingsOf);
 
   // 模拟 create 时写入的 sidecar 所有权：日志 id=schedule-1，uid=U1
@@ -473,15 +429,15 @@ test('回归：插话接受 wire 的 uid（而非只认日志 scheduleId）', as
   // dispatch 落在真正的日志 id 上
   const dispatch = session.events.filter((e) => e.type === 'schedule/change' && e.data.operation === 'dispatch');
   assert.equal(dispatch.length, 1);
-  assert.equal(dispatch[0].data.id, 'schedule-1', 'dispatch 必须写日志 id 而非 uid');
+  assert.equal(dispatch[0]!.data.id, 'schedule-1', 'dispatch 必须写日志 id 而非 uid');
   await runtime.dispose();
 });
 
 test('插话：直接传日志 scheduleId 仍然可用（向后兼容）', async () => {
   freshOwnershipDir();
   const due = new Date(Date.now() - 5000).toISOString();
-  const session = new FakeSessionUid(sessionWithDueAt('schedule-1', due).events);
-  const agent = new FakeAgent(session);
+  const session = new FakeSessionUid(sessionWithDueAt('schedule-1', due).events as any[]);
+  const agent = new FakeAgent({ id: 'agent-runtime', session, echo: true, maintenanceGuard: true });
   const runtime = new UserScheduleRuntime(fakeCtx(agent), agent, settingsOf);
   const result = await runtime.steerById('schedule-1');
   assert.deepEqual(result, { ok: true, id: 'schedule-1', steered: true });
@@ -513,19 +469,25 @@ test('本地批次 framing 的固定来源行与上游 dsh-schedule 一致', () 
     title: 'x',
   });
   // 上游 framing 第二行即固定来源行（首行是 [SCHEDULE REMINDER] 标签）
-  const upstreamOriginLine = upstreamSingle.split('\n')[1];
+  const upstreamOriginLine = upstreamSingle.split('\n')[1] as string;
 
   const localBatch = renderOneShotBatchFraming([
-    { id: 'x1', kind: 'after', prompt: 'a', afterSeconds: 60, scheduledAt: new Date(now).toISOString() },
+    {
+      id: 'x1' as any, // wire 的 scheduleId 是 branded string；测试造 `x1` 只需形状对得上
+      kind: 'after',
+      prompt: 'a',
+      afterSeconds: 60,
+      scheduledAt: new Date(now).toISOString(),
+    } as any,
   ]);
   const localLines = localBatch.split('\n');
 
   assert.equal(localLines[0], '[SCHEDULE REMINDER BATCH]');
   assert.equal(
-    localLines[1],
+    localLines[1]!,
     upstreamOriginLine,
     `本地批次来源行与上游不一致\n  本地: ${localLines[1]}\n  上游: ${upstreamOriginLine}`,
   );
   // payload 行仍为 JSON（防护语义：动态字段全部转义）
-  assert.doesNotThrow(() => JSON.parse(/^reminders_json: (.+)$/.exec(localLines[2])[1]));
+  assert.doesNotThrow(() => JSON.parse((/^reminders_json: (.+)$/.exec(localLines[2]!) as RegExpExecArray)[1] as string));
 });

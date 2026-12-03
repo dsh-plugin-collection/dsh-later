@@ -60,7 +60,11 @@ test('跳过部署时必须打印提示，并给出显式路径（否则会被�
 
 test('build.mjs 的重链块由 shouldRelink 把关', () => {
   const src = read('build.ts');
-  assert.match(src, /import \{ shouldRelink, RELINK_SKIP_NOTICE \} from '\.\/scripts\/relink-policy\.mjs'/);
+  // 后缀跟着 scripts 的 mjs→ts 迁移走（守的是「重链决策由纯函数策略模块提供」）。
+  assert.match(
+    src,
+    /import \{ shouldRelink, RELINK_SKIP_NOTICE \} from '\.\/scripts\/relink-policy\.(?:mjs|ts)'/,
+  );
   assert.match(src, /if \(!shouldRelink\(process\.argv\.slice\(2\)\)\)/, '重链必须挂在策略后面');
   // linkSync 只能出现在被把关的那个分支里
   const gate = src.indexOf('if (!shouldRelink(');

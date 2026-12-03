@@ -85,6 +85,14 @@ export interface FakeAgentOptions {
    * 以检验并发不变量（`delivery` 的未确认/迟到确认用例）。
    */
   echoDelayMs?: number;
+  /**
+   * `runMaintenance` 是否做**互斥守卫**：已在跑时再进抛
+   * `agent already has active work`（与 dsh-agent-loop 的真实行为一致）。
+   *
+   * `runtime` 的用例靠这条守卫证明「同一 agent 上的维护作业不会重入」；
+   * 默认关闭（多数测试只想顺序跑完 job，互斥会让它们多一条失败路径）。
+   */
+  maintenanceGuard?: boolean;
 }
 
 /**
@@ -133,10 +141,16 @@ export class FakeAgent {
   /** `steered` 的别名：同上。 */
   readonly steers: FakeMessage[];
   readonly ctx: Record<string, unknown>;
+  readonly maintenanceGuard: boolean;
   readonly echoIntoSession: boolean;
   readonly spliceIntoSession: boolean;
   /** `echo` 的延迟毫秒数；0 表示当场写。 */
   readonly echoDelayMs: number;
+  /**
+   * 维护作业是否在跑（`maintenanceGuard: true` 时由 `runMaintenance` 维护）。
+   * 测试可写它来模拟「agent 正忙」。
+   */
+  busy: boolean;
   /** 生命周期镜像（`running` / `idle`）。测试可写，释放判据读它。 */
   status: string;
 
@@ -146,6 +160,8 @@ export class FakeAgent {
     this.echoIntoSession = options.echo ?? false;
     this.spliceIntoSession = options.splice ?? false;
     this.echoDelayMs = options.echoDelayMs ?? 0;
+    this.maintenanceGuard = options.maintenanceGuard ?? false;
+    this.busy = false;
     this.status = options.status ?? 'idle';
     this.ctx =
       options.ctx ?? (options.hostCtx ? makeHostAgentCtx(options.toolSink) : {});
@@ -195,9 +211,21 @@ export class FakeAgent {
   /** 假件永远「已经空闲」，被测的等待直接放行。 */
   async whenIdle(): Promise<void> {}
 
-  /** 直接同步跑掉维护作业（真宿主会排队调度）。 */
+  /**
+   * 直接同步跑掉维护作业（真宿主会排队调度）。
+   *
+   * `maintenanceGuard: true` 时按真内核语义做互斥：已在跑就直接抛，
+   * 用例由此可以证明「同一 agent 上的维护作业不会重入」。
+   */
   async runMaintenance<T>(job: () => T): Promise<T> {
-    return job();
+    if (!this.maintenanceGuard) return job();
+    if (this.busy) throw new Error('agent already has active work');
+    this.busy = true;
+    try {
+      return await job();
+    } finally {
+      this.busy = false;
+    }
   }
 }
 

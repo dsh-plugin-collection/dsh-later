@@ -22,14 +22,12 @@
  *
  * @module tests/helpers/slash-claim-capture
  */
-/// <reference lib="dom" />
-/// <reference lib="dom.iterable" />
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadPlaywright, mintCookie } from '../../scripts/ui-matrix/capture.mjs';
-import { createInstance, seedWorkspaceStore, startWeb, stopInstance } from '../../scripts/ui-matrix/instance.mjs';
+import { loadPlaywright, mintCookie } from '../../scripts/ui-matrix/capture.ts';
+import { createInstance, seedWorkspaceStore, startWeb, stopInstance } from '../../scripts/ui-matrix/instance.ts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const argv = process.argv.slice(2);

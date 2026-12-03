@@ -89,7 +89,8 @@ test('兜底告警必须醒目，并写明「产物形态不同、测试结果�
 
 test('build.mjs 的 host tsc 失败路径由 shouldAllowFallback 把关', () => {
   const src = read('build.ts');
-  assert.match(src, /from '\.\/scripts\/build-fallback-policy\.mjs'/);
+  // 后缀跟着 scripts 的 mjs→ts 迁移走：守的是「策略模块由 build 引用」这件事本身。
+  assert.match(src, /from '\.\/scripts\/build-fallback-policy\.(?:mjs|ts)'/);
   assert.match(src, /shouldAllowFallback\(argv\)/);
   // exit(1) 必须在策略判断之后：默认路径先中止，不碰兜底写盘
   const gate = src.indexOf('if (!shouldAllowFallback(');
