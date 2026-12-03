@@ -18,6 +18,21 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+
+/**
+ * 把 `RegExp.exec()` 的结果收窄成确定的捕获数组。
+ *
+ * `assert.ok(x !== null)` 的 `asserts value` 只对**传入的表达式**生效，不会让 `x`
+ * 本身在下文收窄成非空（这是 `assert` 家族在 TS 里的已知边界）。于是所有
+ * `assert.ok(rule !== null); rule[1]` 的写法都过不了 `noUncheckedIndexedAccess`。
+ * 这个辅助把「断言 + 收窄」收成一句，调用点因此不必逐个加 `!` 或 `?? ''`。
+ */
+function execRule(pattern: RegExp, source: string, why: string): string {
+  const match = pattern.exec(source);
+  assert.ok(match !== null, why);
+  return match[1] ?? '';
+}
+
 import { readFileSync } from 'node:fs';
 
 const read = (rel: any) => readFileSync(new URL(`../src/${rel}`, import.meta.url), 'utf8');
@@ -94,36 +109,33 @@ test('无附件与只剩图片但没任何出图能力时，整带不渲染（�
 });
 
 test('缩略图与文件 chip 的取值逐条照抄宿主，不许自己发明', () => {
-  const thumbRule = /\.ss-dock-thumb \{([^}]*)\}/.exec(styles);
-  assert.ok(thumbRule !== null, 'styles.ts 要有 .ss-dock-thumb');
-  for (const [needle, why] of [
+  const thumbBody = execRule(/\.ss-dock-thumb \{([^}]*)\}/, styles, 'styles.ts 要有 .ss-dock-thumb');
+  for (const [needle, why] of ([
     ['width: 24px; height: 24px', '宿主 .thumb 尺寸'],
     ['object-fit: cover', '宿主 .thumb'],
     ['.5px solid var(--dsw-alias-border-l1)', '宿主 .thumb 的亚像素描边（不是 1px）'],
     ['border-radius: var(--dsw-radius-xs)', '宿主 .thumb 圆角档'],
-  ]) {
-    assert.ok(thumbRule[1].includes(needle), `${why} 应为 ${needle}`);
+  ] as const)) {
+    assert.ok(thumbBody.includes(needle), `${why} 应为 ${needle}`);
   }
 
-  const fileRule = /\.ss-dock-file \{([^}]*)\}/.exec(styles);
-  assert.ok(fileRule !== null, 'styles.ts 要有 .ss-dock-file');
-  for (const [needle, why] of [
+  const fileBody = execRule(/\.ss-dock-file \{([^}]*)\}/, styles, 'styles.ts 要有 .ss-dock-file');
+  for (const [needle, why] of ([
     ['flex: 0 180px', '宿主 .file 原值——初稿曾自作主张收紧到 120px，已撤回'],
     ['min-width: 74px', '宿主 .file'],
     ['height: 24px', '宿主 .file'],
     ['border-radius: var(--dsw-radius-sm)', '宿主 .file'],
     ['gap: 4px', '宿主 .file'],
-  ]) {
-    assert.ok(fileRule[1].includes(needle), `${why} 应为 ${needle}`);
+  ] as const)) {
+    assert.ok(fileBody.includes(needle), `${why} 应为 ${needle}`);
   }
 
   // 带容器：横向铺开 + 可滚动。宿主是 max-width:55% + overflow:hidden（静默裁切），
   // 我们附件独占一带、横向不紧张，所以既不照抄 55% 也不照抄 hidden。
-  const bandRule = /\.ss-dock-attachments \{([^}]*)\}/.exec(styles);
-  assert.ok(bandRule !== null, 'styles.ts 要有 .ss-dock-attachments');
-  assert.ok(bandRule[1].includes('flex-wrap: nowrap'), '一行铺开，不折行');
-  assert.ok(bandRule[1].includes('overflow-x: auto'), '超出可滚动，不像宿主那样静默裁切');
-  assert.ok(!bandRule[1].includes('max-width'), '不得引入宿主的 55% 折中');
+  const bandBody = execRule(/\.ss-dock-attachments \{([^}]*)\}/, styles, 'styles.ts 要有 .ss-dock-attachments');
+  assert.ok(bandBody.includes('flex-wrap: nowrap'), '一行铺开，不折行');
+  assert.ok(bandBody.includes('overflow-x: auto'), '超出可滚动，不像宿主那样静默裁切');
+  assert.ok(!bandBody.includes('max-width'), '不得引入宿主的 55% 折中');
 });
 
 test('传给宿主 imageUrl 的必须是 camelCase 引用形状（wire 是 snake_case）', () => {
@@ -135,9 +147,8 @@ test('传给宿主 imageUrl 的必须是 camelCase 引用形状（wire 是 snake
 });
 
 test('uiConversation 绝不进模块级 inject（#34 事故的复发防线）', () => {
-  const decl = /(?:export )?const inject = \[([^\]]*)\]/.exec(entry);
-  assert.ok(decl !== null, 'index.tsx 必须有模块级 inject');
-  const names = [...decl[1].matchAll(/'([^']+)'|"([^"]+)"/g)].map((m) => m[1] ?? m[2]);
+  const injectBody = execRule(/(?:export )?const inject = \[([^\]]*)\]/, entry, 'index.tsx 必须有模块级 inject');
+  const names = [...injectBody.matchAll(/'([^']+)'|"([^"]+)"/g)].map((m) => m[1] ?? m[2]);
   assert.ok(!names.includes('uiConversation'), '顶层 inject 是激活门控，列进去会让整个插件永久 pending');
   // 只能走可选 get（或嵌套 inject）。
   assert.match(entry, /ctx\.get\('uiConversation'\)/, '必须用可选 get 取该服务');
@@ -239,13 +250,11 @@ test('数据契约字段名与 #37 逐字一致', () => {
 });
 
 test('高度守护：列表 max-height 与纵向滚动不得被改小', () => {
-  const listRule = /\.ss-dock-list \{([^}]*)\}/.exec(styles);
-  assert.ok(listRule !== null, 'styles.ts 要有 .ss-dock-list');
-  assert.match(listRule[1], /max-height: 180px/, '附件带让行变高，列表必须仍可滚');
-  assert.match(listRule[1], /overflow-y: auto/);
+  const listBody = execRule(/\.ss-dock-list \{([^}]*)\}/, styles, 'styles.ts 要有 .ss-dock-list');
+  assert.match(listBody, /max-height: 180px/, '附件带让行变高，列表必须仍可滚');
+  assert.match(listBody, /overflow-y: auto/);
   // 正文仍必须可截断：附件带不得反向挤占 line 1。
-  const promptRule = /\.ss-dock-row-prompt \{([^}]*)\}/.exec(styles);
-  assert.ok(promptRule !== null, 'styles.ts 要有 .ss-dock-row-prompt');
-  assert.match(promptRule[1], /min-width: 0/);
-  assert.match(promptRule[1], /text-overflow: ellipsis/);
+  const promptBody = execRule(/\.ss-dock-row-prompt \{([^}]*)\}/, styles, 'styles.ts 要有 .ss-dock-row-prompt');
+  assert.match(promptBody, /min-width: 0/);
+  assert.match(promptBody, /text-overflow: ellipsis/);
 });

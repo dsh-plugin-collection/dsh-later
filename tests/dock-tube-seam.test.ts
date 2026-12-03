@@ -184,7 +184,11 @@ const ruleOf = (selector: any) => {
     `styles.ts 里找不到逐字选择器 ${selector} 的规则 —— 基线被动过（改名或并入别的规则）` +
       `，契约的三条规则会因目标消失而静默失效`,
   );
-  return hits[0];
+  // `hits.length >= 1` 不是 TS 能据以收窄索引访问的判据（`noUncheckedIndexedAccess` 下
+  // 任何索引都可能是 undefined），所以这里显式点名第一个命中并断言它存在。
+  const first = hits[0];
+  assert.ok(first !== undefined, `styles.ts 里选择器 ${selector} 的第一条规则必须存在`);
+  return first;
 };
 
 /**
@@ -245,7 +249,9 @@ const tubeBodyOf = (selector: any) => {
     `styles.ts 里选择器逐字为 ${selector} 的规则应有且只有一条（实到 ${hits.length} 条）` +
       '—— 缺了或被复制过，都无从再核对 !important',
   );
-  return hits[0].body;
+  const first = hits[0];
+  assert.ok(first !== undefined, `styles.ts 里选择器 ${selector} 的规则应有且只有一条`);
+  return first.body;
 };
 
 test('契约三条规则不得使用 !important，且声明体逐字等于 §2 设计文本', () => {
@@ -555,7 +561,9 @@ const withExtraRule = (ruleText: any) => {
     -1,
     `变异自证失效：styles.ts 里找不到锚点行 ${MUTATE_ANCHOR}（先修好第 1 条断言再谈自证）`,
   );
-  const indent = lines[at].match(/^\s*/)[0];
+  const anchorLine = lines[at];
+  assert.ok(anchorLine !== undefined, `锚点行 ${MUTATE_ANCHOR} 必须取得到`);
+  const indent = /^\s*/.exec(anchorLine)?.[0] ?? '';
   lines.splice(at + 1, 0, `${indent}'${ruleText}',`);
   return lines.join('\n');
 };

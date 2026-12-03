@@ -55,8 +55,8 @@ function codeOf(src: any) {
  */
 function dictSource(src: any, lang: any) {
   const m = new RegExp(`\\n(?:export )?const ${lang}\\b[^=\\n]*=\\s*\\{`).exec(src);
-  assert.notEqual(m, null, `settings.ts 源码里找不到 ${lang} 字典`);
-  const start = m.index;
+  assert.ok(m !== null, `settings.ts 源码里找不到 ${lang} 字典`);
+  const start = m.index ?? 0;
   const close = src.slice(start + 1).search(/^\};$/m);
   assert.notEqual(close, -1, `${lang} 字典找不到收尾`);
   return src.slice(start, start + 1 + close);

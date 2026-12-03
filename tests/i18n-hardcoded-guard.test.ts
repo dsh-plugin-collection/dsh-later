@@ -53,7 +53,7 @@ const repoRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const HAN = /[\u4e00-\u9fff]/;
 
 /** 递归列出 `src/` 下的 ts/tsx（跳过字典本体）。 */
-function sourceFiles(dir = 'src', out = []) {
+function sourceFiles(dir = 'src', out: string[] = []): string[] {
   const abs = path.join(repoRoot, dir);
   for (const entry of readdirSync(abs, { withFileTypes: true })) {
     const rel = path.join(dir, entry.name);
@@ -149,14 +149,16 @@ function scanText(text: any, rel: any) {
     const withoutBlockComments = line.replace(/\/\*.*?\*\//g, '');
     // ① 属性名后面直接跟字面量（含 JSX 的 `=` 形态与模板串）
     const inline = INLINE_RE.exec(withoutBlockComments);
-    if (inline !== null && HAN.test(inline[2])) {
-      hits.push({ file: rel, line: i + 1, text: inline[2].slice(0, 60) });
+    const inlineText = inline?.[2];
+    if (inlineText !== undefined && HAN.test(inlineText)) {
+      hits.push({ file: rel, line: i + 1, text: inlineText.slice(0, 60) });
       return;
     }
     // ② JSX 文本子节点里的中文（`<div className="ss-hint">中文</div>`）。
     const jsxText = JSX_TEXT_RE.exec(withoutBlockComments);
-    if (jsxText !== null && HAN.test(jsxText[1])) {
-      hits.push({ file: rel, line: i + 1, text: jsxText[1].slice(0, 60) });
+    const jsxBody = jsxText?.[1];
+    if (jsxBody !== undefined && HAN.test(jsxBody)) {
+      hits.push({ file: rel, line: i + 1, text: jsxBody.slice(0, 60) });
       return;
     }
     // ③ 可见属性的值是函数，字面量在函数体里（往下看一小段）
@@ -190,8 +192,9 @@ test('护栏自证：扫描器确实能抓到硬编码中文（不是空转）',
   // 若把 findHardcodedReceipts 的判断写坏（比如忘了匹配），这条会红。
   const sample = "    return { ok: false, code: 'x', message: '调度器已停止。' };";
   const m = /(?:message|text)\s*:\s*(['"`])((?:[^'"`\\]|\\.)*)\1/.exec(sample);
-  assert.notEqual(m, null, '扫描器的正则应能匹配 message: 字面量');
-  assert.ok(HAN.test(m[2]), '扫描器应能识别出这段是中文');
+  assert.ok(m !== null, '扫描器的正则应能匹配 message: 字面量');
+  const captured = m[2] ?? '';
+  assert.ok(HAN.test(captured), '扫描器应能识别出这段是中文');
 
   // 走字典的写法不该被误判。
   const ok = "    return { ok: false, code: 'x', message: this.dict().errRtStopping };";

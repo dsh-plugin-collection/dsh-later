@@ -82,7 +82,7 @@ test('静态层：当前 package.json 通过', () => {
 test('静态层：manifest 里没有 files 白名单就判红', () => {
   const { problems } = checkPackageManifest({ ...pkg, files: undefined });
   assert.equal(problems.length, 1);
-  assert.match(problems[0], /没有 files 白名单/);
+  assert.match(problems[0] ?? '', /没有 files 白名单/);
 });
 
 test('静态层变异：删掉任一必需路径都判红（SKILL.md / SKILL.en.md / lib / icon.svg / cordis.patch.yml）', () => {
@@ -119,6 +119,7 @@ test('静态层变异：dsh.bundle.patch 路径改了而自检没跟上，也判
 test('实测层：真实形态的报告通过，实测数字被取到', () => {
   const { problems, report } = checkPackReport(JSON.stringify(packReport()));
   assert.deepEqual(problems, []);
+  assert.ok(report !== null, 'publish 报告必须解析出来');
   assert.equal(report.tarballBytes, 200_000);
   assert.equal(report.unpackedBytes, 900_000);
   assert.ok(report.paths.includes('SKILL.md'));

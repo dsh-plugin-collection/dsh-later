@@ -163,7 +163,7 @@ test('折叠态摘要必须有自己的 CSS 规则，逐值对齐宿主 .status�
   // 早先 panelRule() 就是因为找 `\n\}` 而一路吃到文件末尾，把断言作用域整虚了。
   const rule = /\.ss-dock-status \{([\s\S]*?)\n'}/.exec(styles);
   assert.ok(rule !== null, 'styles.ts 要有 .ss-dock-status——缺了它摘要按继承样式渲染，等于没设计');
-  const body = rule[1];
+  const body = rule[1] ?? '';
   assert.match(body, /color: var\(--dsw-alias-label-tertiary\)/, '色档对齐宿主 .status');
   assert.match(body, /font: var\(--dsw-font-xs-13\)/, '字号对齐宿主 .status');
   assert.match(body, /white-space: nowrap; flex: none;/, '不换行，否则窄输入框下会顶高 36px 的 header');

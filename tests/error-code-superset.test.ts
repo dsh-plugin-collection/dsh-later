@@ -77,7 +77,7 @@ function upstreamTypesFile() {
   const entryText = readFileSync(entry, 'utf8');
   const reExport = /export\s*\{[^}]*\bScheduleInputError\b[^}]*\}\s*from\s*'([^']+)'/.exec(entryText);
   assert.ok(reExport, `dsh-schedule 入口类型 ${entry} 里找不到 ScheduleInputError 的重导出`);
-  const from = resolve(dirname(entry), reExport[1]);
+  const from = resolve(dirname(entry), reExport[1] ?? '');
   // tsc 声明里相对导入写的是 './domain.ts'，实际文件是 domain.d.ts。
   for (const candidate of [from, from.replace(/\.ts$/, '.d.ts')]) {
     try {
@@ -300,8 +300,8 @@ test('subagent_session 具备 zh / en 两套文案（#54）', () => {
   const messages = [...source.matchAll(/errSubagentSession:\s*'([^']*)'/g)].map((match) => match[1]);
   assert.equal(messages.length, 2, 'src/locales/host.ts 的 zh / en 字典应各有一条 errSubagentSession');
   for (const message of messages) {
-    assert.ok(message.trim().length > 0, 'errSubagentSession 文案不能为空');
+    assert.ok(message !== undefined && message.trim().length > 0, 'errSubagentSession 文案不能为空');
   }
-  assert.match(messages[0], /[\u4e00-\u9fff]/, 'zh 字典的 errSubagentSession 应是中文文案');
+  assert.match(messages[0] ?? '', /[\u4e00-\u9fff]/, 'zh 字典的 errSubagentSession 应是中文文案');
   assert.notEqual(messages[0], messages[1], 'zh / en 文案不应相同');
 });

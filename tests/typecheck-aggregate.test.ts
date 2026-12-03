@@ -72,7 +72,9 @@ test('行为：宿主先红，client 项目**仍然跑完**并报出条数（0.1
   assert.equal(result.projects.length, 2, '两个项目都必须留下结果——这正是 && 做不到的');
   assert.deepEqual(result.projects.map((p) => p.project), [...DEFAULT_PROJECTS], '顺序稳定，便于人读');
   assert.deepEqual(result.projects.map((p) => p.errors), [2, 19], '各自条数要分开数，不能并成一个总数');
-  assert.ok(result.projects[1].output.includes('error TS9999'), '红了要给出完整诊断，便于定位');
+  const second = result.projects[1];
+  assert.ok(second !== undefined, '第二个项目的结果必须在');
+  assert.ok(second.output.includes('error TS9999'), '红了要给出完整诊断，便于定位');
 });
 
 test('行为：宿主通过、client 红，同样两组结果（反向顺序也不许短路）', () => {
