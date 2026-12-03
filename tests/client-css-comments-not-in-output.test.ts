@@ -26,18 +26,20 @@ const source = readFileSync(STYLES, 'utf8');
 const ts = createRequire(new URL('../package.json', import.meta.url))('typescript');
 
 /** 取出 COMPONENTS 的元素文本列表与 join 分隔符。 */
-function componentsOf(text) {
+function componentsOf(text: any) {
   const sf = ts.createSourceFile('styles.ts', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
   let decl;
-  ts.forEachChild(sf, function visit(node) {
+  ts.forEachChild(sf, function visit(node: any) {
     if (ts.isVariableDeclaration(node) && node.name.getText(sf) === 'COMPONENTS') decl = node;
     ts.forEachChild(node, visit);
   });
   assert.ok(decl, 'styles.ts 里应有 COMPONENTS 声明');
-  const init = decl.initializer;
+  // `decl` 由上面的 `assert.ok` 保证非空，但 `assert.ok` 不是类型谓词；
+  // `ts.forEachChild` 回调里赋值的变量在闭包外会被 TS 收窄成 `never`。
+  const init = (decl as any).initializer;
   const arrayLiteral = ts.isCallExpression(init) ? init.expression.expression : init;
   assert.ok(arrayLiteral.elements, 'COMPONENTS 应是数组字面量');
-  const strings = arrayLiteral.elements.map((element) => {
+  const strings = arrayLiteral.elements.map((element: any) => {
     assert.ok(
       ts.isStringLiteral(element) || ts.isNoSubstitutionTemplateLiteral(element),
       `COMPONENTS 里出现非字符串字面量元素，CSS 文本无法还原：${element.getText(sf).slice(0, 60)}`,
@@ -58,14 +60,14 @@ const cssText = (text = source) => {
 };
 
 /** 判据用的归一化：去注释 + 空白折叠。 */
-const normalize = (css) => css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\s+/g, ' ').trim();
+const normalize = (css: any) => css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\s+/g, ' ').trim();
 
 test('COMPONENTS 里没有元素以 /* 开头（分区注释已改成 TS 注释）', () => {
   const offenders = elements
-    .map((element, index) => ({ index, element }))
-    .filter(({ element }) => element.trimStart().startsWith('/*'));
+    .map((element: any, index: any) => ({ index, element }))
+    .filter(({ element }: any) => element.trimStart().startsWith('/*'));
   assert.deepEqual(
-    offenders.map(({ index, element }) => `#${index}: ${element.slice(0, 50)}`),
+    offenders.map(({ index, element }: any) => `#${index}: ${element.slice(0, 50)}`),
     [],
     '这些元素是 CSS 注释字符串：它们会原样进入产物，esbuild 动不了。' +
       '改写成数组元素之间的 TS 注释（`/* … *\/` 不加引号、不加尾逗号）。',
@@ -76,10 +78,10 @@ test('COMPONENTS 里没有纯空白元素（防止用空白占位绕过上一条
   // 这条与上一条是一对：只查「以 /* 开头」时，有人可以先把注释挪到一个空白元素旁边再塞回来；
   // 先立「不许有空壳元素」，注释就没有地方藏。空串 '' 合法——它是原生 CSS 的换行占位。
   const blanks = elements
-    .map((element, index) => ({ index, element }))
-    .filter(({ element }) => element !== '' && element.trim() === '');
+    .map((element: any, index: any) => ({ index, element }))
+    .filter(({ element }: any) => element !== '' && element.trim() === '');
   assert.deepEqual(
-    blanks.map(({ index, element }) => `#${index}: ${JSON.stringify(element)}`),
+    blanks.map(({ index, element }: any) => `#${index}: ${JSON.stringify(element)}`),
     [],
     '数组里出现了纯空白元素。空行对渲染零影响，只会给产物加字节；' +
       '需要空行就靠 join 的换行，或用空串 \'\'。',
@@ -106,11 +108,11 @@ test('变异自证：把一条注释塞回数组，前两条判据必须变红',
 
   const mutatedElements = componentsOf(mutated).elements;
   assert.ok(
-    mutatedElements.some((element) => element.trimStart().startsWith('/*')),
+    mutatedElements.some((element: any) => element.trimStart().startsWith('/*')),
     '塞回了注释元素却抓不到 → 「没有元素以 /* 开头」这条是摆设',
   );
   assert.ok(
-    mutatedElements.some((element) => element !== '' && element.trim() === ''),
+    mutatedElements.some((element: any) => element !== '' && element.trim() === ''),
     '塞回了空白元素却抓不到 → 「没有纯空白元素」这条是摆设',
   );
 

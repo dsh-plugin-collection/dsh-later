@@ -21,7 +21,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const read = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8');
+const read = (rel: any) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8');
 
 test('host Config：bubbleMarker 四档 + 默认 left', () => {
   const src = read('src/index.ts');

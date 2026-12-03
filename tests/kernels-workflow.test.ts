@@ -29,7 +29,7 @@ import { fileURLToPath } from 'node:url';
 import { VERDICTS, triage, readExitCode } from '../scripts/triage-kernels.mjs';
 
 const root = resolve(fileURLToPath(new URL('.', import.meta.url)), '..');
-const read = (rel) => readFileSync(join(root, rel), 'utf8');
+const read = (rel: any) => readFileSync(join(root, rel), 'utf8');
 const yml = read('.gitea/workflows/kernels.yml');
 
 /* ---------------- 1. 纯逻辑：三种结论各有归处 ---------------- */

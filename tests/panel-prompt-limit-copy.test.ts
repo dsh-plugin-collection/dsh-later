@@ -38,21 +38,23 @@ const bundle = readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8'
  * 非贪婪到第一个顶格 `}`（可带 `as const`）收尾——字典体内没有顶格 `}`，
  * 抽取错位会当场 SyntaxError，响亮失败。
  */
-function extractDict(name) {
+function extractDict(name: any) {
   const m = new RegExp(`const ${name}\\b[^=]*=\\s*(\\{[\\s\\S]*?\\n\\})(?: as const)?;`).exec(stringsSrc);
   assert.ok(m, `应能在 src/client/locales/ui.ts 里找到 const ${name} = { … };`);
   return new Function(`return (${m[1]})`)();
 }
 
-const dicts = { zh: extractDict('zh'), en: extractDict('en') };
+// `locale` 来自循环变量（string），而这张表是 `{ zh, en }` 字面量形状；
+// 声明成带索引签名的映射，动态查表就不用每处再转一次。
+const dicts: Record<string, any> = { zh: extractDict('zh'), en: extractDict('en') };
 
 /**
  * `src/client/locales/ui.ts` 里 format() 的同型实现（同一个 replace 正则）。
  * 不复用真函数的原因：format 编译进 lib/client.js 的 IIFE，测试环境拿不到导出；
  * 而本测试锁的对象是**模板文案**——插值语义由下一条断言钉住在面板源码里的真实调用。
  */
-const format = (template, params) =>
-  template.replace(/\{(\w+)\}/g, (_, key) => (key in params ? String(params[key]) : `{${key}}`));
+const format = (template: any, params: any) =>
+  template.replace(/\{(\w+)\}/g, (_: any, key: any) => (key in params ? String(params[key]) : `{${key}}`));
 
 for (const [locale, dict] of Object.entries(dicts)) {
   test(`#141 ${locale}：模板带 {maxChars} 占位符，去掉占位符后不含任何硬编码数字`, () => {

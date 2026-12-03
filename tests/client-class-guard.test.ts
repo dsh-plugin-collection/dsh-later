@@ -31,10 +31,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const repoRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const read = (rel) => readFileSync(path.join(repoRoot, rel), 'utf8');
+const read = (rel: any) => readFileSync(path.join(repoRoot, rel), 'utf8');
 
 /** 递归列出 src/client 下的 TS/TSX（排除样式表本身）。 */
-function clientFiles(dir = 'src/client') {
+function clientFiles(dir = 'src/client'): string[] {
   const abs = path.join(repoRoot, dir);
   const out = [];
   for (const entry of readdirSync(abs, { withFileTypes: true })) {
@@ -46,9 +46,9 @@ function clientFiles(dir = 'src/client') {
 }
 
 /** 从组件源码里精确收集 `className` 用到的 `ss-*` 类名。 */
-export function classNamesUsed(src) {
+export function classNamesUsed(src: any) {
   const out = new Set();
-  const addTokens = (text) => {
+  const addTokens = (text: any) => {
     const cleaned = text.replace(/\$\{[^}]*\}/g, ' ');
     for (const m of cleaned.matchAll(/(?<![\w-])ss-[A-Za-z0-9_]+(?:-[A-Za-z0-9_]+)*/g)) {
       if (!m[0].endsWith('-')) out.add(m[0]);
@@ -70,7 +70,7 @@ export function classNamesUsed(src) {
 }
 
 /** styles.ts 里定义了哪些 `.ss-*` 类（复合选择器 `.a.b` 两个都算）。 */
-export function classNamesDefined(stylesSrc) {
+export function classNamesDefined(stylesSrc: any) {
   return new Set([...stylesSrc.matchAll(/\.ss-[A-Za-z0-9_]+(?:-[A-Za-z0-9_]+)*/g)].map((m) => m[0].slice(1)));
 }
 
@@ -104,7 +104,7 @@ test('反向自证：删掉某条规则，守护必须立刻抓到它（防判�
   assert.ok(missing.includes(probe), '删了规则却抓不到 → 守护是摆设');
 });
 
-function definedHas(cls) {
+function definedHas(cls: any) {
   return classNamesDefined(styles).has(cls);
 }
 function classNamesUsedAll() {

@@ -14,7 +14,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const read = (rel) => readFileSync(new URL(`../src/${rel}`, import.meta.url), 'utf8');
+const read = (rel: any) => readFileSync(new URL(`../src/${rel}`, import.meta.url), 'utf8');
 
 test('host settings schema 含三字段且默认为安全侧', () => {
   const src = read('index.ts');

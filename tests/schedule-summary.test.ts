@@ -16,9 +16,9 @@ import { loadTranspiledTree } from '../scripts/transpile-module.mjs';
 const { buildScheduleSummary, schedulesOfProjection, sameScheduleSummary, summarizeScheduleGroup } = await loadTranspiledTree('src/client/schedule-summary.ts');
 
 const NOW = Date.parse('2026-09-05T12:00:00Z');
-const iso = (offsetMs) => new Date(NOW + offsetMs).toISOString();
+const iso = (offsetMs: any) => new Date(NOW + offsetMs).toISOString();
 
-const listOf = (byId) => ({ byId });
+const listOf = (byId: any) => ({ byId });
 
 test('schedulesOfProjection：形状非法一律当作无任务', () => {
   assert.equal(schedulesOfProjection(undefined), undefined);
@@ -51,7 +51,7 @@ test('buildScheduleSummary：取数量/最早触发/状态，无任务会话不�
 });
 
 test('buildScheduleSummary：状态按快照时刻分档（urgent ≤5min / overdue 已过期）', () => {
-  const build = (offsetMs) =>
+  const build = (offsetMs: any) =>
     buildScheduleSummary(listOf({ s: { projectionValues: { userSchedules: { schedules: [{ scheduled_at: iso(offsetMs) }] } } } }), NOW).get('s')?.state;
   assert.equal(build(6 * 60_000), 'scheduled');
   assert.equal(build(5 * 60_000), 'urgent');
