@@ -55,6 +55,8 @@ import {
 } from '../lib/ownership-store.js';
 import { readDueIndex } from '../lib/due.js';
 import { freshOwnershipDir } from './helpers/ownership-state.ts';
+import { FakeAgent, asAgent } from './helpers/fake-agent.ts';
+import { FakeSession, asSession } from './helpers/fake-session.ts';
 
 // ── 基础假件 ────────────────────────────────────────────────────────────────
 
@@ -62,10 +64,10 @@ import { freshOwnershipDir } from './helpers/ownership-state.ts';
 const flush = () => new Promise((resolve) => setTimeout(resolve, 5));
 
 /** 真等一段时间（装配层的节奏是真定时器，不能加速）。 */
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const sleep = (ms: any) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** 轮询直到 `predicate()` 为真或超时；返回是否在超时前为真。 */
-async function until(predicate, timeoutMs = 3000) {
+async function until(predicate: any, timeoutMs = 3000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     if (predicate()) return true;
@@ -75,78 +77,31 @@ async function until(predicate, timeoutMs = 3000) {
 }
 
 /** 假 Session：`ownEvents()` 是本插件读日志的唯一入口。 */
-class FakeSession {
-  constructor(id) {
-    this.id = id;
-    this.header = { id };
-    this.events = [];
-    this.seq = 0;
-  }
-  ownEvents() {
-    return this.events;
-  }
-  append(type, data) {
-    this.events.push({ type, seq: this.seq, time: Date.now(), data });
-    this.seq += 1;
-  }
-}
-
-/**
- * 假 Agent：`followup` 模拟内核投递原语——先 `agent/inbox/spliced`，再 `user/message`。
- * `status` 是真的生命周期镜像：装配层的释放判据要读它（`running` ⇒ 还没收敛）。
- */
-class FakeAgent {
-  constructor(id, session, defs) {
-    this.id = id;
-    this.session = session;
-    this.status = 'idle';
-    this.ctx = {
-      effect(execute) {
-        const ret = execute();
-        return () => (typeof ret === 'function' ? ret() : undefined);
-      },
-      on: () => () => undefined,
-      // 真宿主把用户工具注册在 **agent.ctx** 上（`registerUserScheduleTools`），
-      // 所以这里必须转发到同一张 defs 表，否则用例拿不到 `user_schedule_create`。
-      tools: {
-        register: (tool) => {
-          const sink = defs ?? new Map();
-          sink.set(`tool:${tool.name}`, tool);
-          return () => sink.delete(`tool:${tool.name}`);
-        },
-      },
-    };
-  }
-  followup(message) {
-    this.session.append('agent/inbox/spliced', {
-      target: 'next-turn',
-      start: 0,
-      inserted: [{ id: message.id, role: 'user', content: message.content }],
-    });
-    this.session.append('user/message', message);
-  }
-  steer(message) {
-    this.followup(message);
-  }
-  async whenIdle() {}
-  async runMaintenance(job) {
-    return job();
-  }
-}
+// 假件已收到 `tests/helpers/`（FakeSession / FakeAgent 各只此一份）。
+// 本文件要三样既有行为：
+//  - `splice: true`：投递按内核原语写 `agent/inbox/spliced` + `user/message`
+//  - `hostCtx: true`：宿主形状的 `agent.ctx`；工具注册在 **agent.ctx** 上
+//    （`registerUserScheduleTools`），缺了用例拿不到 `user_schedule_create`
+//  - `toolSink`：注册落点表（同真宿主那张工具表）
 
 /** 一次装配。`options.onWake` 让用例看见"被叫起来"这件事本身。 */
-function bootAssembly(options = {}) {
+function bootAssembly(options: {
+  resume?: (id: string, defs?: any) => any;
+  onDispose?: (agent: any) => void;
+  throwOnWake?: boolean;
+  consumeOnWake?: boolean;
+} = {}) {
   const defs = new Map();
-  const liveAgents = [];
+  const liveAgents: any[] = [];
   const published = new Map();
-  const resumeCalls = [];
-  const handles = [];
+  const resumeCalls: any[] = [];
+  const handles: any[] = [];
   const agentsSvc = {
     roots: () => liveAgents.slice(),
-    get: (id) => liveAgents.find((agent) => agent.id === id),
+    get: (id: any) => liveAgents.find((agent) => agent.id === id),
     isOwnedBy: () => false,
     list: () => liveAgents.slice(),
-    async resume(opts) {
+    async resume(opts: any) {
       resumeCalls.push(opts.resumeSessionId);
       if (options.resume === undefined) throw new Error(`no resume support for ${opts.resumeSessionId}`);
       const agent = options.resume(opts.resumeSessionId, defs);
@@ -168,21 +123,21 @@ function bootAssembly(options = {}) {
       return handle;
     },
   };
-  const warned = [];
+  const warned: any[] = [];
   const ctx = new Context();
   ctx.provide('agents', agentsSvc);
   ctx.provide('sessions', {
     flush: async () => true,
-    get: (id) => published.get(id),
+    get: (id: any) => published.get(id),
   });
   ctx.provide('tools', {
-    register(tool) {
+    register(tool: any) {
       defs.set(`tool:${tool.name}`, tool);
       return () => defs.delete(`tool:${tool.name}`);
     },
   });
   ctx.provide('commands', {
-    register(definition) {
+    register(definition: any) {
       defs.set(definition.name, definition);
       return () => defs.delete(definition.name);
     },
@@ -201,7 +156,7 @@ function bootAssembly(options = {}) {
   return { ctx, defs, agentsSvc, liveAgents, published, resumeCalls, handles, warned, fiber };
 }
 
-async function shutdown(boot) {
+async function shutdown(boot: any) {
   try {
     await boot.fiber.dispose();
   } catch {
@@ -210,8 +165,8 @@ async function shutdown(boot) {
 }
 
 /** 直接落一份 sidecar JSON（模拟某个版本写下的文件）。 */
-function writeSidecar(sessionId, payload) {
-  writeFileSync(join(process.env.DSH_LATER_STATE_DIR, `${sessionId}.json`), `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
+function writeSidecar(sessionId: any, payload: any) {
+  writeFileSync(join(process.env.DSH_LATER_STATE_DIR!, `${sessionId}.json`), `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
   // ⚠️ 写完必须拨一次缓存（issue #207 的实测教训）：`readFresh` 的判据是
   // `mtimeMs === cached.mtimeMs && size === cached.size`。同一毫秒内以**同样大小**
   // 覆写同一个文件时（容器 overlayfs 上 mtime 只有 ms 级），新旧两次 stat 完全相等，
@@ -225,7 +180,7 @@ function writeSidecar(sessionId, payload) {
  * 造一条创建事件。记录字段**逐键精确**：上游 `applyScheduleChanges` 用 `hasExactKeys`
  * 校验，`at` 记录多一个键就整条 fold 失败。
  */
-function createEvent({ id, kind, title = '提醒', prompt, scheduledAt, afterSeconds, everySeconds }) {
+function createEvent({ id, kind, title = '提醒', prompt, scheduledAt, afterSeconds, everySeconds }: any) {
   const base = { id, kind, title, prompt, scheduledAt: new Date(scheduledAt).toISOString() };
   return {
     version: 1,
@@ -235,20 +190,29 @@ function createEvent({ id, kind, title = '提醒', prompt, scheduledAt, afterSec
 }
 
 /** 读某个会话日志里的投递证据（只看事件形状）。 */
-function deliveryOf(session, nonce) {
+function deliveryOf(session: any, nonce: any) {
   const spliced = session.events.filter(
-    (e) =>
+    (e: any) =>
       e.type === 'agent/inbox/spliced' &&
-      (e.data?.inserted ?? []).some((message) =>
-        (message?.content ?? []).some((block) => typeof block?.text === 'string' && block.text.includes(nonce)),
+      (e.data?.inserted ?? []).some((message: any) =>
+        (message?.content ?? []).some((block: any) => typeof block?.text === 'string' && block.text.includes(nonce)),
       ),
   );
-  const dispatched = session.events.filter((e) => e.type === 'schedule/change' && e.data?.operation === 'dispatch');
+  const dispatched = session.events.filter((e: any) => e.type === 'schedule/change' && e.data?.operation === 'dispatch');
   return { spliced, dispatched };
 }
 
 /** 播一条**已到期**的一次性提醒：日志 create + sidecar 条目（可选带消化标记）。 */
-function seedDueReminder(sessionId, nonce, { dispatchedAt, overdueMs = 2500, kind = 'at', everySeconds } = {}) {
+function seedDueReminder(
+  sessionId: any,
+  nonce: any,
+  {
+    dispatchedAt,
+    overdueMs = 2500,
+    kind = 'at',
+    everySeconds,
+  }: { dispatchedAt?: number; overdueMs?: number; kind?: string; everySeconds?: number } = {},
+) {
   const session = new FakeSession(sessionId);
   const target = Date.now() - overdueMs;
   const id = 'schedule-1';
@@ -368,7 +332,7 @@ test('mirrorDueIndex：条目清空后 sidecar 文件本身被删除（空文件
   freshOwnershipDir();
   const sessionId = 'session-empty-file';
   const now = Date.now();
-  const path = join(process.env.DSH_LATER_STATE_DIR, `${sessionId}.json`);
+  const path = join(process.env.DSH_LATER_STATE_DIR!, `${sessionId}.json`);
   recordOwnership(sessionId, 'schedule-1', 'context', 'uid-1', undefined, undefined, now - 5000);
   assert.equal(existsSync(path), true, '前置：文件先得在');
   mirrorDueIndex(sessionId, new Map([['schedule-1', undefined]]));
@@ -418,13 +382,15 @@ test('hasOverdueEntry：只读本会话的 sidecar，不做全目录枚举（#19
   const originalReaddir = fs.readdirSync;
   let stats = 0;
   let readdirs = 0;
-  fs.statSync = (...args) => {
+  // 计数探针：包一层但保持原签名。`fs` 的导出在类型上是只读（命名空间对象），
+  // 运行时却是普通属性，故用 `as any` 赋值（这是测试脚手架，不是产品代码）。
+  (fs as any).statSync = (...args: any[]) => {
     stats += 1;
-    return originalStat(...args);
+    return (originalStat as any)(...args);
   };
-  fs.readdirSync = (...args) => {
+  (fs as any).readdirSync = (...args: any[]) => {
     readdirs += 1;
-    return originalReaddir(...args);
+    return (originalReaddir as any)(...args);
   };
   syncBuiltinESMExports();
   try {
@@ -438,8 +404,9 @@ test('hasOverdueEntry：只读本会话的 sidecar，不做全目录枚举（#19
     assert.equal(plugin.hasOverdueEntry('session-target-consumed'), false, '已消化不算到期');
     assert.equal(plugin.hasOverdueEntry('session-absent'), false, '没有文件的会话按"没有到期条目"处理');
   } finally {
-    fs.statSync = originalStat;
-    fs.readdirSync = originalReaddir;
+    // 与上面的赋值对应：`fs` 的导出在类型上只读，运行时是普通属性。
+    (fs as any).statSync = originalStat;
+    (fs as any).readdirSync = originalReaddir;
     syncBuiltinESMExports();
   }
 });
@@ -450,11 +417,14 @@ test('hasOverdueEntry：只读本会话的 sidecar，不做全目录枚举（#19
  * 造一个只依赖注入面的扫描器：快照由用例直接给，时钟是数的。
  * @returns { sweeper, clock, wakeCalls, warned, snapshots }
  */
-function fakeSweeper(initial, options = {}) {
+function fakeSweeper(
+  initial: any,
+  options: { throwOnWake?: boolean; consumeOnWake?: boolean } = {},
+) {
   let clock = 1_000_000;
-  const timers = [];
-  const wakeCalls = [];
-  const warned = [];
+  const timers: any[] = [];
+  const wakeCalls: any[] = [];
+  const warned: any[] = [];
   const snapshots = { value: initial };
   /**
    * `options.consumeOnWake`（默认开）把真接线的另一半也模拟出来：**叫醒之后 runtime
@@ -462,14 +432,16 @@ function fakeSweeper(initial, options = {}) {
    * 用它断言"不再攒失败"是没有意义的（攒不攒取决于快照会不会变，而快照由投递决定）。
    * 需要失败梯子的用例显式关掉它（`throwOnWake`）。
    */
-  const consumeDue = (sessionId) => {
-    snapshots.value = snapshots.value.map((snapshot) => {
+  const consumeDue = (sessionId: any) => {
+    snapshots.value = snapshots.value.map((snapshot: any) => {
       if (snapshot.sessionId !== sessionId) return snapshot;
-      const entries = {};
-      for (const [id, entry] of Object.entries(snapshot.entries)) {
+      const entries: Record<string, any> = {};
+      // `snapshot.entries` 经 allowJs 推断落到 `unknown`；条目形状由本测试自己造，
+      // 标出 `Record<string, any>` 才能按下标读写与展开。
+      for (const [id, entry] of Object.entries(snapshot.entries as Record<string, any>)) {
         const reading = readDueIndex(entry);
-        entries[id] = reading.kind === 'due' && reading.target <= clock
-          ? { ...entry, dispatchedAt: clock }
+        entries[id] = reading.kind === 'due' && reading.target! <= clock
+          ? { ...(entry as object), dispatchedAt: clock }
           : entry;
       }
       return { sessionId, entries };
@@ -477,7 +449,7 @@ function fakeSweeper(initial, options = {}) {
   };
   const sweeper = createExpirySweeper({
     snapshots: () => snapshots.value,
-    wake: (sessionId) => {
+    wake: (sessionId: any) => {
       wakeCalls.push({ at: clock, sessionId });
       if (options.throwOnWake) throw new Error('resume 不通');
       if (options.consumeOnWake !== false) consumeDue(sessionId);
@@ -485,15 +457,15 @@ function fakeSweeper(initial, options = {}) {
     },
     wakeable: () => true,
     resolveScheduledAt: () => undefined,
-    warn: (message) => warned.push(String(message)),
+    warn: (message: any) => warned.push(String(message)),
     now: () => clock,
     // 假定时器：只记录到期时刻，由 `advance` 决定什么时候真的到。
-    setTimeout: (handler, delay) => {
+    setTimeout: (handler: any, delay: any) => {
       const entry = { at: clock + delay, handler };
       timers.push(entry);
       return entry;
     },
-    clearTimeout: (handle) => {
+    clearTimeout: (handle: any) => {
       const at = timers.indexOf(handle);
       if (at !== -1) timers.splice(at, 1);
     },
@@ -509,7 +481,7 @@ function fakeSweeper(initial, options = {}) {
    * 那一个定时器"，退避梯子一层都走不完（测试于是假绿：它以为等了 20s，其实只走了一步）。
    * 每轮之间让出一个宏任务，上一轮的 `reschedule` 才落在表里。
    */
-  const advance = async (ms, steps = 40) => {
+  const advance = async (ms: any, steps = 40) => {
     const endAt = clock + ms;
     for (let i = 0; i < steps; i += 1) {
       await flush();
@@ -526,7 +498,7 @@ function fakeSweeper(initial, options = {}) {
 }
 
 /** 一条已过期的条目（`consumed` 由 `dispatchedAt` 表达）。 */
-const dueEntry = (target, extra = {}) => ({ delivery: 'context', createdAt: target - 1, scheduledAt: target, ...extra });
+const dueEntry = (target: any, extra = {}) => ({ delivery: 'context', createdAt: target - 1, scheduledAt: target, ...extra });
 
 test('一次性提醒投完（索引被镜像成已消化）：扫描器不再攒失败、不告警', async () => {
   freshOwnershipDir();
@@ -689,7 +661,7 @@ test('读快照失败**不**清算退避（"读不到"不是"条目都消失了"
   const target = 900_000;
   let failing = false;
   let clock = 1_000_000;
-  const timers = [];
+  const timers: any[] = [];
   const wakeCalls = [];
   const sweeper = createExpirySweeper({
     snapshots: () => {
@@ -704,12 +676,12 @@ test('读快照失败**不**清算退避（"读不到"不是"条目都消失了"
     resolveScheduledAt: () => undefined,
     warn: () => undefined,
     now: () => clock,
-    setTimeout: (handler, delay) => {
+    setTimeout: (handler: any, delay: any) => {
       const entry = { at: clock + delay, handler };
       timers.push(entry);
       return entry;
     },
-    clearTimeout: (handle) => {
+    clearTimeout: (handle: any) => {
       const at = timers.indexOf(handle);
       if (at !== -1) timers.splice(at, 1);
     },
@@ -765,7 +737,7 @@ test('验收②·遗留数据：1.12.1 写下的无标记条目，最多白拉�
   // 1.12.1 的形态：日志里 create+dispatch 都写过了，sidecar 却只有裸的 `scheduledAt`。
   const { session } = seedDueReminder(sessionId, legacy);
   session.append('schedule/change', { version: 1, operation: 'dispatch', id: 'schedule-1' });
-  const boot = bootAssembly({ resume: (id) => new FakeAgent(id, session) });
+  const boot = bootAssembly({ resume: (id: any) => new FakeAgent({ id: id, session, splice: true, hostCtx: true }) });
   try {
     await boot.fiber;
     const first = await until(() => boot.resumeCalls.length >= 1, 3000);
@@ -791,7 +763,7 @@ test('验收③·every：dispatch 之后索引被推进到下一次，两次 occ
   // 并把日志里的记录推到下一次；索引必须跟着走，否则同一条 every 永远"到期未消化"。
   const everySeconds = 300;
   const { session } = seedDueReminder(sessionId, nonce, { kind: 'every', everySeconds, overdueMs: everySeconds * 1000 + 1000 });
-  const boot = bootAssembly({ resume: (id) => new FakeAgent(id, session) });
+  const boot = bootAssembly({ resume: (id: any) => new FakeAgent({ id: id, session, splice: true, hostCtx: true }) });
   try {
     await boot.fiber;
     const delivered = await until(() => deliveryOf(session, nonce).spliced.length >= 1, 4000);
@@ -819,7 +791,7 @@ test('验收①·同会话第二条：第一条投完不影响第二条被冷唤
   const { session } = seedDueReminder(sessionId, first);
   // `resume` 回调收到 `(sessionId, defs)`：假宿主把 defs 交给新建的 agent，它的
   // `ctx.tools.register` 才转发得回来——工具是**挂载时**注册在 agent.ctx 上的。
-  const boot = bootAssembly({ resume: (id, defs) => new FakeAgent(id, session, defs) });
+  const boot = bootAssembly({ resume: (id: any, defs: any) => new FakeAgent({ id: id, session, splice: true, hostCtx: true, toolSink: defs }) });
   try {
     await boot.fiber;
     const gotFirst = await until(() => deliveryOf(session, first).spliced.length === 1, 4000);
@@ -856,7 +828,7 @@ test('投递之后条目仍在索引里但不再算到期——"摘条目"不是
   const sessionId = 'session-keep-entry';
   const nonce = `KEEP-${Math.random().toString(36).slice(2, 8)}`;
   const { session } = seedDueReminder(sessionId, nonce);
-  const boot = bootAssembly({ resume: (id) => new FakeAgent(id, session) });
+  const boot = bootAssembly({ resume: (id: any) => new FakeAgent({ id: id, session, splice: true, hostCtx: true }) });
   try {
     await boot.fiber;
     assert.ok(await until(() => deliveryOf(session, nonce).spliced.length === 1, 4000));
