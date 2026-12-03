@@ -10,7 +10,7 @@ import { dueUserDecision, renderOneShotBatchFraming, UserScheduleRuntime } from 
 import { renderReminderFraming } from '@deepseek-ai/dsh-schedule';
 import { foldScheduleEventsLikeUpstream as foldScheduleEvents } from '../lib/user-tools.js';
 import { getPaused, recordPaused, recordOwnership } from '../lib/ownership-store.js';
-import { freshOwnershipDir } from './helpers/ownership-state.mjs';
+import { freshOwnershipDir } from './helpers/ownership-state.ts';
 
 const S = (over = {}) => ({
   id: 's1',

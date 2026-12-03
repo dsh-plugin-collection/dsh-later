@@ -22,7 +22,7 @@ import {
   MIN_OCCURRENCE_INTERVAL_SECONDS,
 } from '../lib/commands.js';
 import { getOwnership } from '../lib/ownership-store.js';
-import { freshOwnershipDir } from './helpers/ownership-state.mjs';
+import { freshOwnershipDir } from './helpers/ownership-state.ts';
 
 const NOW = Date.parse('2026-10-13T06:00:00.000Z');
 const TZ = 'Asia/Shanghai';

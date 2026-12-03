@@ -144,16 +144,18 @@ test('结构：三个 build 门禁都走 tests/helpers/staged-build.mjs，不再
   ];
   for (const name of files) {
     const body = read(join('tests', name));
+    // 扩展名跟着 tests 的 mjs→ts 迁移走：断言「import 了共享夹具」这件事，
+    // 不把某一代后缀钉死（否则每转一个文件就要改一次这条守卫）。
     assert.match(
       body,
-      /from '\.\/helpers\/staged-build\.mjs'/,
+      /from '\.\/helpers\/staged-build\.(?:mjs|ts)'/,
       `${name} 必须 import 共享夹具：暂存/环境口径只能有一处实现`,
     );
     // 只 import `canBuild` 等于「借了个判定、树还是自己搭的」：那正是分叉的入口。
     // 所以要求**真正拿机器**的导出（stage 树 / 跑构建）至少在 import 名单里出现一个。
     assert.match(
       body,
-      /import \{[^}]*\b(stageBuildableTree|runBuildIn)\b[^}]*\} from '\.\/helpers\/staged-build\.mjs'/,
+      /import \{[^}]*\b(stageBuildableTree|runBuildIn)\b[^}]*\} from '\.\/helpers\/staged-build\.(?:mjs|ts)'/,
       `${name} 只 import 了判定，没有用共享夹具 stage/跑构建 —— 暂存块还是自己那份`,
     );
     assert.doesNotMatch(
@@ -174,7 +176,10 @@ test('结构：三个 build 门禁都走 tests/helpers/staged-build.mjs，不再
     );
   }
   // 真正拿机器的那一处：helper 自己必须清两个开关并前置 .bin。
-  const helper = read('tests/helpers/staged-build.mjs');
+  const helper = readFileSync(
+    join(repoRoot, 'tests', 'helpers', 'staged-build.ts'),
+    'utf8',
+  );
   for (const token of ["DSH_LATER_RELINK: ''", "DSH_LATER_BUILD_FALLBACK: ''", 'node_modules/.bin']) {
     assert.ok(helper.includes(token), `helper 缺环境口径：${token}`);
   }

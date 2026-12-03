@@ -39,7 +39,7 @@ import {
 import { hostDicts, hostDictFor, hostFormat } from '../lib/locales/host.js';
 import { ScheduleInputError } from '@deepseek-ai/dsh-schedule';
 import { LOCALE_IDS } from '../lib/locales/locale-id.js';
-import { freshOwnershipDir } from './helpers/ownership-state.mjs';
+import { freshOwnershipDir } from './helpers/ownership-state.ts';
 
 /** 与 user-tools.ts 的 `enterHostLocale` 用法对齐：作用域包住整次调用。 */
 const CALLS = ['errToolPromptEmpty', 'errToolResumeNotFound', 'errToolUidInvalid'];

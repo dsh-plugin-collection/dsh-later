@@ -20,7 +20,7 @@ import { hasMessageInLog, messageIdOf, DELIVERY_CONFIRM_TIMEOUT_MS } from '../li
 // 没有走 `foldScheduleEventsCompat`——正是要在跨代上都核对本插件写入的事件能被折出来。
 import { allOwnership, recordOwnership } from '../lib/ownership-store.js';
 import { foldScheduleEventsLikeUpstream as foldScheduleEvents, foldUserState } from '../lib/user-tools.js';
-import { freshOwnershipDir } from './helpers/ownership-state.mjs';
+import { freshOwnershipDir } from './helpers/ownership-state.ts';
 
 freshOwnershipDir();
 

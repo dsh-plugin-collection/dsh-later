@@ -44,7 +44,7 @@ import { join } from 'node:path';
 import * as plugin from '../lib/index.js';
 import { getOwnership } from '../lib/ownership-store.js';
 import { readDueIndex } from '../lib/due.js';
-import { freshOwnershipDir } from './helpers/ownership-state.mjs';
+import { freshOwnershipDir } from './helpers/ownership-state.ts';
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 5));
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));

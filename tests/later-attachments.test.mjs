@@ -31,7 +31,7 @@ import {
   resetCacheForTests,
   sanitizeAttachments,
 } from '../lib/ownership-store.js';
-import { freshOwnershipDir } from './helpers/ownership-state.mjs';
+import { freshOwnershipDir } from './helpers/ownership-state.ts';
 
 /** 造一个宿主准入后的图片块（形状同 dsh-commands admitCommandAttachments 产物）。 */
 const IMG = (id = 'att-img-1') => ({

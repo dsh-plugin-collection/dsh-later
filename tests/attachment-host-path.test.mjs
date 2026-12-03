@@ -30,7 +30,7 @@ import {
   viewUserScheduleProjection,
 } from '../lib/projection.js';
 import { recordOwnership, recordPaused } from '../lib/ownership-store.js';
-import { freshOwnershipDir } from './helpers/ownership-state.mjs';
+import { freshOwnershipDir } from './helpers/ownership-state.ts';
 
 const atSchedule = {
   id: 'schedule-1',

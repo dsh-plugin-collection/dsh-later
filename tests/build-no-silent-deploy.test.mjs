@@ -16,7 +16,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { shouldRelink, RELINK_SKIP_NOTICE } from '../scripts/relink-policy.mjs';
-import { canBuild, runBuildIn } from './helpers/staged-build.mjs';
+import { canBuild, runBuildIn } from './helpers/staged-build.ts';
 
 const repoRoot = realpathSync(new URL('..', import.meta.url).pathname);
 const read = (rel) => readFileSync(join(repoRoot, rel), 'utf8');

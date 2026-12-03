@@ -30,7 +30,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { compileClientModule, findNode, makeHostRequire } from './helpers/settings-render-harness.mjs';
+import { compileClientModule, findNode, makeHostRequire } from './helpers/settings-render-harness.ts';
 import { loadTranspiled } from '../scripts/transpile-module.mjs';
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));

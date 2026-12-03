@@ -25,7 +25,7 @@ import assert from 'node:assert/strict';
 import { userScheduleCommands, parseScheduleInput } from '../lib/commands.js';
 import { hostDicts } from '../lib/locales/host.js';
 import { LOCALE_IDS } from '../lib/locales/locale-id.js';
-import { freshOwnershipDir } from './helpers/ownership-state.mjs';
+import { freshOwnershipDir } from './helpers/ownership-state.ts';
 
 /**
  * 判定「这门语言里混进了中文」。

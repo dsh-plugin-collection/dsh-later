@@ -2,7 +2,7 @@
  * 测试辅助：把所有权 sidecar 指到一次性临时目录，并提供标记/清空工具。
  *
  * **导入即生效**：本模块在加载时就把状态目录指向临时目录，因此任何
- * `import … from './helpers/ownership-state.mjs'` 的测试文件都不可能写到
+ * `import … from './helpers/ownership-state.ts'` 的测试文件都不可能写到
  * `~/.dsh/plugin-state/later`。
  *
  * 历史教训：此前要求调用方在导入 lib **之前**手动调用 `freshOwnershipDir()`，
@@ -15,10 +15,15 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { UserScheduleDelivery } from '../../src/domain.ts';
+// 指向 **lib 产物**而不是 `src/`：`src/` 与 `lib/` 是两份模块。若测试夹具从 `src/`
+// 导入、而被测代码从 `lib/` 导入，`resetCacheForTests()` 清的是**另一份**模块级缓存，
+// 残留状态就会跨用例串味（实测让 20+ 条断言红）。所以这里保留 `lib` 路径、靠同目录的
+// `ownership-store.d.ts` 提供类型（`lib/types/` 的声明按源码同名重定向，见该文件）。
 import { recordOwnership, resetCacheForTests } from '../../lib/ownership-store.js';
 
 /** 本进程当前持有的状态目录；换新时旧的立即删除。 */
-let currentDir = null;
+let currentDir: string | null = null;
 
 function dropCurrentDir() {
   if (!currentDir) return;
@@ -44,6 +49,10 @@ process.on('exit', dropCurrentDir);
 freshOwnershipDir();
 
 /** 在当前状态目录里标记一条用户所有权（等价于旧版写入伴生事件）。 */
-export function markOwnership(sessionId, id, delivery = 'context') {
+export function markOwnership(
+  sessionId: string,
+  id: string,
+  delivery: UserScheduleDelivery = 'context',
+): void {
   recordOwnership(sessionId, id, delivery);
 }

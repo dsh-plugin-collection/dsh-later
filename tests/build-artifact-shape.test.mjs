@@ -31,7 +31,7 @@ import {
   assertPerFileArtifact,
   HOST_INDEX_BYTE_CAP,
 } from '../scripts/build-artifact-shape.mjs';
-import { canBuild, disposeAll, stageBuildableTree } from './helpers/staged-build.mjs';
+import { canBuild, disposeAll, stageBuildableTree } from './helpers/staged-build.ts';
 
 const repoRoot = realpathSync(fileURLToPath(new URL('..', import.meta.url)));
 const read = (rel) => readFileSync(join(repoRoot, rel), 'utf8');

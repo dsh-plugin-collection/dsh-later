@@ -30,7 +30,7 @@ import {
   applyUserScheduleProjection,
   viewUserScheduleProjection,
 } from '../lib/projection.js';
-import { freshOwnershipDir } from './helpers/ownership-state.mjs';
+import { freshOwnershipDir } from './helpers/ownership-state.ts';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resetCacheForTests } from '../lib/ownership-store.js';
 

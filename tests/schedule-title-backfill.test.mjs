@@ -33,7 +33,7 @@ import { decodeRecordTolerant, deriveScheduleTitle, SCHEDULE_TITLE_MAX } from '.
 import { __decodeScheduleChangeCompatForTest as decodeChange } from '../lib/projection.js';
 import { foldUserState } from '../lib/user-tools.js';
 import { applyUserScheduleProjection, initUserScheduleProjection } from '../lib/projection.js';
-import { freshOwnershipDir } from './helpers/ownership-state.mjs';
+import { freshOwnershipDir } from './helpers/ownership-state.ts';
 
 const FAR_FUTURE = '2999-01-01T06:00:00.000Z';
 

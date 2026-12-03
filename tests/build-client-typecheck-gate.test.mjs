@@ -32,7 +32,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { canBuild, disposeAll, stageBuildableTree } from './helpers/staged-build.mjs';
+import { canBuild, disposeAll, stageBuildableTree } from './helpers/staged-build.ts';
 
 const root = realpathSync(fileURLToPath(new URL('..', import.meta.url)));
 const read = (rel) => readFileSync(join(root, rel), 'utf8');

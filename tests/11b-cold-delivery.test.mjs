@@ -46,7 +46,7 @@ import { join } from 'node:path';
 import * as plugin from '../lib/index.js';
 import { resolveScheduledAtFromLog } from '../lib/expiry-sweeper.js';
 import { listOwnershipSnapshots } from '../lib/ownership-store.js';
-import { freshOwnershipDir } from './helpers/ownership-state.mjs';
+import { freshOwnershipDir } from './helpers/ownership-state.ts';
 
 // ── 基础假件 ────────────────────────────────────────────────────────────────
 

@@ -21,7 +21,7 @@ import {
   userSchedulePause,
 } from '../lib/user-tools.js';
 import { getOwnership } from '../lib/ownership-store.js';
-import { freshOwnershipDir } from './helpers/ownership-state.mjs';
+import { freshOwnershipDir } from './helpers/ownership-state.ts';
 
 let seq = 0;
 class FakeSession {

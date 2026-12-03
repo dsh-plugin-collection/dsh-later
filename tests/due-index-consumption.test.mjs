@@ -54,7 +54,7 @@ import {
   recordOwnership,
 } from '../lib/ownership-store.js';
 import { readDueIndex } from '../lib/due.js';
-import { freshOwnershipDir } from './helpers/ownership-state.mjs';
+import { freshOwnershipDir } from './helpers/ownership-state.ts';
 
 // ── 基础假件 ────────────────────────────────────────────────────────────────
 

@@ -36,7 +36,7 @@ import {
   sanitizeAttachments,
 } from '../lib/ownership-store.js';
 import { serializeScheduleView } from '../lib/user-tools.js';
-import { freshOwnershipDir } from './helpers/ownership-state.mjs';
+import { freshOwnershipDir } from './helpers/ownership-state.ts';
 
 const read = (rel) => readFileSync(new URL(`../src/${rel}`, import.meta.url), 'utf8');
 

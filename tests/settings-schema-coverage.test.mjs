@@ -39,7 +39,7 @@ import {
   findNode,
   makeHostRequire,
   writableFieldKeys,
-} from './helpers/settings-render-harness.mjs';
+} from './helpers/settings-render-harness.ts';
 
 /** 一个恒 ready、可写的设置 namespace（卡片的三条早退里只有 ready 会渲染出字段）。 */
 function readyScope(value = {}) {

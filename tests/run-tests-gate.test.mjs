@@ -81,7 +81,11 @@ test('零匹配必须 throw（这是本 issue 的全部意义，别改成「返�
 });
 
 test('helpers/ 里的共享夹具不会被当成测试文件收进来', () => {
-  assert.equal(existsSync(join(root, 'tests', 'helpers', 'ownership-state.mjs')), true, '夹具本体要在');
+  // 扩展名随 tests 的 mjs→ts 迁移变化，这里按后缀不敏感地判断「夹具本体在」：
+  // 迁移进行中（部分还是 .mjs）与迁移完成后都成立，不会每转一个文件就红一次。
+  const helperOnDisk = ['ownership-state.ts', 'ownership-state.mjs']
+    .some((name) => existsSync(join(root, 'tests', 'helpers', name)));
+  assert.equal(helperOnDisk, true, '夹具本体要在（扩展名随 TS 迁移变化）');
   assert.throws(() => expandTestFiles('tests/helpers/*.test.mjs', root), NoTestFilesError);
   assert.ok(
     expandTestFiles('tests/**/*.test.mjs', root).every((f) => !f.includes('/helpers/')),

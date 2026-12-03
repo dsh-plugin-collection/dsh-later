@@ -29,7 +29,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { existsSync as exists } from 'node:fs';
 import { loadTranspiled } from '../scripts/transpile-module.mjs';
-import { compileClientModule, findNode, makeHostRequire } from './helpers/settings-render-harness.mjs';
+import { compileClientModule, findNode, makeHostRequire } from './helpers/settings-render-harness.ts';
 
 const repoRoot = new URL('..', import.meta.url).pathname;
 const canTranspile = exists(join(repoRoot, 'node_modules/esbuild'));

@@ -18,7 +18,7 @@ import {
   userScheduleList,
 } from '../lib/user-tools.js';
 import { OWNED_EVENT } from '../lib/domain.js';
-import { freshOwnershipDir, markOwnership } from './helpers/ownership-state.mjs';
+import { freshOwnershipDir, markOwnership } from './helpers/ownership-state.ts';
 import { allOwnership, findScheduleIdByUid, getOwnership, hasOwnership } from '../lib/ownership-store.js';
 
 /** 极简假 Session：支持 events/header/append。 */

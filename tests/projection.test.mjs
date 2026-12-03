@@ -12,7 +12,7 @@ import {
 } from '../lib/projection.js';
 import { OWNED_EVENT } from '../lib/domain.js';
 import { recordOwnership, recordPaused } from '../lib/ownership-store.js';
-import { freshOwnershipDir, markOwnership } from './helpers/ownership-state.mjs';
+import { freshOwnershipDir, markOwnership } from './helpers/ownership-state.ts';
 
 /** 构造一条 schedule/change create 事件（与 dsh-schedule 完全兼容）。 */
 function createEvent(schedule, seq = 0) {
