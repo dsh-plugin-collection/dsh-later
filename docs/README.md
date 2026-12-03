@@ -15,10 +15,10 @@
 
 | 文档 | 内容 |
 |---|---|
-| [architecture.md](./architecture.md) | 总体架构、数据流、调度器、目录结构 |
+| [architecture.md](./architecture.md) | 总体架构、数据流、调度器、目录结构（树由 `tests/docs-architecture-tree.test.ts` 与 `src/` 双向对齐） |
 | [technical/01-architecture-overview.md](./technical/01-architecture-overview.md) | 技术架构总览：包结构、依赖关系、加载顺序、性能预算 |
-| [technical/02-data-model.md](./technical/02-data-model.md) | 数据模型（事件日志 Schema） |
-| [technical/03-api-reference.md](./technical/03-api-reference.md) | API 参考：模块导出面、工具 schema、命令载荷 |
+| [technical/02-data-model.md](./technical/02-data-model.md) | 数据模型：事件日志 Schema + sidecar 存储（路径/格式 v1-v3）+ 投影 `stateVersion: 5` 契约 |
+| [technical/03-api-reference.md](./technical/03-api-reference.md) | API 参考：工具 schema、内部函数、时间工具、错误码、跨插件导出面与 facet |
 | [design-decisions.md](./design-decisions.md) | 关键设计决策与取舍（source 字段、slash 通道、fork 隔离、注入防护、facet 归属） |
 | [notes/dock-stack-contract.md](./notes/dock-stack-contract.md) | dock 栈位置契约：为什么不借邻居私有钩子 |
 | [upgrade-0.1.7-runbook.md](./upgrade-0.1.7-runbook.md) | 内核 0.1.5-rc.3 → 0.1.7-rc.2 的升级执行手册（历史 runbook） |
