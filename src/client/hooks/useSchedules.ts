@@ -15,6 +15,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ClientSchedule, CreateCommandPayload } from '../types.js';
 import type { CommandOutcome } from '../command-outcome.js';
 import { detectTimeZone } from '../../time-utils.js';
+import { epochFromLocal } from '../../smart-window.js';
 import {
   appendPending,
   readPending,
@@ -54,6 +55,124 @@ const createLine = (input: CreateCommandPayload): string => {
   return `/user-schedule-create ${JSON.stringify(body)}`;
 };
 const deleteLine = (id: string): string => `/user-schedule-delete ${JSON.stringify({ id })}`;
+
+/* ── 本地暂存 ↔ 投影对账 ───────────────────────────────────────────────────
+ *
+ * ## 为什么不能用 prompt 文本判「已同步」
+ *
+ * 旧判据是 `new Set(schedules.map((s) => s.prompt))`：投影里出现过同 prompt 就当
+ * 这条暂存已经同步、从 localStorage 删掉。它错在**把弱关联当身份**——
+ * 「喝水」+30m 与「喝水」+2h 的 prompt 逐字相同，前者被投影看见，后者也被判已同步
+ * 而静默删除。删掉的那条如果还在等重投，用户的提醒就**永久消失且不报错**。
+ *
+ * ## 为什么也不用宿主回执里的 id
+ *
+ * 理想判据是 `user_schedule_create` 的宿主回执带新建 schedule id，客户端按 id 对账。
+ * **宿主没有这条通道**，证据在三层，一层比一层上游：
+ *  1. `@deepseek-ai/dsh-commands` 的 `normalizeResult`（`lib/index.js:184-204`）：success
+ *     分支**只保留** `kind` / `text` / `sourceEventSeq`，handler 返回的 schedule id 在
+ *     这里就被结构性丢弃；
+ *  2. 同文件的 `settle()`（`:340-351`）：回给调用方的是 `{commandId, result}`，其中
+ *     `commandId` 是 `command/run`/`command/done` 的**配对 id**（`cmd-<token>-<seq>`，
+ *     见 `:333` `mintCommandId()`），不是 schedule id；
+ *  3. 真正的根因层在更上游——`@deepseek-ai/dsh-api-session-controller` 的
+ *     `async command(line)`（`lib/client.js`）把整个 `CommandExecution` 压成
+ *     `{matched: result.value !== void 0}`，连 `commandId` 都到不了客户端；
+ *     契约类型同口径：`lib/types/client/contract/session.d.ts:169-175`。
+ * 所以判据只能从**载荷**反推身份。
+ *
+ * ## 判据（按载荷种类分支，两类来源不同，可靠性也不同）
+ *
+ * - `at`（绝对时刻）：载荷里的 `date`/`time`/`time_zone` 经 `epochFromLocal` 能算出
+ *   与宿主**逐位相同**的 UTC 瞬时（宿主走 `formatFourDigitYearInstant` =
+ *   `new Date(epoch).toISOString()`，本模块的 `epochFromLocal` 与内核同为
+ *   「候选偏移里取字段完全吻合的较小瞬点」，见 smart-window 的注释），所以对
+ *   `scheduled_at` 做**精确字符串相等**。这一类**不依赖宿主时钟**，是最稳的一半。
+ * - `after`（相对延时）：载荷只有 `after_seconds`，而宿主的 `scheduled_at` =
+ *   宿主 `Date.now()` + afterSeconds。宿主创建时刻**无法预知**（暂存可能离线躺几天，
+ *   重投发生在任意时刻），所以只能给一条**单边下界**：投影项的 `scheduled_at` 不得早于
+ *   「本暂存落盘时刻 + afterSeconds」——宿主创建必然晚于我们那次被拒，这是真不变式。
+ *   容差 {@link PENDING_SYNC_TOLERANCE_MS} 吸收浏览器与宿主进程之间的时钟偏差，
+ *   **不是**对一个猜测值的宽容。
+ *
+ * ## 剩余失效面（如实列出，不要假装解决了）
+ *
+ * 1. **同 prompt + 同 after_seconds 的两次创建**：客户端可见数据里没有任何字段能分开
+ *    它们（这正是没有 id 回执的直接后果）。此时只清掉与投影条数相同的那几条
+ *    （{@link remainingPendingAfterSync} 的**一对一配对**），多出来的保留。
+ * 2. **下界挡不住的「后建同名同延时」**：暂存 10:00 落盘、14:00 用户又手动建了一条
+ *    同名同延时的，那条的 `scheduled_at` 也满足下界，暂存会被误清。`at` 类不受此影响
+ *    （精确相等），这是 `at` 判据对 `after` 的补偿。
+ * 3. **错判方向刻意偏向「保留」**：误留不会丢数据（下一次投递被受理时
+ *    {@link consumePending} 才是权威清理点）；误清才会静默丢失。所以任何不确定情形
+ *    一律返回「未同步」。
+ */
+
+/**
+ * `after` 类对账的容差（毫秒）。
+ *
+ * 取 10s：它吸收的是「浏览器时钟 vs 宿主进程时钟」的偏差，以及一次进程内写 sidecar
+ * 的毫秒级抖动。宿主与客户端通常同在用户机器上，10s 已远大于实测偏差；
+ * **不要**把它当「往返延迟预算」调小到几百毫秒——那会把正常的时钟偏差变成误清。
+ */
+export const PENDING_SYNC_TOLERANCE_MS = 10_000;
+
+/** `at` 载荷换算出的宿主 UTC 瞬时文本；墙钟不存在（夏令时跳过）时 undefined。 */
+function expectedAtInstant(at: NonNullable<CreateCommandPayload['at']>): string | undefined {
+  const epoch = epochFromLocal(at.date, at.time, at.time_zone);
+  if (epoch === undefined || Number.isNaN(epoch)) return undefined;
+  return new Date(epoch).toISOString();
+}
+
+/**
+ * 一条本地暂存能否对上投影里的某条任务。
+ *
+ * 判据是**纯函数**，与渲染无关：抽出公开导出是为了让对账逻辑能被直接执行断言
+ * （`tests/client-pending-identity.test.ts`），而不是靠读源码正则猜。
+ */
+export function pendingMatchesSchedule(pending: PendingSchedule, schedule: ClientSchedule): boolean {
+  // 宿主在 `createAfterScheduleRecord` / `createAtScheduleRecord` 里对 prompt 做了
+  // `trim()` 后落库，所以这里也必须按 trim 后比较，否则结尾空格会让真匹配落空。
+  if (pending.payload.prompt.trim() !== schedule.prompt.trim()) return false;
+  const at = pending.payload.at;
+  if (at !== undefined) return schedule.scheduled_at === expectedAtInstant(at);
+  const afterSeconds = pending.payload.after_seconds;
+  if (afterSeconds === undefined) return false;
+  // 相对延时在两处 wire 上都叫 `after_seconds`；暂停项带的是**原间隔**（见
+  // `pausedWireItemOf` 的 `originalAfterSeconds ?? remainingSeconds`），所以口径一致。
+  if (schedule.after_seconds !== afterSeconds) return false;
+  const projectedAt = Date.parse(schedule.scheduled_at);
+  if (Number.isNaN(projectedAt)) return false;
+  return projectedAt >= pending.createdAt + afterSeconds * 1000 - PENDING_SYNC_TOLERANCE_MS;
+}
+
+/**
+ * 从暂存队列里筛出「投影已经能证明它到了」的那些，返回**应保留的**部分。
+ *
+ * 一对一配对：每条投影项最多认领一条暂存。没有这条，N 条暂存会被**同一条**投影项
+ * 全部判成已同步（同 prompt + 同延时窗口时正是这个形状），等于把「批量误清」
+ * 从判据层又请了回来。
+ */
+export function remainingPendingAfterSync(
+  pending: readonly PendingSchedule[],
+  schedules: readonly ClientSchedule[],
+): PendingSchedule[] {
+  const claimed: boolean[] = schedules.map(() => false);
+  const remaining: PendingSchedule[] = [];
+  for (const item of pending) {
+    let matched = -1;
+    for (let index = 0; index < schedules.length; index += 1) {
+      if (claimed[index] === true) continue;
+      if (pendingMatchesSchedule(item, schedules[index]!)) {
+        matched = index;
+        break;
+      }
+    }
+    if (matched >= 0) claimed[matched] = true;
+    else remaining.push(item);
+  }
+  return remaining;
+}
 
 export interface UseSchedulesResult {
   /** 当前草稿。 */
@@ -207,20 +326,17 @@ export function useSchedules(inject: UseSchedulesInject): UseSchedulesResult {
     [bumpPending],
   );
 
-  // 清理已同步的本地暂存（投影中已见的 prompt 视为已同步）。
-  const syncedPrompts = useMemo(() => {
-    return new Set(schedules.map((item) => item.prompt));
-  }, [schedules]);
-
   useEffect(() => {
     const pending = pendingRef.current;
     if (pending.length === 0) return;
-    const remaining = pending.filter((item) => !syncedPrompts.has(item.payload.prompt));
+    // 判据本身抽成纯函数（`remainingPendingAfterSync`），这里只保留副作用顺序：
+    // 先算 → 有变化才写盘 → 再 bump。与旧实现逐行同序，改的只有判据口径。
+    const remaining = remainingPendingAfterSync(pending, schedules);
     if (remaining.length === pending.length) return;
     pendingRef.current = remaining;
     writePending(remaining);
     bumpPending();
-  }, [syncedPrompts, bumpPending]);
+  }, [schedules, bumpPending]);
 
   /**
    * 网络恢复：**只负责「提醒该重投了」**（版本号 +1），不自己投。
