@@ -72,6 +72,11 @@ dsh-later/
 │   ├── user-tools.ts             # user_schedule_create / list / delete / edit + 投递 fold
 │   ├── commands.ts               # 客户端↔宿主变更通道（slash command）
 │   ├── schedule-parser.ts        # 时间文法解析（纯函数，不碰 I/O 与运行时）
+│   ├── upstream-compat.ts        # 兼容层再导出门面（实现按读者拆在下面三个模块）
+│   ├── kernel-matrix.ts          # 代次台账与 peer 范围推导（读者是脚本与护栏测试）
+│   ├── session-surface.ts        # Session 读取器与 root agent 判定
+│   ├── kernel-version.ts         # 内核版本探测（解析 / 比较 / 上溯取版本）
+│   ├── locale-format.ts          # 占位符替换 + 按 locale 取字典（零依赖，三套共用）
 │   ├── projection.ts             # userSchedules 投影 fold（fork 隔离 + wire 契约）
 │   ├── runtime.ts                # 用户提醒调度器（武装 timer / 到期 dispatch / followup / 投递分流）
 │   ├── delivery.ts               # 投递方式分流（followup vs steer）
@@ -92,7 +97,8 @@ dsh-later/
 │       ├── useSchedT.ts          # 跟随宿主 locale 的文案 hook
 │       ├── useCountdown.ts       # 1s tick
 │       ├── useScheduleSummary.ts # 摘要订阅
-│       ├── session-presence.ts   # 侧栏会话行状态点
+│       ├── session-presence.ts   # 侧栏会话行状态点入口（组装下面 presence/ 四模块）
+│       ├── presence/             # host-dom.ts · badge.ts · hover-card.ts · drift.ts
 │       ├── local-store.ts        # localStorage 暂存（面板草稿兜底）
 │       ├── primitives-compat.ts  # primitives 能力探测（旧宿主回退）
 │       ├── types.ts / runtime-augment.d.ts

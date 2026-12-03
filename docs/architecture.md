@@ -61,12 +61,18 @@ dsh-later/
 │   ├── schedule-parser.ts    # 时间文法解析（纯函数；`/schedule`/`/later` 的一句写法 → 1..N 个时刻）
 │   ├── smart-window.ts       # 智能时段计算（纯函数，host/client 共享）
 │   ├── time-utils.ts         # 时间格式化（纯函数，host/client 共享；相对/绝对时间支持 zh/en）
+│   ├── locale-format.ts      # 占位符替换 + 按 locale 取字典（零依赖，三套字典共用）
+│   ├── upstream-compat.ts    # 兼容层的**再导出门面**（实现已按读者拆到下面三个模块）
+│   ├── kernel-matrix.ts      # 代次台账与 peer 范围推导（读者：sync-peer-matrix 脚本与代次护栏测试）
+│   ├── session-surface.ts    # Session 读取器与 root agent 判定（运行期每次 fold/投递都走这一半）
+│   ├── kernel-version.ts     # 内核版本探测（解析 / 比较 / 按入口上溯取 package.json 版本）
 │   └── client/
 │       ├── index.tsx         # 浏览器入口：input.right / input.dock 两个插槽注册 + 命令通道
 │       ├── styles.ts         # ss- 命名空间组件样式（走宿主 --dsw-* / --dsh-composer-* 变量）+ dock 编辑样式
 │       ├── strings.ts        # 双语微文案字典（zh/en 键集一致）+ format 占位符
 │       ├── useSchedT.ts      # 跟随宿主 locale 的文案 hook（useSyncExternalStore）
-│       ├── session-presence.ts # 侧栏会话行状态点（消费 schedule-summary-store；源头是 userSchedules 投影）
+│       ├── session-presence.ts # 侧栏会话行状态点的**入口**（badge / 悬浮卡片 / 漂移自检的组装）
+│       ├── presence/         # 上述三件职责的实现：host-dom / badge / hover-card / drift
 │       └── components/       # SchedButton / SchedPanel / ScheduleDock（含行内编辑）/ TaskList / SchedulerSettingsCard
 ├── tests/                    # 单元 + 集成测试（node:test，含 runtime 决策、投影形状回归、delivery 分流）
 ├── build.mjs                 # tsc(host) + 客户端类型检查 + esbuild(client)；部署策略见 build-fallback/relink 两个策略文件
