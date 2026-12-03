@@ -80,6 +80,11 @@ export interface FakeAgentOptions {
   hostCtx?: boolean;
   /** `hostCtx: true` 时 `tools.register` 的落点表（缺省新建一张）。 */
   toolSink?: Map<string, unknown>;
+  /**
+   * 回写 `user/message` 的延迟（毫秒）。用来把「送达确认」的窗口拉长，
+   * 以检验并发不变量（`delivery` 的未确认/迟到确认用例）。
+   */
+  echoDelayMs?: number;
 }
 
 /**
@@ -119,11 +124,19 @@ export class FakeAgent {
    * `session` 也是可替换的，桩件保持同一行为。
    */
   session: FakeSession;
+  /** followup 入参台账（`followups` 是同一数组的历史别名）。 */
   readonly messages: FakeMessage[];
+  /** steer 入参台账（`steers` 是同一数组的历史别名）。 */
   readonly steered: FakeMessage[];
+  /** `messages` 的别名：`delivery` / `11b` 等历史文件按这个名字断言。 */
+  readonly followups: FakeMessage[];
+  /** `steered` 的别名：同上。 */
+  readonly steers: FakeMessage[];
   readonly ctx: Record<string, unknown>;
   readonly echoIntoSession: boolean;
   readonly spliceIntoSession: boolean;
+  /** `echo` 的延迟毫秒数；0 表示当场写。 */
+  readonly echoDelayMs: number;
   /** 生命周期镜像（`running` / `idle`）。测试可写，释放判据读它。 */
   status: string;
 
@@ -132,21 +145,29 @@ export class FakeAgent {
     this.session = options.session ?? new FakeSession();
     this.echoIntoSession = options.echo ?? false;
     this.spliceIntoSession = options.splice ?? false;
+    this.echoDelayMs = options.echoDelayMs ?? 0;
     this.status = options.status ?? 'idle';
     this.ctx =
       options.ctx ?? (options.hostCtx ? makeHostAgentCtx(options.toolSink) : {});
     this.messages = [];
     this.steered = [];
+    this.followups = this.messages;
+    this.steers = this.steered;
   }
 
   /** 把消息回写成会话里的 `user/message`（仅供送达确认路径）。 */
   #echo(message: FakeMessage): void {
-    this.session.append('user/message', {
-      content: message.content,
-      source: { kind: 'user' },
-      role: 'user',
-      id: message.id,
-    });
+    const write = (): void => {
+      this.session.append('user/message', {
+        content: message.content,
+        source: { kind: 'user' },
+        role: 'user',
+        id: message.id,
+      });
+    };
+    // `echoDelayMs > 0` 时延后写：把确认窗口拉长，检验并发下不会误判「已确认」。
+    if (this.echoDelayMs > 0) setTimeout(write, this.echoDelayMs);
+    else write();
   }
 
   /** 内核投递原语：先 `agent/inbox/spliced`（`inserted` 是那条 user message），再 `user/message`。 */

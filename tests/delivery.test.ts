@@ -21,64 +21,18 @@ import { hasMessageInLog, messageIdOf, DELIVERY_CONFIRM_TIMEOUT_MS } from '../li
 import { allOwnership, recordOwnership } from '../lib/ownership-store.js';
 import { foldScheduleEventsLikeUpstream as foldScheduleEvents, foldUserState } from '../lib/user-tools.js';
 import { freshOwnershipDir } from './helpers/ownership-state.ts';
+import { FakeAgent, asAgent } from './helpers/fake-agent.ts';
+import { FakeSession, asSession } from './helpers/fake-session.ts';
 
 freshOwnershipDir();
 
 /** 假 Session：`append` 会**回写 events**（这是确认逻辑能观测到的前提）。 */
-class FakeSession {
-  constructor(seed = []) {
-    this.header = { seedLength: 0 };
-    this.events = seed;
-    this.sessionId = 'session-delivery';
-  }
-  ownEvents() {
-    return this.events;
-  }
-  append(type, data) {
-    const seq = this.events.length;
-    this.events.push({ type, seq, time: Date.now(), data });
-  }
-}
+// 假件已收到 `tests/helpers/`（FakeSession / FakeAgent 各只此一份）。
+// 本文件的关键差异都在共享桩件的开关上：
+//  - `echo: true`（默认）= 投递写 `user/message`（「真的进了日志」）；false = 只记账
+//  - `echoDelayMs > 0` = 延迟写入，用来把确认窗口拉长、检验并发不变量
 
-/**
- * 假 Agent，三种投递各自记账。
- *
- * `echoes: true` 时投递会写一条 `user/message`（模拟「真的进了日志」）；
- * 否则只记账不写日志（模拟「投出去了但没落到日志」= 未确认）。
- * `echoDelayMs > 0` 时延迟写入，用来把确认窗口拉长、以检验并发不变量。
- */
-class FakeAgent {
-  constructor(session, { echoes = true, echoDelayMs = 0 } = {}) {
-    this.id = 'agent-delivery';
-    this.session = session;
-    this.echoes = echoes;
-    this.echoDelayMs = echoDelayMs;
-    this.followups = [];
-    this.steers = [];
-  }
-  followup(message) {
-    this.followups.push(message);
-    this.#echo(message);
-  }
-  steer(message) {
-    this.steers.push(message);
-    this.#echo(message);
-  }
-  #echo(message) {
-    if (!this.echoes) return;
-    const write = () =>
-      this.session.append('user/message', {
-        content: message.content,
-        source: { kind: 'user' },
-        role: 'user',
-        id: message.id,
-      });
-    if (this.echoDelayMs > 0) setTimeout(write, this.echoDelayMs);
-    else write();
-  }
-}
-
-function fakeCtx(agent) {
+function fakeCtx(agent: any) {
   return {
     sessions: { flush: async () => true },
     agents: { get: () => agent, roots: () => [agent] },
@@ -115,13 +69,13 @@ function setup({ echoes = true, settings = {} } = {}) {
   ]);
   session.header.id = sessionId;
   recordOwnership(sessionId, record.id, 'user', uid);
-  const agent = new FakeAgent(session, { echoes });
+  const agent = new FakeAgent({ id: 'agent-delivery', session, echo: echoes });
   const runtime = new UserScheduleRuntime(fakeCtx(agent), agent, () => settingsOf(settings));
   return { session, agent, runtime, uid, sessionId, record };
 }
 
-const dispatches = (session) =>
-  session.events.filter((e) => e.type === 'schedule/change' && e.data.operation === 'dispatch');
+const dispatches = (session: any) =>
+  session.events.filter((e: any) => e.type === 'schedule/change' && e.data.operation === 'dispatch');
 
 test('delivery：hasMessageInLog 能按 message id 命中日志', () => {
   const session = new FakeSession([
@@ -221,7 +175,7 @@ test('插话：确认窗口里记录必须已经出列（双投递的根因）',
   // 落在确认窗口内部：模拟 peer 此刻 fold 同一份日志。
   await new Promise((resolve) => setTimeout(resolve, 60));
   const during = foldUserState(session);
-  const stillActive = during.folded.active.some((record) => record.id === 'schedule-1');
+  const stillActive = during.folded.active.some((record: any) => record.id === 'schedule-1');
 
   await pending;
   assert.equal(
@@ -252,9 +206,13 @@ test('插话：未确认 + keep → 立即出列并补偿重挂，端态是「�
 
   // uid 跨换 id 保留，且**只对应一条**所有权：旧条目必须撤掉，否则
   // findScheduleIdByUid 会命中已派发的旧 id，用户下一次操作直接 schedule_not_found。
-  const byUid = Object.entries(allOwnership(sessionId)).filter(([, entry]) => entry.uid === uid);
+  // `allOwnership` 经 allowJs 从 `lib/` 推断，`Object.entries` 在这条链上落到
+  // `[string, unknown][]`（emit 丢了 `Readonly<Record<string, OwnedEntry>>`）。
+  // 条目只用来读 uid，标出具体形状即可。
+  const ownedEntries = Object.entries(allOwnership(sessionId)) as Array<[string, { uid?: string }]>;
+  const byUid = ownedEntries.filter(([, entry]) => entry.uid === uid);
   assert.equal(byUid.length, 1, `同一 uid 残留 ${byUid.length} 条所有权`);
-  assert.equal(byUid[0][0], active[0].id, 'uid 应指向那条活动的新记录');
+  assert.equal(byUid[0]![0], active[0]!.id, 'uid 应指向那条活动的新记录');
 });
 
 test('插话：未确认 + discard → 保持旧语义写出列标记', async () => {
@@ -313,7 +271,7 @@ test('插话：确认窗口内反复重驱也不双投递（dispatch 互斥回�
   recordOwnership(sessionId, record.id, 'user', uid);
 
   // echo 延迟，让确认窗口足够长，给重驱留出插入机会
-  const agent = new FakeAgent(session, { echoes: true, echoDelayMs: 60 });
+  const agent = new FakeAgent({ id: 'agent-delivery', session, echo: true, echoDelayMs: 60 });
   const runtime = new UserScheduleRuntime(fakeCtx(agent), agent, () => settingsOf());
 
   const pending = runtime.steerById(uid);
