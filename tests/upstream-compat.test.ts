@@ -32,18 +32,18 @@ import { Config } from '../lib/index.js';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 /** 0.1.1 形状：.events 数组 + header.seedLength（无 ownEvents / inheritedEventCount）。 */
-function legacySession(events, seedLength = 0) {
+function legacySession(events: any, seedLength = 0) {
   return {
     header: { id: 'session-legacy', seedLength },
     events,
-    append(type, data) {
+    append(type: any, data: any) {
       this.events.push({ type, data, seq: this.events.length, time: Date.now() });
     },
   };
 }
 
 /** 0.1.2 形状：ownEvents() + inheritedEventCount。 */
-function modernSession(events, inheritedEventCount = 0) {
+function modernSession(events: any, inheritedEventCount = 0) {
   const log = [...events];
   return {
     header: { id: 'session-modern' },
@@ -51,14 +51,14 @@ function modernSession(events, inheritedEventCount = 0) {
     ownEvents() {
       return log;
     },
-    append(type, data) {
+    append(type: any, data: any) {
       log.push({ type, data, seq: log.length, time: Date.now() });
     },
   };
 }
 
 /** 合法 schedule/change create 事件（严格解码：荷载仅 version/operation/schedule）。 */
-function createChangeEvent(id) {
+function createChangeEvent(id: any) {
   const now = Date.now();
   // 走 compat 包装器：0.1.7 的 create*Record 需要 title，由包装器按 prompt 派生。
   const schedule = createAfterScheduleRecord(id, 'x', 3600, now);
@@ -86,7 +86,7 @@ function createChangeEvent(id) {
  */
 const PRE_TAGS = { alpha: 0, beta: 1, rc: 2 };
 
-function parseVer(v) {
+function parseVer(v: any) {
   const [core, pre = ''] = v.split('-');
   const [major, minor, patch] = core.split('.').map(Number);
   const m = /^([a-z]+)(?:\.(\d+))?$/.exec(pre);
@@ -95,17 +95,18 @@ function parseVer(v) {
     major,
     minor,
     patch,
-    tagRank: PRE_TAGS[m[1]] ?? -1,
+    // `m[1]` 在 noUncheckedIndexedAccess 下是 string | undefined；PRE_TAGS 只认三个标签。
+    tagRank: PRE_TAGS[(m[1] ?? '') as keyof typeof PRE_TAGS] ?? -1,
     pre: m[2] === undefined ? 0 : Number(m[2]),
     hasPre: true,
   };
 }
 
 /** a > b 时返回 true。 */
-function verGt(a, b) {
+function verGt(a: any, b: any) {
   const x = parseVer(a);
   const y = parseVer(b);
-  for (const k of ['major', 'minor', 'patch']) {
+  for (const k of ['major', 'minor', 'patch'] as const) {
     if (x[k] !== y[k]) return x[k] > y[k];
   }
   // 正式版 > 预发布版
@@ -117,7 +118,7 @@ function verGt(a, b) {
 }
 
 /** `^major.minor.patch(-pre)` 是否覆盖 `version`。 */
-function caretCovers(range, version) {
+function caretCovers(range: any, version: any) {
   const m = /^\^(\d+\.\d+\.\d+(?:-rc\.\d+)?)$/.exec(range.trim());
   if (m === null) return false;
   const lo = parseVer(m[1]);
@@ -139,13 +140,13 @@ function caretCovers(range, version) {
  * 独立重算某代的排他上界。**故意不复用实现里的同名逻辑** —— 测试拿实现算期望值，
  * 实现写错时测试会跟着一起错（这类"自我确认的守卫"本仓已经吃过一次教训）。
  */
-function expectedCeiling(id) {
-  const [major, minor, patch] = id.split('-')[0].split('.').map((part) => Number(part));
+function expectedCeiling(id: any) {
+  const [major, minor, patch] = id.split('-')[0].split('.').map((part: any) => Number(part));
   return `${major}.${minor}.${patch + 1}-0`;
 }
 
 /** `>=<floor> <ceiling>` 单条款判定，含预发布（semver §11，用本仓比较器）。 */
-function clauseSatisfied(clause, version) {
+function clauseSatisfied(clause: any, version: any) {
   const m = /^>=(\S+) <(\S+)$/.exec(clause.trim());
   if (m === null) return false;
   return (versionAtLeast(version, m[1]) ?? false) && (compareVersions(version, m[2]) ?? 1) < 0;
@@ -157,7 +158,7 @@ function clauseSatisfied(clause, version) {
  * 期望值由测试自己算（不调 `peerRangeFor`），实现把两段合并或漏掉空洞时这里会红。
  * 语义等价性本身在 `tests/peer-range-fold.test.mjs` 里按版本逐点核对。
  */
-function segFoldedPeerRanges(ids) {
+function segFoldedPeerRanges(ids: any) {
   const segments = new Map();
   for (const id of ids) {
     const ceiling = expectedCeiling(id);
@@ -178,7 +179,7 @@ test('KERNEL_GENERATIONS 结构不变量（只登记能过类型面的代次，�
   //   · 0.1.2：再加 FileTypeIcon/fileSizeText/attachments/FileBlock/ContentBlock 无 file 变体 —— 降级兜住；
   //   · 0.1.1：`dsh-util-workspace-path@0.1.1-rc.2` 在 registry 未发布 ⇒ 装不出 ⇒ **无法自证**，仍不入表。
   // 入表标准因此写死为「装配功能 + 跨代 tsc 两面都过」，而不是「跑现成 lib 产物能挂上」。
-  assert.equal(KERNEL_GENERATIONS[0].id, '0.1.2-rc.1', '下界是 0.1.2-rc.1（0.1.1 无法自证，未入表）');
+  assert.equal(KERNEL_GENERATIONS[0]?.id, '0.1.2-rc.1', '下界是 0.1.2-rc.1（0.1.1 无法自证，未入表）');
 
   for (const gen of KERNEL_GENERATIONS) {
     // 0.1.1 出表后表里不应再有 legacy-events 的一代；read* 的兜底分支保留为防御。
@@ -265,7 +266,7 @@ test('peerRangeFor：commands 额外并上 0.0.1 线，其余仅内核代次（�
     const segments = new Set(
       peerRangeFor(packageName)
         .split('||')
-        .map((clause) => clause.trim().split(' ')[1].replace(/-0$/, '')),
+        .map((clause) => (clause.trim().split(' ')[1] ?? '').replace(/-0$/, '')),
     );
     assert.equal(
       range.split('||').length,
@@ -428,7 +429,7 @@ test('foldUserState：两代形状对同一 live 日志 fold 结果一致', () =
   const legacy = legacySession([seedPayload, livePayload], 1);
   const legacyState = foldUserState(legacy);
 
-  const ids = (state) => state.folded.active.map((r) => r.id).sort();
+  const ids = (state: any) => state.folded.active.map((r: any) => r.id).sort();
   assert.deepEqual(ids(modernState), ['schedule-live']);
   assert.deepEqual(ids(legacyState), ['schedule-live'], 'seedLength 切片必须排除继承前缀');
 });
@@ -459,7 +460,8 @@ test('foldUserState：legacy 仅含 seed 时 active 为空（回归：seedLength
 test('0.2.0：Config 标了 volatile 且字段齐全（否则设置页不生成）', () => {
   const json = Config.toJSON();
   const refs = json.refs;
-  const root = refs[String(json.uid)] ?? Object.values(refs).find((r) => r.type === 'object' && r.dict);
+  const root = (refs as Record<string, any>)[String(json.uid)] ??
+    (Object.values(refs) as any[]).find((r) => r.type === 'object' && r.dict);
   assert.ok(root, 'Config.toJSON() 应能取到根对象节点');
   assert.equal(root.type, 'object');
   assert.equal(
@@ -547,7 +549,8 @@ test('Config 的每个可编辑字段都在设置卡 SECTIONS 中有对应行', 
   const json = Config.toJSON();
   const refs = json.refs;
   const root2 =
-    refs[String(json.uid)] ?? Object.values(refs).find((r) => r.type === 'object' && r.dict);
+    (refs as Record<string, any>)[String(json.uid)] ??
+    (Object.values(refs) as any[]).find((r) => r.type === 'object' && r.dict);
   const configKeys = Object.keys(root2.dict ?? {});
   assert.ok(configKeys.length >= 9, `Config 字段解析异常：${configKeys.join(',')}`);
 
@@ -565,7 +568,7 @@ test('Config 的每个可编辑字段都在设置卡 SECTIONS 中有对应行', 
    * 需要临时豁免，加一项即可；而「Config 声明了却没渲染」始终会被 `missing`
    * 拦住，这条才是本测试的主要价值。
    */
-  const KNOWN_UNRENDERED = [];
+  const KNOWN_UNRENDERED: string[] = [];
   const missing = configKeys.filter((key) => !renderedKeys.has(key) && !KNOWN_UNRENDERED.includes(key));
   assert.deepEqual(missing, [], `这些 Config 字段没有设置卡入口：${missing.join(', ')}`);
   for (const key of KNOWN_UNRENDERED) {

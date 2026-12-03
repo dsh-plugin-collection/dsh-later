@@ -37,18 +37,38 @@ import {
   skillFilePaths,
 } from '../lib/skill.js';
 
-const read = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8');
+const read = (rel: any) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8');
+
+/**
+ * `laterSkillProvider` 的**测试视角**：`lib/skill.js` 在 `allowJs` 下从默认值
+ * （`() => undefined`、`skillFilePaths()`、`() => undefined`）推参数类型，于是
+ * 「传 `() => 'zh'`」和「传第三个 onWarn」都被判成不合签名。生产实现接受三者
+ * （`src/skill.ts` 的声明是 `getLocale: () => string | undefined`，`paths`、`onWarn` 均可传），
+ * 这里按那份声明放宽——测的仍是同一份运行时实现。
+ */
+const laterProvider = laterSkillProvider as unknown as (
+  getLocale?: () => string | undefined,
+  paths?: Record<string, string>,
+  onWarn?: (message: string) => void,
+) => SkillProviderLike;
+import type { SkillProviderLike } from '../src/skill.ts';
+
+/** 取 `list()` 的第一条并断言存在（`noUncheckedIndexedAccess` 下 `[0]` 是 `| undefined`）。 */
+function firstOf(list: readonly any[]): any {
+  assert.ok(list[0] !== undefined, '前置：list() 至少返回一条');
+  return list[0];
+}
 const SKILL_ZH = read('SKILL.md');
 const SKILL_EN = read('SKILL.en.md');
 
 /** frontmatter 里的 description。 */
-const descOf = (raw) => parseSkill(raw).description;
+const descOf = (raw: any) => parseSkill(raw).description;
 
 /** 英文词数（按空白切分，标点附着不拆词）。 */
-const enWords = (text) => text.split(/\s+/).filter(Boolean).length;
+const enWords = (text: any) => text.split(/\s+/).filter(Boolean).length;
 
 /** 中文字符数（CJK 统一表意文字，不含 ASCII 与标点）。 */
-const zhChars = (text) => (text.match(/[一-鿿]/g) ?? []).length;
+const zhChars = (text: any) => (text.match(/[一-鿿]/g) ?? []).length;
 
 // ---------------------------------------------------------------- 1. 解析
 
@@ -87,8 +107,8 @@ test('parseSkill：双引号内的转义按 JSON 解码', () => {
 // ---------------------------------------------------------------- 2. 契约形状
 
 test('provider.list() 的形状过得了内核 validateCandidate 的每一条', async () => {
-  const provider = laterSkillProvider(() => 'zh');
-  const [candidate] = await provider.list({});
+  const provider = laterProvider(() => 'zh');
+  const candidate = firstOf(await provider.list({}));
   assert.equal(provider.name, SKILL_PROVIDER, 'provider 名要进内核日志，得可定位');
   assert.equal(candidate.name, SKILL_NAME);
   assert.match(candidate.name, /^[a-z0-9]+(?:-[a-z0-9]+)*$/, '内核按 kebab-case 校验名字');
@@ -104,9 +124,9 @@ test('provider.list() 的形状过得了内核 validateCandidate 的每一条', 
 });
 
 test('provider.get() 返回正文，且 name 与 candidate 一致', async () => {
-  const provider = laterSkillProvider(() => 'zh');
-  const [candidate] = await provider.list({});
-  const definition = await provider.get(candidate);
+  const provider = laterProvider(() => 'zh');
+  const candidate = firstOf(await provider.list({}));
+  const definition = (await provider.get(candidate as any)) as any;
   // 内核拿 definition.name 与 candidate.name 比对，不等就判失效并返回 undefined。
   assert.equal(definition.name, candidate.name);
   assert.equal(definition.description, candidate.description);
@@ -120,14 +140,14 @@ test('load-on-call：改盘上的 SKILL.md，provider 下一次调用就读到�
   const dir = await mkdtemp(join(tmpdir(), 'dsh-later-skill-'));
   try {
     const path = join(dir, 'SKILL.md');
-    const write = (description) => {
+    const write = (description: any) => {
       writeFileSync(path, `---\nname: later-reminders\ndescription: "${description}"\n---\n# 正文\n`);
     };
     write('第一版');
-    const provider = laterSkillProvider(() => 'zh', { zh: path, en: path });
-    assert.equal((await provider.list({}))[0].description, '第一版');
+    const provider = laterProvider(() => 'zh', { zh: path, en: path });
+    assert.equal(firstOf(await provider.list({})).description, '第一版');
     write('第二版');
-    assert.equal((await provider.list({}))[0].description, '第二版');
+    assert.equal(firstOf(await provider.list({})).description, '第二版');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -141,10 +161,10 @@ test('读不到文件时 provider 永不抛：list 退化成空数组 + warn，g
   const dir = await mkdtemp(join(tmpdir(), 'dsh-later-skill-'));
   try {
     const missing = join(dir, 'SKILL.md');
-    const warns = [];
-    const provider = laterSkillProvider(() => 'zh', { zh: missing, en: missing }, (m) => warns.push(m));
+    const warns: any[] = [];
+    const provider = laterProvider(() => 'zh', { zh: missing, en: missing }, (m: any) => warns.push(m));
     /** 断言「这一步恰好新增一条 warn」，累计条数随调用序列变，不做判据。 */
-    const once = (label, before) => {
+    const once = (label: any, before: any) => {
       assert.equal(warns.length, before + 1, `${label}：应新增且只新增一条 warn`);
       return warns.length;
     };
@@ -157,7 +177,7 @@ test('读不到文件时 provider 永不抛：list 退化成空数组 + warn，g
     assert.match(warns[seen - 1], /其余功能不受影响/);
 
     // get() 抛出去会直达模型与用户，所以必须走契约内的 undefined（内核据此作废条目）。
-    assert.equal(await provider.get({ name: 'later-reminders', locator: { path: missing } }), undefined);
+    assert.equal(await provider.get({ name: 'later-reminders', locator: { path: missing } } as any), undefined);
     seen = once('文件缺失的 get', seen);
 
     // 坏内容（不只是没文件）同一条路：写坏再读。
@@ -185,7 +205,7 @@ test('真内核 registry：provider 失败时 catalog 照常发布（别的 skil
     return;
   }
   const { Context } = await import('@deepseek-ai/cordis');
-  const { SkillRegistry } = await import(installed[0].url.href);
+  const { SkillRegistry } = await import((installed[0] as { url: URL }).url.href);
   const dir = await mkdtemp(join(tmpdir(), 'dsh-later-skill-'));
   try {
     const registry = new SkillRegistry(new Context());
@@ -206,12 +226,12 @@ test('真内核 registry：provider 失败时 catalog 照常发布（别的 skil
       get: async () => undefined,
     }));
     const missing = join(dir, 'SKILL.md');
-    registry.registerProvider(() => laterSkillProvider(() => 'zh', { zh: missing, en: missing }, () => undefined));
+    registry.registerProvider(() => laterProvider(() => 'zh', { zh: missing, en: missing }, () => undefined));
 
     const snapshot = await registry.snapshot({});
     assert.equal(snapshot.complete, true, '我们的 provider 失败不得把整张 catalog 变成 incomplete');
     assert.deepEqual(
-      snapshot.skills.map((skill) => skill.name),
+      snapshot.skills.map((skill: any) => skill.name),
       ['healthy-skill'],
       '只该少了我们自己那一行',
     );
@@ -233,7 +253,7 @@ test('双语文件路径都落在包根（不是 lib/，构建形态不能挪走
 test('两份文件的 frontmatter name 就是 provider 注册的那个名字', () => {
   // provider 只把 SKILL_NAME 常量交给内核，文件里那行 `name:` 从来不被读。
   // 不同步的话，它就是一句谎话（用户照它去 /skill 调用会调不到）。
-  for (const [label, raw] of [['SKILL.md', SKILL_ZH], ['SKILL.en.md', SKILL_EN]]) {
+  for (const [label, raw] of [['SKILL.md', SKILL_ZH], ['SKILL.en.md', SKILL_EN]] as Array<[string, string]>) {
     const front = raw.slice(4, raw.indexOf('\n---\n', 4));
     const name = /^name:[ \t]*(\S+)[ \t]*$/m.exec(front)?.[1];
     assert.equal(name, SKILL_NAME, `${label} 的 frontmatter name 与常量不一致`);
@@ -255,17 +275,17 @@ test('provider 按 locale 选文件：两种语言给出的 description 各自�
   const enDesc = descOf(SKILL_EN);
   assert.notEqual(zhDesc, enDesc, '双语必须真是两份文本');
   for (const [locale, expected] of [['zh', zhDesc], ['en', enDesc], [undefined, zhDesc]]) {
-    const [candidate] = await laterSkillProvider(() => locale).list({});
+    const candidate = firstOf(await laterProvider(() => locale).list({}));
     assert.equal(candidate.description, expected, `locale=${String(locale)}`);
   }
 });
 
 test('语言在 list() 定死并写进 locator：中途切语言也不会「中文描述点开是英文正文」', async () => {
   let locale = 'zh';
-  const provider = laterSkillProvider(() => locale);
-  const [candidate] = await provider.list({});
+  const provider = laterProvider(() => locale);
+  const candidate = firstOf(await provider.list({}));
   locale = 'en'; // 用户在 catalog 刷新之间切了语言
-  const definition = await provider.get(candidate);
+  const definition = (await provider.get(candidate as any)) as any;
   assert.equal(definition.description, candidate.description, 'get 与 list 必须同源');
   assert.ok(definition.content.includes('定时提醒'), '正文应仍是中文那一份');
 });
@@ -273,9 +293,11 @@ test('语言在 list() 定死并写进 locator：中途切语言也不会「中�
 // ---------------------------------------------------------------- 4. fail-safe
 
 /** 造一个只实现 skill 注册所需成员的假宿主；`inject` 不传则宿主根本没有该成员。 */
-function fakeHost({ inject, logger = { warn: () => undefined } } = {}) {
-  const calls = [];
-  const defaultInject = (deps, callback) => {
+function fakeHost(
+  { inject, logger = { warn: () => undefined } }: { inject?: any; logger?: any } = {},
+): { host: any; calls: any[] } {
+  const calls: any[] = [];
+  const defaultInject = (deps: any, callback: any) => {
     calls.push(deps);
     callback({ skills: { registerProvider: () => () => undefined } });
     return () => undefined;
@@ -284,10 +306,10 @@ function fakeHost({ inject, logger = { warn: () => undefined } } = {}) {
 }
 
 test('有 skills 服务：注册进 registerProvider，deps 恰为 [skills]', () => {
-  const registered = [];
-  const skillsCtx = { skills: { registerProvider: (create) => registered.push(create({})) } };
+  const registered: any[] = [];
+  const skillsCtx = { skills: { registerProvider: (create: any) => registered.push(create({})) } };
   const { host, calls } = fakeHost({
-    inject: (deps, callback) => {
+    inject: (deps: any, callback: any) => {
       calls.push(deps);
       callback(skillsCtx);
       return () => undefined;
@@ -301,7 +323,7 @@ test('有 skills 服务：注册进 registerProvider，deps 恰为 [skills]', ()
 
 test('宿主根本没有 inject 成员 → 不抛、不注册，其余功能不受影响', () => {
   const warns = [];
-  registerBundledSkill({ logger: { warn: (m) => warns.push(m) } }, () => 'zh');
+  registerBundledSkill({ logger: { warn: (m: any) => warns.push(m) } }, () => 'zh');
   // 装配形态不符（没有注入点）属于预期的静默路径，不该报警，更不该抛。
   assert.equal(warns.length, 0, '没有注入点是预期缺席，不该报警');
 });
@@ -310,8 +332,8 @@ test('注入的 ctx 里 skills 缺席或形状不符 → 静默跳过，不抛',
   for (const skillCtx of [{}, { skills: {} }, { skills: null }, undefined]) {
     const warns = [];
     const { host } = fakeHost({
-      inject: (_deps, callback) => callback(skillCtx),
-      logger: { warn: (m) => warns.push(m) },
+      inject: (_deps: any, callback: any) => callback(skillCtx),
+      logger: { warn: (m: any) => warns.push(m) },
     });
     assert.doesNotThrow(() => registerBundledSkill(host, () => 'zh'), JSON.stringify(skillCtx ?? null));
     assert.equal(warns.length, 0, 'provider 缺席属于静默跳过');
@@ -319,12 +341,12 @@ test('注入的 ctx 里 skills 缺席或形状不符 → 静默跳过，不抛',
 });
 
 test('inject 当场抛错 → 收敛成一条 warn，不让插件起不来', () => {
-  const warns = [];
+  const warns: any[] = [];
   const { host } = fakeHost({
     inject: () => {
       throw new Error('boom');
     },
-    logger: { warn: (m) => warns.push(m) },
+    logger: { warn: (m: any) => warns.push(m) },
   });
   registerBundledSkill(host, () => 'zh');
   assert.equal(warns.length, 1, `应记一条 warn，实测 ${warns.length} 条`);
@@ -336,14 +358,14 @@ test('回调是异步跑的：registerProvider 在回调里抛时，仍要由我
   // `_reload` 先 `await Promise.resolve()` 才执行 apply，所以回调体里的抛错**到不了**
   // registerBundledSkill 外层那个 try/catch。真宿主下如果只依赖外层，抛错只会让子 fiber
   // 静默 FAILED，我们那句 warn 永远打不出来（现实触发：同层重名、或撞保留名 runtime）。
-  const warns = [];
-  let pending;
+  const warns: any[] = [];
+  let pending: any;
   const { host } = fakeHost({
-    inject: (_deps, callback) => {
+    inject: (_deps: any, callback: any) => {
       pending = callback;
       return () => undefined;
     },
-    logger: { warn: (m) => warns.push(m) },
+    logger: { warn: (m: any) => warns.push(m) },
   });
   registerBundledSkill(host, () => 'zh');
   assert.equal(warns.length, 0, '注册动作还没发生');
@@ -372,7 +394,7 @@ test('宿主连 logger 都没有时也不能抛（可选面就要真的可选）
       throw new Error('boom');
     },
   });
-  delete host.logger;
+  delete (host as { logger?: unknown }).logger;
   assert.doesNotThrow(() => registerBundledSkill(host, () => 'zh'));
 });
 
@@ -381,8 +403,8 @@ test('宿主连 logger 都没有时也不能抛（可选面就要真的可选）
 test('skills 不得进 host 顶层 inject（可选面进了门控，服务不来就整插件 pending）', () => {
   const source = read('src/index.ts');
   const match = /(?:export )?const inject = \[([^\]]*)\]/.exec(source);
-  assert.notEqual(match, null, 'src/index.ts 必须有模块级 inject = [...]');
-  const names = [...match[1].matchAll(/'([^']+)'|"([^"]+)"/g)].map((m) => m[1] ?? m[2]);
+  assert.ok(match !== null, 'src/index.ts 必须有模块级 inject = [...]');
+  const names = [...((match as RegExpExecArray)[1] ?? '').matchAll(/'([^']+)'|"([^"]+)"/g)].map((m) => m[1] ?? m[2]);
   assert.ok(!names.includes('skills'), 'skills 只能走 ctx.inject 子 fiber，不能进激活门控');
   // 顺带确认该列的还在，避免「为加曝光位顺手删依赖」。
   for (const required of ['agents', 'sessions', 'tools', 'commands', 'settings']) {
@@ -430,7 +452,7 @@ test('中英两版承载同一组路由事实（不是互相意译丢信息）',
     ['建完要告知', /一句话/, /one line/],
     ['可在面板取消', /面板/, /panel/],
   ];
-  for (const [label, zhRe, enRe] of pairs) {
+  for (const [label, zhRe, enRe] of pairs as Array<[string, RegExp, RegExp]>) {
     assert.match(SKILL_ZH, zhRe, `中文版缺「${label}」`);
     assert.match(SKILL_EN, enRe, `英文版缺「${label}」`);
   }
@@ -449,7 +471,7 @@ test('两版都带「工具不在就不适用」的护栏（skill 全局可见�
     ['点出子会话这一类', /子 agent/, /subagent/],
     ['给出正确动作：什么都不排', /什么都不排/, /schedule nothing/],
   ];
-  for (const [label, zhRe, enRe] of guards) {
+  for (const [label, zhRe, enRe] of guards as Array<[string, RegExp, RegExp]>) {
     assert.match(SKILL_ZH, zhRe, `中文版缺护栏「${label}」`);
     assert.match(SKILL_EN, enRe, `英文版缺护栏「${label}」`);
   }
@@ -465,7 +487,7 @@ test('两版都带「工具不在就不适用」的护栏（skill 全局可见�
 });
 
 test('正文与 description 都不许出现破折号族（项目文风硬规）', () => {
-  for (const [label, text] of [['SKILL.md', SKILL_ZH], ['SKILL.en.md', SKILL_EN]]) {
+  for (const [label, text] of [['SKILL.md', SKILL_ZH], ['SKILL.en.md', SKILL_EN]] as Array<[string, string]>) {
     for (const banned of ['—', '–', ' -- ']) {
       assert.ok(!text.includes(banned), `${label} 含 ${JSON.stringify(banned)}`);
     }
@@ -501,15 +523,15 @@ test('SKILL 不复述工具 schema 的参数规则（同一事实只该有一处
  * skills 包就一定能在 `.pnpm` 下找到。跨代次验证（`verify:kernels` 那套换线树）会往这里
  * 装进多个代次，所以全部收进来逐个跑，而不是只挑最新那份。
  */
-function findKernelSkillEntries() {
+function findKernelSkillEntries(): { url: URL; dir: string }[] {
   const base = new URL('../node_modules/.pnpm/', import.meta.url);
-  let entries = [];
+  let entries: import('node:fs').Dirent[] = [];
   try {
     entries = readdirSync(base, { withFileTypes: true });
   } catch {
     /* 连 node_modules 都没有（未安装的仓）：仍然接受下面显式指认的外包。 */
   }
-  const found = [];
+  const found: { url: URL; dir: string }[] = [];
   for (const dir of entries
     .filter((e) => e.isDirectory() && e.name.startsWith('@deepseek-ai+dsh-skill@'))
     .map((e) => e.name)
@@ -535,7 +557,7 @@ function findKernelSkillEntries() {
         found.push({ url, dir: `env:${extra}` });
       }
     } catch (error) {
-      throw new Error(`DSH_LATER_SKILL_PKG 指向的文件读不到：${extra}（${error.message}）`);
+      throw new Error(`DSH_LATER_SKILL_PKG 指向的文件读不到：${extra}（${(error as Error).message}）`);
     }
   }
   return found;
@@ -570,13 +592,13 @@ test('真内核 SkillRegistry 收得下这个 provider：进 catalog 且能取�
     const { SkillRegistry } = await import(url.href);
     for (const locale of ['zh', 'en']) {
       const registry = new SkillRegistry(new Context());
-      registry.registerProvider(() => laterSkillProvider(() => locale));
+      registry.registerProvider(() => laterProvider(() => locale));
 
-      const summary = (await registry.list({})).find((skill) => skill.name === SKILL_NAME);
+      const summary = (await registry.list({})).find((skill: any) => skill.name === SKILL_NAME);
       assert.notEqual(
         summary,
         undefined,
-        `${dir}/${locale}：catalog 里没有 ${SKILL_NAME}（${(await registry.list({})).map((s) => s.name).join(', ')}）`,
+        `${dir}/${locale}：catalog 里没有 ${SKILL_NAME}（${(await registry.list({})).map((s: any) => s.name).join(', ')}）`,
       );
       assert.equal(summary.source, 'bundled', dir);
       assert.equal(summary.provider, SKILL_PROVIDER, dir);

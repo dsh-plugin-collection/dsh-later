@@ -34,7 +34,7 @@ const root = resolve(fileURLToPath(new URL('.', import.meta.url)), '..');
  * 结构断言要看的是**实现**，不是 shim。这里优先读 `.ts`，退到 `.mjs`；
  * 迁移完成后只剩 `.ts`，这段仍然是正确的读法。
  */
-function readScript(name) {
+function readScript(name: any) {
   for (const ext of ['ts', 'mjs']) {
     const path = join(root, 'scripts', `${name}.${ext}`);
     if (!existsSync(path)) continue;
@@ -46,6 +46,13 @@ function readScript(name) {
   throw new Error(`scripts/${name}.ts|.mjs 都找不到实现（只剩 shim？）`);
 }
 const source = readScript('verify-across-kernels');
+
+/** 取审计结果的第一条 offender 并断言存在（下标访问在 noUncheckedIndexedAccess 下可能是 undefined）。 */
+function firstOffender(got: { offenders: Array<{ reason: string }> }): { reason: string } {
+  const first = got.offenders[0];
+  assert.ok(first !== undefined, '前置：审计报告应至少列出 1 条 offender');
+  return first;
+}
 
 /**
  * 往树里写一个 `@deepseek-ai/<name>` 包。
@@ -59,7 +66,7 @@ const source = readScript('verify-across-kernels');
  * @param {string|{version: string, at?: string, peers?: object, optional?: object, entry?: boolean}} spec
  * @returns {string} 写入的包目录。
  */
-function addPackage(base, name, spec) {
+function addPackage(base: any, name: any, spec: any) {
   const shape = typeof spec === 'string' ? { version: spec } : spec;
   const dir = shape.at === undefined
     ? join(base, 'node_modules', '@deepseek-ai', name)
@@ -87,7 +94,7 @@ function addPackage(base, name, spec) {
  * @param {Record<string, string>} versions - 包名（不带 scope）→ 版本。
  * @returns {string} 树根。
  */
-function fakeTree(versions) {
+function fakeTree(versions: any) {
   const dir = mkdtempSync(join(tmpdir(), 'xk-tree-'));
   for (const [name, version] of Object.entries(versions)) addPackage(dir, name, version);
   return dir;
@@ -120,9 +127,9 @@ test('driftReport：请求 rc.1 却解析到 rc.3 必须报漂移（#97 #1 的�
   });
   const report = driftReport(tree, '0.1.5-rc.1', ['dsh', 'dsh-app-boot', 'dsh-base', 'dsh-schedule', 'dsh-session']);
   assert.deepEqual(report.drifted.sort(), ['dsh-app-boot 0.1.5-rc.1→0.1.5-rc.3', 'dsh-base 0.1.5-rc.1→0.1.5-rc.3']);
-  assert.equal(report.packages.dsh.resolved, '0.1.5-rc.1');
+  assert.equal(report.packages.dsh?.resolved, '0.1.5-rc.1');
   // 没装的包（null）不算漂移：那是"该代次没有这个包"，与"版本错了"是两件事
-  assert.equal(report.packages['dsh-session'].resolved, null);
+  assert.equal(report.packages['dsh-session']?.resolved, null);
   assert.ok(!report.drifted.some((d) => d.includes('dsh-session')));
 });
 
@@ -140,7 +147,7 @@ test('KEY_PACKAGES：必须含启动器与组合漂移最常发生的那几个�
 
 test('scanLeaks：三类目录 + 根级文件都要扫（只扫 sessions 会漏掉 plugin-state 的残留）', () => {
   const dsh = mkdtempSync(join(tmpdir(), 'xk-dsh-'));
-  const touch = (rel, content = '{}') => {
+  const touch = (rel: any, content = '{}') => {
     const p = join(dsh, rel);
     mkdirSync(join(p, '..'), { recursive: true });
     writeFileSync(p, content);
@@ -260,8 +267,8 @@ test('resolvedVersions / driftReport：嵌套树里的版本读得出来，漂�
 
 test('planPeerBackfill：靠 peer 拿兄弟包的（jsonl→persistence）必须被规划进去，并 pin 到请求代次', () => {
   const plan = planPeerBackfill([
-    { name: 'dsh-base', version: '0.1.5-rc.1', peers: { '@deepseek-ai/dsh-session-persistence-jsonl': '^0.1.5-rc.1' }, optional: new Set() },
-    { name: 'dsh-session-persistence-jsonl', version: '0.1.5-rc.1', peers: { '@deepseek-ai/dsh-session-persistence': '^0.1.5-rc.1' }, optional: new Set() },
+    { name: 'dsh-base', version: '0.1.5-rc.1', dir: 'fixtures/dsh-base', peers: { '@deepseek-ai/dsh-session-persistence-jsonl': '^0.1.5-rc.1' }, optional: new Set() },
+    { name: 'dsh-session-persistence-jsonl', version: '0.1.5-rc.1', dir: 'fixtures/dsh-session-persistence-jsonl', peers: { '@deepseek-ai/dsh-session-persistence': '^0.1.5-rc.1' }, optional: new Set() },
   ], { version: '0.1.5-rc.1', published: () => true });
   // jsonl 本身在树里（dsh-base 的 peer 因此不算缺口），缺的只有它靠 peer 拿的那个兄弟包。
   assert.deepEqual(plan.specs, ['@deepseek-ai/dsh-session-persistence@0.1.5-rc.1']);
@@ -282,6 +289,7 @@ test('planPeerBackfill：optional 的 peer 跳过，非 dsh* 的 peer 按声明�
         '@deepseek-ai/dsh-launch-environment': '^0.1.5-rc.1',
         '@deepseek-ai/dsh-optional-thing': '^0.1.5-rc.1',
       },
+      dir: 'fixtures/dsh-app-boot',
       optional: new Set(['@deepseek-ai/dsh-optional-thing']),
     },
   ], { version: '0.1.5-rc.1', published: (name) => name === 'dsh-launch-environment' });
@@ -289,7 +297,7 @@ test('planPeerBackfill：optional 的 peer 跳过，非 dsh* 的 peer 按声明�
   assert.deepEqual(plan.skippedOptional, ['dsh-optional-thing']);
   // 该代次没发布的 dsh* peer 不 pin（pin 一个不存在的版本会让整条 npm i 失败）。
   const unpublished = planPeerBackfill([
-    { name: 'dsh-app-boot', version: '0.1.5-rc.1', peers: { '@deepseek-ai/dsh-never-published': '^0.1.5-rc.1' }, optional: new Set() },
+    { name: 'dsh-app-boot', version: '0.1.5-rc.1', dir: 'fixtures/dsh-app-boot', peers: { '@deepseek-ai/dsh-never-published': '^0.1.5-rc.1' }, optional: new Set() },
   ], { version: '0.1.5-rc.1', published: () => false });
   assert.deepEqual(unpublished.specs, ['@deepseek-ai/dsh-never-published@^0.1.5-rc.1']);
 });
@@ -302,8 +310,8 @@ test('ensureTreePeers：迭代到收敛（第 1 轮补一批，补完再扫就�
     version: '0.1.5-rc.1',
     peers: { '@deepseek-ai/dsh-session-persistence': '^0.1.5-rc.1' },
   });
-  const seen = [];
-  const fakeInstall = (specs) => {
+  const seen: any[] = [];
+  const fakeInstall = (specs: any) => {
     seen.push(specs.slice());
     // 模拟 npm：把请求的包铺进顶层 node_modules（peer 的 peer 也一起带上）。
     for (const spec of specs) {
@@ -368,8 +376,8 @@ test('auditPluginSources：混装（插件解析 rc.3、宿主 rc.1）必须报�
   const got = auditPluginSources({ copyDir: copy, treeRoot: tree, runtime: '0.1.5-rc.1', packages: ['dsh-agent'] });
   assert.equal(got.ok, false);
   assert.equal(got.offenders.length, 1);
-  assert.match(got.offenders[0].reason, /0\.1\.5-rc\.3/);
-  assert.match(got.offenders[0].reason, /0\.1\.5-rc\.1/);
+  assert.match(firstOffender(got).reason, /0\.1\.5-rc\.3/);
+  assert.match(firstOffender(got).reason, /0\.1\.5-rc\.1/);
 });
 
 test('auditPluginSources：解析跑到树外（开发仓那份宿主包）要报，而不是安静算过', () => {
@@ -386,7 +394,7 @@ test('auditPluginSources：解析跑到树外（开发仓那份宿主包）要�
   symlinkSync(join(elsewhere, 'node_modules', '@deepseek-ai', 'dsh-agent'), join(tree, 'profile', 'node_modules', '@deepseek-ai', 'dsh-agent'), 'dir');
   const got = auditPluginSources({ copyDir: copy, treeRoot: tree, runtime: '0.1.5-rc.1', packages: ['dsh-agent'] });
   assert.equal(got.ok, false);
-  assert.match(got.offenders[0].reason, /被测树之外/);
+  assert.match(firstOffender(got).reason, /被测树之外/);
 });
 
 test('auditPluginSources：解析不到也算 offender（"没测到"不等于"测过了"）', () => {
@@ -394,7 +402,7 @@ test('auditPluginSources：解析不到也算 offender（"没测到"不等于"�
   addPackage(tree, 'dsh', { version: '0.1.5-rc.1' });
   const got = auditPluginSources({ copyDir: copy, treeRoot: tree, runtime: '0.1.5-rc.1', packages: ['dsh-nothing-here'] });
   assert.equal(got.ok, false);
-  assert.match(got.offenders[0].reason, /解析不到/);
+  assert.match(firstOffender(got).reason, /解析不到/);
 });
 
 /** 造一对"被测树 + profile 里的插件实体副本"，并把树的 @deepseek-ai 软链进副本的解析根。 */
