@@ -189,7 +189,11 @@ export const settingsDicts: Record<LocaleId, SettingsStrings> = {
  *
  * ⚠️ 这个合并**只能在这里发生一次**。两个作用域的键集必须不交叠，否则后写入的会静默
  * 覆盖先写入的——`tests/locales-8-langs.test.mjs` 把这条钉成断言。
- * @param localeId - 语言 id。
+ *
+ * 它**不**走 `locale-format.ts` 的 `pickDict`：入参已经是收窄的 `LocaleId`，不存在
+ * `undefined` / 未收录 id 那两档，也就没有「回退到 zh」这回事可复用。若日后要放开成
+ * `string`，再改成 `pickDict(schedDicts, id)` 与 `pickDict(settingsDicts, id)`。
+ * @param localeId - 语言 id（调用方已收窄，见 `client/index.tsx` 的 `LOCALE_IDS.map`）。
  * @returns 该语言的合并字典。
  */
 export function mergedFor(localeId: LocaleId): SchedStrings & SettingsStrings {

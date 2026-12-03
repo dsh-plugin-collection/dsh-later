@@ -28,6 +28,7 @@
  * @module dsh-later/locales/ui
  */
 import { LOCALE_IDS, isLocaleId, type LocaleId } from '../../locales/locale-id.js';
+import { pickDict, formatPlaceholders } from '../../locale-format.js';
 import jaDict from './ui.ja.js';
 import esDict from './ui.es.js';
 import frDict from './ui.fr.js';
@@ -330,12 +331,14 @@ export const schedDicts: Record<LocaleId, SchedStrings> = {
  * @returns 该语言字典；未收录回退 `zh`。
  */
 export function dictFor(localeId: string | undefined): SchedStrings {
-  return schedDicts[isLocaleId(localeId) ? localeId : 'zh'];
+  return pickDict(schedDicts, localeId);
 }
 
-/** 把 {time} / {message} 类占位符替换为参数。 */
-export function format(template: string, params: Record<string, string | number>): string {
-  return template.replace(/\{(\w+)\}/g, (_, key: string) =>
-    key in params ? String(params[key]) : `{${key}}`,
-  );
-}
+/**
+ * 把 {time} / {message} 类占位符替换为参数。
+ *
+ * 实现住在零依赖的 `src/locale-format.ts`：宿主 `hostFormat`、这里、以及
+ * `presence.ts` 的 `formatTemplate` 别名都指向同一份，原先三份副本已收成一份。
+ * 导出名不变，`SchedPanel` / `session-presence` / `useSchedT` 零改动。
+ */
+export const format = formatPlaceholders;
