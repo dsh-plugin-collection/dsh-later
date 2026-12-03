@@ -27,6 +27,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { userScheduleCommands, coercePayload } from '../lib/commands.js';
 import { freshOwnershipDir } from './helpers/ownership-state.ts';
+import { FakeAgent, asAgent } from './helpers/fake-agent.ts';
+import { FakeSession, asSession } from './helpers/fake-session.ts';
 
 const SEVEN = [
   'user-schedule-create',
@@ -45,7 +47,7 @@ function defs() {
   return userScheduleCommands(commandCtx, 100, () => {});
 }
 
-function defOf(name) {
+function defOf(name: any) {
   return defs().find((d) => d.name === name);
 }
 
@@ -68,12 +70,12 @@ test('#10 载荷类命令的 hint 说清 JSON 形状（不与 /schedule /later �
   // 六条走 coercePayload 的命令里，除 -create（载荷是提醒定义）外都以 id 为主键，
   // hint 必须同时给出「JSON 载荷」与「裸 id」两种写法；-edit 需要 prompt，只给 JSON。
   for (const name of ['user-schedule-delete', 'user-schedule-pause', 'user-schedule-resume', 'user-schedule-steer-now']) {
-    const hint = defOf(name).input.hint;
+    const hint = defOf(name)!.input.hint;
     assert.match(hint, /JSON 载荷/, `${name} 的 hint 要写明是 JSON 载荷`);
     assert.match(hint, /裸 id/, `${name} 的 hint 要写明也接受裸 id`);
   }
-  assert.match(defOf('user-schedule-create').input.hint, /JSON 载荷/);
-  assert.match(defOf('user-schedule-edit').input.hint, /JSON 载荷/);
+  assert.match(defOf('user-schedule-create')!.input.hint, /JSON 载荷/);
+  assert.match(defOf('user-schedule-edit')!.input.hint, /JSON 载荷/);
 });
 
 // ── 2. coercePayload 的四种输入 ─────────────────────────────────────────────
@@ -121,12 +123,12 @@ test('#10 coercePayload：坏 JSON / 非对象 / 不像 id 的裸串仍报错，
 
 test('#10 -list：hint 声明无需载荷，空参数与带参数都不报错（语义未变）', async () => {
   freshOwnershipDir();
-  const list = defOf('user-schedule-list');
+  const list = defOf('user-schedule-list')!;
   assert.match(list.input.hint, /无需载荷/);
 
   const session = new FakeSession();
   const agent = fakeAgent(session);
-  const invocation = (rawInput) => ({
+  const invocation = (rawInput: any) => ({
     commandId: 'cmd-list',
     agent,
     rawInput,
@@ -160,7 +162,7 @@ test('#10 -list：hint 声明无需载荷，空参数与带参数都不报错（
  */
 test('#10 已知约束：-list 的 handler 一次调用即出结果，GUI 侧需两次回车归因于内核认领顺序', async () => {
   freshOwnershipDir();
-  const list = defOf('user-schedule-list');
+  const list = defOf('user-schedule-list')!;
 
   // handler 层：一次调用 = 一次结果，没有「先认领」这一步（本仓能控的只有这里）。
   const once = await list.handler({
@@ -194,21 +196,21 @@ test('#10 -create 走 JSON 载荷建成，-pause 用裸 id 暂停成功', async 
   freshOwnershipDir();
   const session = new FakeSession();
   const agent = fakeAgent(session);
-  const invocation = (rawInput, commandId) => ({
+  const invocation = (rawInput: any, commandId: any) => ({
     commandId,
     agent,
     rawInput,
     signal: new AbortController().signal,
   });
 
-  const created = await defOf('user-schedule-create').handler(
+  const created = await defOf('user-schedule-create')!.handler(
     invocation('{"prompt":"起来喝水","after_seconds":300}', 'cmd-create'),
   );
   assert.equal(created.kind, 'success', `创建应成功，实得 ${created.text}`);
   const id = JSON.parse(created.text).id;
   assert.ok(typeof id === 'string' && id.startsWith('schedule-'), `id 应是 schedule- 前缀，实得 ${id}`);
 
-  const paused = await defOf('user-schedule-pause').handler(invocation(id, 'cmd-pause'));
+  const paused = await defOf('user-schedule-pause')!.handler(invocation(id, 'cmd-pause'));
   assert.equal(paused.kind, 'success', `裸 id 应被归一化成 { id } 并暂停成功，实得 ${paused.text}`);
 });
 
@@ -216,7 +218,7 @@ test('#10 -delete 空参数仍报「缺少 JSON 载荷。」（不因为认领�
   freshOwnershipDir();
   const session = new FakeSession();
   const agent = fakeAgent(session);
-  const result = await defOf('user-schedule-delete').handler({
+  const result = await defOf('user-schedule-delete')!.handler({
     commandId: 'cmd-del',
     agent,
     rawInput: '',
@@ -226,50 +228,13 @@ test('#10 -delete 空参数仍报「缺少 JSON 载荷。」（不因为认领�
   assert.equal(result.text, '缺少 JSON 载荷。');
 });
 
-// ── 假件（与 later-attachments.test.mjs 同构，只保留本文件需要的部分）───────
-
-let fakeSessionSeq = 0;
-
-class FakeSession {
-  constructor(seed = []) {
-    this.header = { id: `session-slash-input-${++fakeSessionSeq}`, seedLength: 0 };
-    this.events = seed.map((event, index) => ({ seq: index, time: 0, ...event }));
-    this.appended = [];
-  }
-
-  append(type, data) {
-    const event = { type, seq: this.events.length, time: Date.now(), data };
-    this.events.push(event);
-    this.appended.push(event);
-    return event;
-  }
-}
-
-class FakeAgent {
-  constructor(session) {
-    this.id = 'agent-slash-input';
-    this.session = session;
-    this.messages = [];
-    this.steered = [];
-  }
-
-  followup(message) {
-    this.messages.push(message);
-  }
-
-  steer(message) {
-    this.steered.push(message);
-  }
-
-  async whenIdle() {}
-
-  async runMaintenance(job) {
-    return job();
-  }
-}
+// ── 假件（已收到 `tests/helpers/`：FakeSession / FakeAgent 各只此一份）───────
+//
+// 本文件的 agent **不回写** `user/message`：它验的是命令层把入参落账成什么，
+// 不是送达确认路径（后者的假件形状见 later-attachments 的 `echo: true`）。
 
 function fakeAgent(session = new FakeSession()) {
-  return new FakeAgent(session);
+  return new FakeAgent({ id: 'agent-slash-input', session });
 }
 
 // ── 5. issue #142：`-edit` 只给 id 时，回命令层自己的文案，不动数据 ───────────
@@ -285,21 +250,21 @@ function fakeAgent(session = new FakeSession()) {
  *   d) id+prompt 齐全 → 成功路径未被新分支挡坏。
  */
 
-function invocation142(agent, rawInput, commandId) {
+function invocation142(agent: any, rawInput: any, commandId: any) {
   return { commandId, agent, rawInput, signal: new AbortController().signal };
 }
 
 test('#142 -edit 只给 id（裸 id / {"id":…}）：命令层自己的文案，不是下游「不能为空」，且不改数据', async () => {
   freshOwnershipDir();
   const agent = fakeAgent(new FakeSession());
-  const created = await defOf('user-schedule-create').handler(
+  const created = await defOf('user-schedule-create')!.handler(
     invocation142(agent, '{"prompt":"起来喝水","after_seconds":300}', 'cmd-142-create'),
   );
   assert.equal(created.kind, 'success', `前置创建应成功，实得 ${created.text}`);
   const id = JSON.parse(created.text).id;
 
   for (const raw of [id, JSON.stringify({ id })]) {
-    const r = await defOf('user-schedule-edit').handler(invocation142(agent, raw, 'cmd-142-edit'));
+    const r = await defOf('user-schedule-edit')!.handler(invocation142(agent, raw, 'cmd-142-edit'));
     assert.equal(r.kind, 'error', `${raw} 应报错`);
     assert.match(r.text, /缺少要改成的新内容/, `命令层应直说缺 prompt（实得 ${r.text}）`);
     assert.match(r.text, /user-schedule-edit/, '文案要落在命令名上，用户知道是谁在说话');
@@ -308,7 +273,7 @@ test('#142 -edit 只给 id（裸 id / {"id":…}）：命令层自己的文案�
   }
 
   // 数据未动：内容还是创建时那句，条数没变。
-  const list = await defOf('user-schedule-list').handler(invocation142(agent, '', 'cmd-142-list'));
+  const list = await defOf('user-schedule-list')!.handler(invocation142(agent, '', 'cmd-142-list'));
   const items = JSON.parse(list.text);
   assert.equal(items.length, 1);
   assert.equal(items[0].prompt, '起来喝水', '被拒的 edit 不得落盘');
@@ -317,26 +282,26 @@ test('#142 -edit 只给 id（裸 id / {"id":…}）：命令层自己的文案�
 test('#142 显式给空 prompt 仍是下游「提醒内容不能为空。」；无 id 载荷仍走下游 invalid_rule（不过度拦截）', async () => {
   freshOwnershipDir();
   const agent = fakeAgent(new FakeSession());
-  const created = await defOf('user-schedule-create').handler(
+  const created = await defOf('user-schedule-create')!.handler(
     invocation142(agent, '{"prompt":"保持原样","after_seconds":300}', 'cmd-142b-create'),
   );
   const id = JSON.parse(created.text).id;
 
-  const emptyPrompt = await defOf('user-schedule-edit').handler(
+  const emptyPrompt = await defOf('user-schedule-edit')!.handler(
     invocation142(agent, JSON.stringify({ id, prompt: '  ' }), 'cmd-142b-empty'),
   );
   assert.equal(emptyPrompt.kind, 'error');
   assert.match(emptyPrompt.text, /^invalid_prompt: 提醒内容不能为空。/,
     `真·空内容归下游管，语义不变（实得 ${emptyPrompt.text}）`);
 
-  const noId = await defOf('user-schedule-edit').handler(
+  const noId = await defOf('user-schedule-edit')!.handler(
     invocation142(agent, '{"prompt":"没有 id 可改"}', 'cmd-142b-noid'),
   );
   assert.equal(noId.kind, 'error');
   assert.match(noId.text, /^invalid_rule/, `缺 id 的形状仍由下游作答（实得 ${noId.text}）`);
   assert.doesNotMatch(noId.text, /缺少要改成的新内容/, '命令层不接管无 id 的载荷');
 
-  const list = JSON.parse((await defOf('user-schedule-list').handler(
+  const list = JSON.parse((await defOf('user-schedule-list')!.handler(
     invocation142(agent, '', 'cmd-142b-list'),
   )).text);
   assert.equal(list[0].prompt, '保持原样', '两条被拒路径都不动数据');
@@ -345,17 +310,17 @@ test('#142 显式给空 prompt 仍是下游「提醒内容不能为空。」；�
 test('#142 回归：id+prompt 齐全的 edit 成功路径未被新分支挡坏', async () => {
   freshOwnershipDir();
   const agent = fakeAgent(new FakeSession());
-  const created = await defOf('user-schedule-create').handler(
+  const created = await defOf('user-schedule-create')!.handler(
     invocation142(agent, '{"prompt":"旧内容","after_seconds":300}', 'cmd-142c-create'),
   );
   const id = JSON.parse(created.text).id;
 
-  const edited = await defOf('user-schedule-edit').handler(
+  const edited = await defOf('user-schedule-edit')!.handler(
     invocation142(agent, JSON.stringify({ id, prompt: '新内容' }), 'cmd-142c-edit'),
   );
   assert.equal(edited.kind, 'success', `完整载荷的 edit 必须照旧成功（实得 ${edited.text}）`);
 
-  const list = JSON.parse((await defOf('user-schedule-list').handler(
+  const list = JSON.parse((await defOf('user-schedule-list')!.handler(
     invocation142(agent, '', 'cmd-142c-list'),
   )).text);
   assert.equal(list[0].prompt, '新内容');
