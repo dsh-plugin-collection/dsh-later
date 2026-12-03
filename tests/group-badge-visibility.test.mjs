@@ -114,11 +114,39 @@ test('交给对端的 facet 里没有 settingKey，也没有对端已删除的�
 
 test('gate 挂在两条设置轨道上，且跟着订阅刷新（保存即生效，不靠刷新页面）', () => {
   const code = codeOf(client());
+  // 判据从「数同一行抄了两遍」改成分层守：
+  //  1. 两条轨道各调一次接线函数（少一次 = 另一代 harness 的开关是摆设）；
+  //  2. 接线函数体内四条挂载各一次（多一次 = 挂两份）；
+  //  3. 接线函数**之外**不得再出现任何一条（这条才真正守住「两条轨道只差 scope 来源」，
+  //     比原来的计数强：后来者想给某一条轨道单独加一步，会在这里被拦下）。
   assert.equal(
-    (code.match(/attachBadgeVisibility\(scope\);/g) ?? []).length,
+    (code.match(/mountSettingsRail\(scope\);/g) ?? []).length,
     2,
     '旧 settingsScope 与新 configForms 两条轨道都必须接上：只接一条，另一代 harness 的开关就是摆设',
   );
+  const rail = code.slice(code.indexOf('const mountSettingsRail ='));
+  const railBody = rail.slice(0, rail.indexOf('\n  };'));
+  assert.notEqual(railBody.length, 0, '没截取到 mountSettingsRail 的函数体，后面的断言会退化成永真');
+  for (const call of [
+    'attachClockIconStyle(scope)',
+    'attachBadgeVisibility(scope)',
+    'mountComposer(scope)',
+    'mountMarker(scope)',
+  ]) {
+    // `(scope)` 在正则里是捕获组，必须转义成字面量，否则这条断言会永真地「不命中」。
+    const literal = new RegExp(`${call.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')};`, 'g');
+    assert.equal(
+      (railBody.match(literal) ?? []).length,
+      1,
+      `${call} 在接线函数体内必须恰好一次`,
+    );
+    const outside = code.replace(railBody, '');
+    assert.doesNotMatch(
+      outside,
+      literal,
+      `${call} 不得出现在接线函数之外：那等于给某一条轨道单独加了接线`,
+    );
+  }
   assert.match(code, /scope\.subscribe\(\(\) => facetMount\.refresh\(\)\)/, '必须订阅设置变更');
   assert.match(code, /enabled: \(\) => getShowInGroupBadge\(\)/, '登记面必须现读开关，而不是 apply 时读一次');
 });

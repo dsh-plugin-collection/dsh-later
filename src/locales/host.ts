@@ -49,7 +49,6 @@ export const zh = {
   cmdSteerDesc: '插话发送：把指定 id 的提醒立即推给 agent（仅 one-shot；GUI 内部通道）。',
   errEmptyPrompt: '提醒内容不能为空。',
   errInvalidSelector: '必须提供 after_seconds、at 或 every_seconds 之一。',
-  errMultipleSelectors: 'after_seconds、at、every_seconds 只能提供一个。',
   errNotFuture: '时间必须是未来。',
   errTimeOutOfRange: '时间超出允许范围。',
   errFrequencyTooHigh: '频率过高。',
@@ -58,10 +57,8 @@ export const zh = {
   errScheduleNotFound: '提醒不存在。',
   errAlreadyOverdue: '提醒已到期。',
   errQuotaExceeded: '已达任务上限（{max} 条）。',
-  errPersistenceUncertain: '持久化不确定。',
   errUnsupportedKind: '不支持的操作类型。',
   errNotPaused: '提醒未暂停。',
-  errInternalError: '操作失败。',
   warnSchedulerNotArmed: '注意：本会话的调度器未挂载，这条提醒到点不会触发。请重启宿主进程或新开一个会话后重建（插件热重载后，重载前就已存在的会话可能挂不回来）。',
 
 
@@ -222,7 +219,6 @@ const en: { [K in keyof typeof zh]: string } = {
   cmdSteerDesc: 'Steer now: immediately push the specified reminder to the agent (one-shot only; GUI internal channel).',
   errEmptyPrompt: 'Reminder content cannot be empty.',
   errInvalidSelector: 'Must provide one of after_seconds, at, or every_seconds.',
-  errMultipleSelectors: 'Can only provide one of after_seconds, at, or every_seconds.',
   errNotFuture: 'Time must be in the future.',
   errTimeOutOfRange: 'Time is out of allowed range.',
   errFrequencyTooHigh: 'Frequency is too high.',
@@ -231,10 +227,8 @@ const en: { [K in keyof typeof zh]: string } = {
   errScheduleNotFound: 'Reminder does not exist.',
   errAlreadyOverdue: 'Reminder is already due.',
   errQuotaExceeded: 'Reached task limit ({max} items).',
-  errPersistenceUncertain: 'Persistence uncertain.',
   errUnsupportedKind: 'Unsupported operation type.',
   errNotPaused: 'Reminder is not paused.',
-  errInternalError: 'Operation failed.',
   warnSchedulerNotArmed: 'Warning: this session has no scheduler mounted, so this reminder will NOT fire. Restart the host process or open a new session and recreate it (sessions that existed before a plugin hot-reload may fail to remount).',
 
 

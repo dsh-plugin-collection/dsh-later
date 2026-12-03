@@ -93,9 +93,12 @@ const SETTINGS_NS = 'dsh-later';
 const ENTRY_ID = 'later';
 
 /**
- * 浏览器插件主体。
- * @param ctx - client 根上下文。
+ * 「设置对话框里的设置页」的开关键。存 localStorage 而非插件设置：它只是可见性偏好
+ * （关掉时连 `slots.inject` 都不发生），写进插件设置会白白触发一次保存副作用。两代
+ * harness 读同一个键，故只留一份——曾有两条轨道各抄一遍，改一处忘另一处就静默失灵。
  */
+const SHOW_SETTINGS_KEY = 'dsh-later:show-settings-section';
+
 /**
  * 浏览器插件主体。
  * @param ctx - client 根上下文。
@@ -524,6 +527,31 @@ function apply(ctx: Context): void {
     inject: () => ({ scope, t: cardT, surface }),
   });
 
+  /** 接一条设置轨道的四件活：两条轨道因此只差「scope 从哪来、代次记成什么」。 */
+  const mountSettingsRail = (scope: ClientSettingsScope | ClientConfigForm): void => {
+    // 这条轨道成为 `clockIconStyle` 的读数来源；`auto` 落到上面探测出的代次。
+    // 保存后立刻重扫 badge：风格只影响已注入节点的 innerHTML，没这条订阅就得刷新（#200）。
+    clockIconScope = scope;
+    attachClockIconStyle(scope);
+    // 徽标显隐开关接到这条设置轨道上（issue #83）：保存即生效，不依赖刷新页面。
+    attachBadgeVisibility(scope);
+    mountComposer(scope);
+    mountMarker(scope);
+  };
+
+  /** 注册设置对话框里的设置页。两代该插槽同形（同 slot、同 surface），差异只在 scope
+   *  从哪取；开关关掉时**不注册**而不是注册后隐藏。 */
+  const registerSettingsSection = (scope: ClientSettingsScope | ClientConfigForm): void => {
+    // 无 locale 服务时卡片不注册：标题只剩一处来源，比挂一张中英混排的卡更诚实。
+    if (cardT === undefined) return;
+    const showSettingsSection = typeof localStorage !== 'undefined' && localStorage.getItem(SHOW_SETTINGS_KEY) === 'true';
+    if (!showSettingsSection) return;
+    const disposeSection = ctx.slots.inject('settings.section', () =>
+      ctx.slots.register(cardDeclaration('settings.section', scope, 'settings'), SchedulerSettingsCard),
+    );
+    if (typeof disposeSection === 'function') ctx.effect(() => disposeSection, 'dsh-later: settings section');
+  };
+
   // 旧 harness（≤ 0.1.5）：浏览器端 settingsScope + 设置页 settings.plugin.item。
   ctx.inject(['settingsScope'], () => {
     const binder = ctx.get('settingsScope');
@@ -531,29 +559,8 @@ function apply(ctx: Context): void {
     // 旧版本（0.1.x）使用旧版点阵时钟
     detectedVersion = 'classic';
     const scope = binder.bind({ namespace: SETTINGS_NS });
-    // 这条轨道成为 `clockIconStyle` 的读数来源；`auto` 落到上面探测出的代次。
-    // 保存后立刻重扫 badge（见下方 `attachClockIconStyle`）：风格只影响已注入节点的
-    // innerHTML，没有这条订阅就得刷新页面才生效（#200）。
-    clockIconScope = scope;
-    attachClockIconStyle(scope);
-    // 徽标显隐开关接到这条设置轨道上（issue #83）：保存即生效，不依赖刷新页面。
-    attachBadgeVisibility(scope);
-    mountComposer(scope);
-    mountMarker(scope);
-    if (cardT === undefined) return;
-    // 设置对话框中的设置页：默认不显示，由插件详情页的开关控制。
-    // 开关状态存储在 localStorage 中，key 为 'dsh-later:show-settings-section'。
-    const SHOW_SETTINGS_KEY = 'dsh-later:show-settings-section';
-    const showSettingsSection = typeof localStorage !== 'undefined' && localStorage.getItem(SHOW_SETTINGS_KEY) === 'true';
-    if (!showSettingsSection) return;
-    const disposeSection = ctx.slots.inject('settings.section', () =>
-      ctx.slots.register(cardDeclaration('settings.section', scope, 'settings'), SchedulerSettingsCard),
-    );
-    if (typeof disposeSection === 'function') {
-      ctx.effect(() => () => {
-        disposeSection();
-      });
-    }
+    mountSettingsRail(scope);
+    registerSettingsSection(scope);
   });
 
   // 新 harness（0.1.7+ settings rewrite）：configForms 表单 + Plugins 页
@@ -571,13 +578,7 @@ function apply(ctx: Context): void {
     // 新版本（0.2.0+）使用新版描边时钟
     detectedVersion = 'modern';
     const scope = forms.get(ENTRY_ID);
-    // 同旧轨道：这条成为 `clockIconStyle` 的读数来源，并订阅「保存了 → 重扫 badge」。
-    clockIconScope = scope;
-    attachClockIconStyle(scope);
-    // 徽标显隐开关接到这条设置轨道上（issue #83）：保存即生效，不依赖刷新页面。
-    attachBadgeVisibility(scope);
-    mountComposer(scope);
-    mountMarker(scope);
+    mountSettingsRail(scope);
     if (cardT === undefined) return;
     ctx.effect(
       () =>
@@ -588,19 +589,7 @@ function apply(ctx: Context): void {
         ),
       'dsh-later: plugins-page card',
     );
-    // 设置对话框中的设置页：默认不显示，由插件详情页的开关控制。
-    // 开关状态存储在 localStorage 中，key 为 'dsh-later:show-settings-section'。
-    const SHOW_SETTINGS_KEY = 'dsh-later:show-settings-section';
-    const showSettingsSection = typeof localStorage !== 'undefined' && localStorage.getItem(SHOW_SETTINGS_KEY) === 'true';
-    if (!showSettingsSection) return;
-    const disposeSection = ctx.slots.inject('settings.section', () =>
-      ctx.slots.register(cardDeclaration('settings.section', scope, 'settings'), SchedulerSettingsCard),
-    );
-    if (typeof disposeSection === 'function') {
-      ctx.effect(() => () => {
-        disposeSection();
-      });
-    }
+    registerSettingsSection(scope);
   });
 }
 

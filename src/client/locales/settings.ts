@@ -32,8 +32,6 @@ import ptDict from './settings.pt.js';
 export const zh = {
   title: '定时提醒',
   description: '配置会话内定时提醒的参数。',
-  pendingBadge: '未保存',
-  expand: '展开设置',
   collapse: '收起设置',
   readOnly: '本部署的设置为只读。',
   sectionDisplay: '显示设置',
@@ -103,8 +101,6 @@ export const zh = {
 const en: { [K in keyof typeof zh]: string } = {
   title: 'Session Scheduler',
   description: 'Configure in-session scheduled reminders.',
-  pendingBadge: 'Unsaved',
-  expand: 'Show settings',
   collapse: 'Hide settings',
   readOnly: 'Settings for this deployment are read-only.',
   sectionDisplay: 'Display',

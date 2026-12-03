@@ -39,7 +39,6 @@ const dict: { [K in keyof typeof zh]: string } = {
   cmdSteerDesc: 'Jetzt senden: übergibt die Erinnerung mit der angegebenen id sofort an den Agent (nur one-shot; interner GUI-Kanal).',
   errEmptyPrompt: 'Der Inhalt der Erinnerung darf nicht leer sein.',
   errInvalidSelector: 'Es muss genau eines von after_seconds, at oder every_seconds angegeben werden.',
-  errMultipleSelectors: 'Es darf nur eines von after_seconds, at oder every_seconds angegeben werden.',
   errNotFuture: 'Die Zeit muss in der Zukunft liegen.',
   errTimeOutOfRange: 'Die Zeit liegt außerhalb des erlaubten Bereichs.',
   errFrequencyTooHigh: 'Die Frequenz ist zu hoch.',
@@ -48,10 +47,8 @@ const dict: { [K in keyof typeof zh]: string } = {
   errScheduleNotFound: 'Die Erinnerung existiert nicht.',
   errAlreadyOverdue: 'Die Erinnerung ist bereits überfällig.',
   errQuotaExceeded: 'Aufgabenlimit erreicht ({max} Einträge).',
-  errPersistenceUncertain: 'Persistenz ungewiss.',
   errUnsupportedKind: 'Nicht unterstützter Operationstyp.',
   errNotPaused: 'Die Erinnerung ist nicht pausiert.',
-  errInternalError: 'Die Operation ist fehlgeschlagen.',
   warnSchedulerNotArmed: 'Achtung: In dieser Sitzung ist kein Scheduler eingehängt, daher wird diese Erinnerung NICHT ausgelöst. Starte den Hostprozess neu oder öffne eine neue Sitzung und lege sie erneut an (Sitzungen, die vor einem Hot-Reload des Plugins bestanden, werden möglicherweise nicht wieder eingehängt).',
 
   // ─── 工具错误回执（task-7，src/user-tools.ts）— machine-translated block ──

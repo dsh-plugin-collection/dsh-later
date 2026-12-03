@@ -21,7 +21,6 @@ export declare const zh: {
     readonly cmdSteerDesc: "插话发送：把指定 id 的提醒立即推给 agent（仅 one-shot；GUI 内部通道）。";
     readonly errEmptyPrompt: "提醒内容不能为空。";
     readonly errInvalidSelector: "必须提供 after_seconds、at 或 every_seconds 之一。";
-    readonly errMultipleSelectors: "after_seconds、at、every_seconds 只能提供一个。";
     readonly errNotFuture: "时间必须是未来。";
     readonly errTimeOutOfRange: "时间超出允许范围。";
     readonly errFrequencyTooHigh: "频率过高。";
@@ -30,10 +29,8 @@ export declare const zh: {
     readonly errScheduleNotFound: "提醒不存在。";
     readonly errAlreadyOverdue: "提醒已到期。";
     readonly errQuotaExceeded: "已达任务上限（{max} 条）。";
-    readonly errPersistenceUncertain: "持久化不确定。";
     readonly errUnsupportedKind: "不支持的操作类型。";
     readonly errNotPaused: "提醒未暂停。";
-    readonly errInternalError: "操作失败。";
     readonly warnSchedulerNotArmed: "注意：本会话的调度器未挂载，这条提醒到点不会触发。请重启宿主进程或新开一个会话后重建（插件热重载后，重载前就已存在的会话可能挂不回来）。";
     readonly errToolPromptEmpty: "提醒内容不能为空。";
     readonly errToolPromptTooLong: "提醒内容不能超过 {maxChars} 字符。";

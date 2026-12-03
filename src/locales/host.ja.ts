@@ -39,7 +39,6 @@ const dict: { [K in keyof typeof zh]: string } = {
   cmdSteerDesc: '割り込み送信：指定した id のリマインダーを即座に agent へ渡します（one-shot のみ。GUI 内部チャンネル）。',
   errEmptyPrompt: 'リマインダーの本文は空にできません。',
   errInvalidSelector: 'after_seconds、at、every_seconds のいずれか 1 つを指定する必要があります。',
-  errMultipleSelectors: 'after_seconds、at、every_seconds のうち指定できるのは 1 つだけです。',
   errNotFuture: '時刻は未来である必要があります。',
   errTimeOutOfRange: '時刻が許容範囲を超えています。',
   errFrequencyTooHigh: '頻度が高すぎます。',
@@ -48,10 +47,8 @@ const dict: { [K in keyof typeof zh]: string } = {
   errScheduleNotFound: 'リマインダーが存在しません。',
   errAlreadyOverdue: 'リマインダーはすでに期限を過ぎています。',
   errQuotaExceeded: 'タスクの上限（{max} 件）に達しました。',
-  errPersistenceUncertain: '永続化が不確定です。',
   errUnsupportedKind: 'サポートされていない操作の種類です。',
   errNotPaused: 'リマインダーは一時停止していません。',
-  errInternalError: '操作に失敗しました。',
   warnSchedulerNotArmed: '注意：このセッションにはスケジューラが取り付けられていないため、このリマインダーは時刻になっても発火しません。ホストプロセスを再起動するか、新しいセッションを開いて作り直してください（プラグインをホットリロードすると、リロード前から存在したセッションは再取り付けに失敗することがあります）。',
 
   // ─── 工具错误回执（task-7，src/user-tools.ts）— machine-translated block ──

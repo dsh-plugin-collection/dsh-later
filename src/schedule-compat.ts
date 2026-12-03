@@ -35,16 +35,30 @@ const { ScheduleId } = sched;
 export const SCHEDULE_TITLE_MAX = 120;
 
 /**
- * 读取一个**可能不存在**的导出。
+ * 读取一个**可能不存在**的导出（宿主侧唯一实现）。
  *
  * 必须走 namespace + 属性访问，不能用具名 import：ESM 具名 import 在目标导出
  * 缺失时是**链接期硬失败**（`SyntaxError: does not provide an export named …`），
  * 无法用 `as unknown as` 兜底。0.1.7 删掉 `renderEveryReminderBatchFraming` 后，
  * 具名 import 会让整个插件在 0.1.5 上也无法加载——正好与支持区间相反。
+ *
+ * 客户端侧 `client/primitives-compat.ts` 的 `pick` 读的是另一个上游包
+ * （`@deepseek-ai/dsh-client-ui-primitives`），口径相同但**跨端边界不共用**：
+ * 并把这一份引过去会把 `dsh-schedule` 拖进 client bundle。
  */
-function pick<T>(name: string): T | undefined {
+export function pickUpstreamExport<T>(name: string): T | undefined {
   return (sched as unknown as Record<string, unknown>)[name] as T | undefined;
 }
+
+/**
+ * 本模块内部的短名。
+ *
+ * 保留 `pick` 这个调用形状是**结构性护栏的一部分**：`tests/kernel-version-source-kind.test.mjs`
+ * 按字面 `pick<…>('renderRecurringReminderBatchFraming') !== undefined` 认「符号探测只做兜底、
+ * 排在版本判定之后」。改名成 `pickUpstreamExport<…>` 会让那条断言失去锚点——所以对外导出新名、
+ * 对内留一个别名，而不是把调用点逐字改掉。
+ */
+const pick = pickUpstreamExport;
 
 /**
  * 0.1.7 的 `allocateScheduleId` 等价物。
@@ -288,12 +302,12 @@ export function asLegacySchedules(folded: unknown): {
  * （0.1.2 / 0.1.5 / 0.1.7-rc.1 写进日志的记录没有该字段），而上游
  * `decodeStoredTitle` / `decodeRecordTitle` 在 0.1.7-rc.2 之后对
  * 「缺失 / trim 后为空 / 未 trim / >120」一律抛 `ScheduleLogError`，
- * 并且**不**从 prompt 派生名字。本仓的读路径（两处 `decodeScheduleChangeCompat`）
- * 因此会把 0.1.2 / 0.1.5 时代的历史提醒整条判非法、`catch { continue }` 静默跳过：
- * 升级内核后用户打开旧会话，自己的提醒全从 dock 与面板上消失。
+ * 并且**不**从 prompt 派生名字。本仓的读路径（`decodeScheduleChangeCompat`，
+ * 投影与投递两条通道共用这一份实现）因此会把 0.1.2 / 0.1.5 时代的历史提醒整条判非法、
+ * `catch { continue }` 静默跳过：升级内核后用户打开旧会话，自己的提醒全从 dock 与面板上消失。
  *
- * 只在**上游已经接受**这条记录之后调用（见两处 decode 的注释——拒绝的判据仍是上游
- * 的完整字段校验，这里只补一个展示用字段），所以派生不出合法 title 时只能说明
+ * 只在**上游已经接受**这条记录之后调用（见 `decodeScheduleChangeCompat` 的注释——拒绝的
+ * 判据仍是上游的完整字段校验，这里只补一个展示用字段），所以派生不出合法 title 时只能说明
  * 上游那代既不校验 title 也不要求它，此时原样返回（字段缺省）。
  *
  * 不能改写记录里已有的 title（哪怕上游那代没校验它）：那是用户录入的名字，
@@ -409,6 +423,76 @@ export function decodeRecordTolerant(value: unknown): unknown {
 
 /** 本插件在 0.1.5 时代的 source 标签（0.1.7 已无 plugin kind，仅作回退标识）。 */
 const PLUGIN_LABEL = '定时提醒';
+
+/**
+ * `schedule/change` 事件解出的三种操作（本仓的**读视图**）。
+ *
+ * 上游 `0.2.2-alpha.3` 起类型面不再导出 `ScheduleChange`（GitHub issue #12），本仓按
+ * 旧版语义自行声明，因此跨代时上游删了它、本仓仍要用。
+ *
+ * `create.schedule` 用 `ScheduleRecord`：载荷是「写进日志的记录」，语义就是上游那个类型
+ * （0.1.2 / 0.1.5 写的历史记录缺 `title`，读路径由 `decodeRecordTolerant` 补齐，见该处注释）。
+ * 消费方向各自收窄（`projection.ts` 收成 `StoredScheduleRecord`、`user-tools.ts` 直接用）。
+ */
+export type ScheduleChange =
+  | { readonly operation: 'create'; readonly schedule: ScheduleRecord }
+  | { readonly operation: 'delete'; readonly id: string }
+  | { readonly operation: 'dispatch'; readonly id: string; readonly acceptedAt?: string };
+
+/**
+ * 旧代次的变更解码器；`0.2.2-alpha.3` 起不存在（返回 `undefined`）。
+ *
+ * 但**不能就此跳过**：alpha.3 保留了 `decodeScheduleRecord`（只解记录、不解
+ * `{operation, schedule}` 包装），而载荷形状两代一致。取不到旧解码器时在本仓库
+ * 拆开包装、把 `schedule` 交给 `decodeScheduleRecord` 校验——语义与旧解码器一致。
+ *
+ * 「拆包装」这个坑只写一份：以前 `projection.ts` 与 `user-tools.ts` 各有一份，而
+ * 两处都必须有、只改一处就会出现「fold 通了、投影还是空」的半残状态（0.2.2-alpha.3
+ * 上真实发生过：提醒能建、能投递，GUI 上什么都看不见，issue #12 第二段）。
+ * 两份合成一份后这类「只改一处」在结构上不可能再发生——护栏换成
+ * `tests/schedule-change-decode-parity.test.mjs`，它同时压投影（`apply`）与投递
+ * （`foldUserState`）两条通道，并直接测本文件的兜底分支。
+ */
+const upstreamScheduleChangeDecode = pickUpstreamExport<(data: unknown) => ScheduleChange>(
+  'decodeScheduleChange',
+);
+
+/** 兜底解码器（见上方 `upstreamScheduleChangeDecode` 的注释）。 */
+export function decodeScheduleChangeCompat(data: unknown): ScheduleChange {
+  const upstream = upstreamScheduleChangeDecode;
+  if (upstream !== undefined) return upstream(data);
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) {
+    throw new TypeError('schedule change must be an object');
+  }
+  const payload = data as Record<string, unknown>;
+  const operation = payload['operation'];
+  if (operation === 'create') {
+    const raw = payload['schedule'];
+    // 记录解码走 `decodeRecordTolerant`：上游拒读**只因 title** 时补一个派生名字
+    // 重试，其它拒读理由照旧抛给调用方的 `catch { continue; }`。原因是历史记录
+    // （0.1.2 / 0.1.5 写的）没有 title 字段，而上游 0.1.7-rc.2 起把它变成必填——
+    // 不补齐的话，升级内核后用户自己的旧提醒会被静默跳过，连列表都看不见。
+    const record = decodeRecordTolerant(raw) as ScheduleRecord;
+    if (typeof (record as { id?: unknown })?.id !== 'string') {
+      throw new TypeError('schedule change create requires a record with a string id');
+    }
+    return { operation: 'create', schedule: record };
+  }
+  if (operation === 'delete') {
+    const id = payload['id'];
+    if (typeof id !== 'string') throw new TypeError('schedule change delete requires a string id');
+    return { operation: 'delete', id };
+  }
+  if (operation === 'dispatch') {
+    const id = payload['id'];
+    if (typeof id !== 'string') throw new TypeError('schedule change dispatch requires a string id');
+    const acceptedAt = payload['acceptedAt'];
+    return typeof acceptedAt === 'string'
+      ? { operation: 'dispatch', id, acceptedAt }
+      : { operation: 'dispatch', id };
+  }
+  throw new TypeError(`unknown schedule change operation ${String(operation)}`);
+}
 
 /**
  * `schedule/change` 事件里 `create` 操作的载荷类型。

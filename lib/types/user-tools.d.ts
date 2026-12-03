@@ -8,17 +8,7 @@ export type ScheduleView = ScheduleRecord & {
     readonly state: ScheduleState;
     readonly deliveryMode: ScheduleDeliveryMode;
 };
-export type ScheduleChange = {
-    readonly operation: 'create';
-    readonly schedule: ScheduleRecord;
-} | {
-    readonly operation: 'delete';
-    readonly id: string;
-} | {
-    readonly operation: 'dispatch';
-    readonly id: string;
-    readonly acceptedAt?: string;
-};
+export type { ScheduleChange } from './schedule-compat.js';
 export declare function foldScheduleEventsLikeUpstream(events: readonly SessionEvent[], inheritedEventCount?: number): {
     readonly active: readonly ScheduleRecord[];
     readonly seenIds: readonly string[];
@@ -38,6 +28,8 @@ export interface HostText {
     readonly tf: (key: HostUIKey, params: Record<string, string | number>) => string;
 }
 export declare function hostTextFor(locale: string | undefined): HostText;
+export declare function withHostLocale<T>(locale: string | undefined, body: (text: HostText) => Promise<T>): Promise<T>;
+export declare function isValidScheduleId(id: unknown): id is string;
 export interface PromptLimits {
     readonly allowLong: boolean;
     readonly maxChars: number;
@@ -115,6 +107,10 @@ export interface FoldedUserSchedules {
     readonly seenIds: ReadonlySet<string>;
 }
 export declare function foldUserState(session: Session): UserFoldState;
+export declare function foldOrFail(agent: Agent, text: HostText): {
+    readonly ok: true;
+    readonly state: UserFoldState;
+} | UserScheduleError;
 export declare function internalError(text?: HostText): UserScheduleError;
 export declare function persistenceError(text?: HostText): UserScheduleError;
 export declare function toInputError(error: unknown, text?: HostText): UserScheduleError;

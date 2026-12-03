@@ -18,8 +18,6 @@ import type { zh } from './settings.js';
 const dict: { [K in keyof typeof zh]: string } = {
   title: 'Rappels programmés',
   description: 'Configurez les paramètres des rappels programmés dans la session.',
-  pendingBadge: 'Non enregistré',
-  expand: 'Afficher les réglages',
   collapse: 'Masquer les réglages',
   readOnly: 'Les réglages de ce déploiement sont en lecture seule.',
   sectionDisplay: 'Affichage',

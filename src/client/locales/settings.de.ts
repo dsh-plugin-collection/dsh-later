@@ -18,8 +18,6 @@ import type { zh } from './settings.js';
 const dict: { [K in keyof typeof zh]: string } = {
   title: 'Geplante Erinnerungen',
   description: 'Einstellungen für geplante Erinnerungen innerhalb der Sitzung.',
-  pendingBadge: 'Nicht gespeichert',
-  expand: 'Einstellungen anzeigen',
   collapse: 'Einstellungen ausblenden',
   readOnly: 'Die Einstellungen dieser Installation sind schreibgeschützt.',
   sectionDisplay: 'Anzeige',

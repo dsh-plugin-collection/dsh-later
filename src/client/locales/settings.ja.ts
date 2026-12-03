@@ -18,8 +18,6 @@ import type { zh } from './settings.js';
 const dict: { [K in keyof typeof zh]: string } = {
   title: '予約リマインダー',
   description: 'セッション内の予約リマインダーの設定を変更します。',
-  pendingBadge: '未保存',
-  expand: '設定を開く',
   collapse: '設定を閉じる',
   readOnly: 'この配置の設定は読み取り専用です。',
   sectionDisplay: '表示設定',

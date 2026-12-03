@@ -26,3 +26,4 @@ export declare function parseLocalDate(raw: unknown): {
 } | undefined;
 export declare function canonicalLocalDate(raw: unknown): string | undefined;
 export declare function canonicalInstantString(raw: unknown): string | undefined;
+export declare function pad2(value: number): string;

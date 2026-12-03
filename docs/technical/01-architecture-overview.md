@@ -71,6 +71,7 @@ dsh-later/
 │   ├── domain.ts                 # 事件与投影类型 + SessionEventMap/ProjectionMap/StateMap 扩展
 │   ├── user-tools.ts             # user_schedule_create / list / delete / edit + 投递 fold
 │   ├── commands.ts               # 客户端↔宿主变更通道（slash command）
+│   ├── schedule-parser.ts        # 时间文法解析（纯函数，不碰 I/O 与运行时）
 │   ├── projection.ts             # userSchedules 投影 fold（fork 隔离 + wire 契约）
 │   ├── runtime.ts                # 用户提醒调度器（武装 timer / 到期 dispatch / followup / 投递分流）
 │   ├── delivery.ts               # 投递方式分流（followup vs steer）

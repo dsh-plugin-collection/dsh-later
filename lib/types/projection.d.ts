@@ -1,19 +1,8 @@
 import { z } from 'zod';
 import type { SessionEvent } from '@deepseek-ai/dsh-session';
-declare function decodeScheduleChangeCompat(data: unknown): ScheduleChange;
+import { decodeScheduleChangeCompat } from './schedule-compat.js';
 export declare const __decodeScheduleChangeCompatForTest: typeof decodeScheduleChangeCompat;
 import type { AfterScheduleRecord, AtScheduleRecord, EveryScheduleRecord } from '@deepseek-ai/dsh-schedule';
-type ScheduleChange = {
-    readonly operation: 'create';
-    readonly schedule: unknown;
-} | {
-    readonly operation: 'delete';
-    readonly id: string;
-} | {
-    readonly operation: 'dispatch';
-    readonly id: string;
-    readonly acceptedAt?: string;
-};
 import type { PausedEntry, ScheduledAttachment } from './ownership-store.js';
 import type { UserScheduleProjectionValue } from './domain.js';
 type ImageRefLike = Extract<ScheduledAttachment, {

@@ -21,28 +21,15 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import type { Session, SessionEvent, SessionEventMap } from '@deepseek-ai/dsh-session';
-import * as schedNs from '@deepseek-ai/dsh-schedule';
 import { resolveEveryOccurrence } from '@deepseek-ai/dsh-schedule';
 import { ScheduleId, ScheduleInputError } from '@deepseek-ai/dsh-schedule';
 import type { ScheduleRecord } from '@deepseek-ai/dsh-schedule';
-
-/**
- * `foldScheduleEvents` 与 `scheduleView` 在 `dsh-schedule@0.2.2-alpha.3` 起被
- * 移除（改为 domain / task 模型，见 GitHub issue #12）。**不能**用具名 import：
- * ESM 在导出缺失时是链接期硬失败，整个插件一条 fiber 都不激活，运行期接不住。
- *
- * 这里走 namespace + 属性访问：新内核上取不到就退化为本仓自己的等价实现，
- * 而不是让插件整体消失。语义对照：
- *
- *  - `foldScheduleEvents(events, inherited)` 把 `schedule/change` 叠加成
- *    `{active, seenIds}`；本仓只创建 after/at/every 且只关心自己的读视图，
- *    自有实现见 {@link foldScheduleEventsCompat}。
- *  - `scheduleViewCompat(record, now)` 只是 `{...record, state, deliveryMode:'host'}`，
- *    其中 `state` 由 `now >= scheduledAt` 决定，见 {@link scheduleViewCompat}。
- */
-function pickExport<T>(name: string): T | undefined {
-  return (schedNs as unknown as Record<string, unknown>)[name] as T | undefined;
-}
+import {
+  decodeRecordTolerant,
+  decodeScheduleChangeCompat,
+  pickUpstreamExport,
+  type ScheduleChange,
+} from './schedule-compat.js';
 
 /**
  * `ScheduleView` / `ScheduleState` / `ScheduleDeliveryMode` / `ScheduleChange`
@@ -53,7 +40,9 @@ function pickExport<T>(name: string): T | undefined {
  *  - `ScheduleState`：`scheduled`（还没到点）/ `overdue`（已到点未派发）；
  *  - `ScheduleDeliveryMode`：本插件恒为 `'host'`（提醒不离开所属会话）；
  *  - `ScheduleView` = `ScheduleRecord` + 上面两项；
- *  - `ScheduleChange`：`schedule/change` 事件解出的三种操作。
+ *  - `ScheduleChange`：`schedule/change` 事件解出的三种操作，**声明在
+ *    `schedule-compat.ts`**（与解码器同处一层），这里再导出以保住
+ *    `lib/types/user-tools.d.ts` 的既有导出面。
  */
 export type ScheduleState = 'scheduled' | 'overdue';
 export type ScheduleDeliveryMode = 'host';
@@ -61,10 +50,7 @@ export type ScheduleView = ScheduleRecord & {
   readonly state: ScheduleState;
   readonly deliveryMode: ScheduleDeliveryMode;
 };
-export type ScheduleChange =
-  | { readonly operation: 'create'; readonly schedule: ScheduleRecord }
-  | { readonly operation: 'delete'; readonly id: string }
-  | { readonly operation: 'dispatch'; readonly id: string; readonly acceptedAt?: string };
+export type { ScheduleChange } from './schedule-compat.js';
 
 type FoldScheduleEvents = (
   events: readonly SessionEvent[],
@@ -73,61 +59,9 @@ type FoldScheduleEvents = (
 type ScheduleViewFn = (record: ScheduleRecord, now: number) => ScheduleView;
 
 /** 上游 `foldScheduleEvents`；`0.2.2-alpha.3` 起不存在。 */
-const upstreamFold = pickExport<FoldScheduleEvents>('foldScheduleEvents');
+const upstreamFold = pickUpstreamExport<FoldScheduleEvents>('foldScheduleEvents');
 /** 上游 `scheduleView`；`0.2.2-alpha.3` 起不存在。 */
-const upstreamView = pickExport<ScheduleViewFn>('scheduleView');
-/** 上游 `decodeScheduleChange`；`0.2.2-alpha.3` 起不存在（本仓 fold 的等价实现需要它）。 */
-const decodeChange = pickExport<(data: unknown) => ScheduleChange>('decodeScheduleChange');
-
-/**
- * 变更解码的本仓等价实现。
- *
- * `0.2.2-alpha.3` 移除了 `decodeScheduleChange`，但保留了 `decodeScheduleRecord`
- * （只解记录、不解 `{operation, schedule}` 这层包装）。载荷形状两代一致
- * （`version` / `operation` / `schedule | id`），所以在本仓把包装拆开、把 `schedule`
- * 交给上游 `decodeScheduleRecord` 校验，语义与旧解码器一致：
- *  - 非法载荷由 `decodeScheduleRecord` 抛出，与旧实现抛 `ScheduleLogError` 等价；
- *  - `unknown` 操作一律拒绝。
- *
- * 上游两代都没有 `decodeScheduleRecord` 时（极老代次）退化为**形状检查**：
- * 只认 `create.schedule.id` 是字符串，不做字段级校验——比拒绝整条日志好。
- */
-function decodeChangeCompat(data: unknown): ScheduleChange {
-  const upstream = decodeChange;
-  if (upstream !== undefined) return upstream(data);
-  if (typeof data !== 'object' || data === null || Array.isArray(data)) {
-    throw new TypeError('schedule change must be an object');
-  }
-  const payload = data as Record<string, unknown>;
-  const operation = payload['operation'];
-  if (operation === 'create') {
-    const raw = payload['schedule'];
-    // 记录解码走 `decodeRecordTolerant`：上游拒读**只因 title** 时补一个派生名字重试，
-    // 其它拒读理由照旧抛给调用方的 `catch { continue; }`。原因是历史记录（0.1.2 /
-    // 0.1.5 写的）没有 title 字段，而上游 0.1.7-rc.2 起把它变成必填——不补齐的话，
-    // 升级内核后用户自己的旧提醒会被静默跳过，连列表都看不见。与 `projection.ts`
-    // 同一实现（两处必须一起改，只改一处就是「fold 通了、投影还是空」）。
-    const record = decodeRecordTolerant(raw) as ScheduleRecord;
-    if (typeof (record as { id?: unknown })?.id !== 'string') {
-      throw new TypeError('schedule change create requires a record with a string id');
-    }
-    return { operation: 'create', schedule: record };
-  }
-  if (operation === 'delete') {
-    const id = payload['id'];
-    if (typeof id !== 'string') throw new TypeError('schedule change delete requires a string id');
-    return { operation: 'delete', id };
-  }
-  if (operation === 'dispatch') {
-    const id = payload['id'];
-    if (typeof id !== 'string') throw new TypeError('schedule change dispatch requires a string id');
-    const acceptedAt = payload['acceptedAt'];
-    return typeof acceptedAt === 'string'
-      ? { operation: 'dispatch', id, acceptedAt }
-      : { operation: 'dispatch', id };
-  }
-  throw new TypeError(`unknown schedule change operation ${String(operation)}`);
-}
+const upstreamView = pickUpstreamExport<ScheduleViewFn>('scheduleView');
 
 /**
  * `scheduleView` 的本仓等价实现。
@@ -175,7 +109,7 @@ function foldScheduleEventsCompat(
     if (event.type !== 'schedule/change') continue;
     let change: ScheduleChange;
     try {
-      change = decodeChangeCompat(event.data);
+      change = decodeScheduleChangeCompat(event.data);
     } catch {
       continue;
     }
@@ -234,7 +168,6 @@ export function foldScheduleEventsLikeUpstream(
 
 import {
   allocateScheduleIdCompat as allocateScheduleId,
-  decodeRecordTolerant,
   createAfterRecord as createAfterScheduleRecord,
   createAtRecord as createAtScheduleRecord,
   createEveryRecord as createEveryScheduleRecord,
@@ -384,6 +317,48 @@ export function hostTextFor(locale: string | undefined): HostText {
     t: (key) => dict[key],
     tf: (key, params) => hostFormat(dict[key], params),
   };
+}
+
+/**
+ * 把「进语言作用域 → 钉一份文案 → 跑事务 → 弹栈」包成一步。
+ *
+ * **必须是非 async 函数、且 `try` 里直接 `return body(text)`（不得 `await`）**：
+ * 这一条看着像风格问题，其实是本模块语言语义的唯一支点。入口的同步窗口要覆盖
+ * body 里**同步跑**的那段（`validateCreateInput` / `validatePrompt` 这些纯函数走
+ * 栈上的 `hostT()`），而事务体排在微任务里、靠闭包带走的 `text`。写成
+ * `async` + `return await body(text)` 会让 `finally` 拖到事务体落定之后才弹栈：
+ * 栈于是在 await 期间跨着留在一个 locale 上，两个并发的不同语言调用就会互相
+ * 串味（A 的 `te` 还在栈里，B 的 `zh` 又压上去，A 恢复时弹掉的是 B 的）。
+ * 现在的形状与旧写法逐字等价：body 返回 promise 的那一刻 `finally` 已经跑完。
+ * @param locale - 宿主 locale 服务的 active id；`undefined` 回退 zh。
+ * @param body - 事务体；拿到本调用钉住的 {@link HostText}。
+ */
+export function withHostLocale<T>(
+  locale: string | undefined,
+  body: (text: HostText) => Promise<T>,
+): Promise<T> {
+  const leaveLocale = enterHostLocale(locale);
+  const text = hostTextFor(locale);
+  try {
+    return body(text);
+  } finally {
+    leaveLocale();
+  }
+}
+
+/**
+ * schedule id / uid 的形状判据：非空、且**未夹带**首尾空白。
+ *
+ * 为什么要求 `trim()` 前后一致，而不是「trim 后非空」：本插件的 id 全由
+ * `allocateScheduleId` 生成（`schedule-${randomUUID()}`）、uid 由 `newTaskUid()`
+ * 生成，绝不会带空白。放行 `" schedule-x "` 的后果是「用户手里那个串」与
+ * 「实际操作的那个 id」不是同一个，而报错回显的又是原始串——两边对不上号，
+ * 正是 issue #44 那类难查的形态。
+ *
+ * 收窄成类型谓词，调用点之后就不必再断言 `id` 是 string。
+ */
+export function isValidScheduleId(id: unknown): id is string {
+  return typeof id === 'string' && id.length > 0 && id.trim() === id;
 }
 
 /**
@@ -877,7 +852,35 @@ export function foldUserState(session: Session): UserFoldState {
   return state;
 }
 
-/** 稳定内部错误（不透出异常细节）。 */
+/**
+ * 折一次 fold，失败时折成 `internal_error`。**不抛**——所有调用点都要落一条回执。
+ *
+ * 为什么单独成形：`try { const state = foldUserState(agent.session); … } catch {
+ * return { ok:false, code:'internal_error', message: text.t(errToolLogUnreadable) } }`
+ * 在 create/list/delete/edit/pause/resume 六处重复，`code` 与字典键任一处抄错就是
+ * 「同一个故障两种文案」。这里把「读不出日志 = internal_error」写成唯一一处。
+ *
+ * 返回判别式联合：`result.ok` 为 true 时带 `state`，否则是可以直接 return 的
+ * 闭包错误值（`ok: false` 与 `UserScheduleError` 的判别式同源，故 `if (!r.ok)` 即可收窄）。
+ * 不用 `instanceof` / 自定义类：回执值是会被 JSON 化的字面量，保持纯数据。
+ * @param agent - 目标会话的 agent。
+ * @param text - 本调用钉住的文案来源（事务体里一律用它，不读栈）。
+ */
+export function foldOrFail(
+  agent: Agent,
+  text: HostText,
+): { readonly ok: true; readonly state: UserFoldState } | UserScheduleError {
+  try {
+    return { ok: true, state: foldUserState(agent.session) };
+  } catch {
+    // 裸 `text.t(...)` 而不是 `internalError(text)`：后者的 `dict` 兜底走 `hostT()`，
+    // 而这里是事务体（栈已弹），必须用随闭包带进来的这一份。
+    return { ok: false, code: 'internal_error', message: text.t('errToolLogUnreadable') };
+  }
+}
+
+/**
+ * 稳定内部错误（不透出异常细节）。 */
 export function internalError(text?: HostText): UserScheduleError {
   return { ok: false, code: 'internal_error', message: (text?.dict ?? hostT()).errToolInternalFailed };
 }
@@ -1153,10 +1156,8 @@ export async function userScheduleCreate(
   limits?: PromptLimits,
 ): Promise<UserScheduleCreateResult> {
   // 语言的取值必须包住整次调用：同步窗口内的 `validateCreateInput` 走栈，
-  // 事务体（微任务）走下面钉住的 `text`，见 `enterHostLocale` 与 `HostText` 的注释。
-  const leaveLocale = enterHostLocale(options?.locale);
-  const text = hostTextFor(options?.locale);
-  try {
+  // 事务体（微任务）走 `withHostLocale` 钉住的 `text`（见该函数的注释）。
+  return withHostLocale(options?.locale, async (text) => {
     const validated = validateCreateInput(input, limits);
     if (!validated.ok) return validated;
     // 只认可信通道显式声明的形态；输入载荷中的 delivery 字段不具任何效力。
@@ -1166,16 +1167,10 @@ export async function userScheduleCreate(
     const trustedAttachments = sanitizeAttachments(options?.attachments);
     return runUserScheduleTransaction(agent, async () => {
       const now = Date.now();
-      let folded;
-      let owned;
-      try {
-        const state = foldUserState(agent.session);
-        folded = state.folded;
-        owned = state.owned;
-      } catch {
-        return { ok: false, code: 'internal_error', message: text.t('errToolLogUnreadable') };
-      }
-      const activeCount = folded.active.filter((record) => owned.has(record.id)).length;
+      const folded = foldOrFail(agent, text);
+      if (!folded.ok) return folded;
+      const { folded: state, owned } = folded.state;
+      const activeCount = state.active.filter((record) => owned.has(record.id)).length;
       if (activeCount >= maxSchedules) {
         return {
           ok: false,
@@ -1239,9 +1234,7 @@ export async function userScheduleCreate(
         ...serializeScheduleView(view),
       };
     });
-  } finally {
-    leaveLocale();
-  }
+  });
 }
 
 /** `user_schedule_list` 核心实现。 */
@@ -1249,28 +1242,18 @@ export async function userScheduleList(
   agent: Agent,
   locale?: string,
 ): Promise<UserScheduleListResult> {
-  const leaveLocale = enterHostLocale(locale);
-  const text = hostTextFor(locale);
-  try {
+  return withHostLocale(locale, async (text) => {
     return runUserScheduleTransaction(agent, async () => {
-      let folded;
-      let owned;
-      try {
-        const state = foldUserState(agent.session);
-        folded = state.folded;
-        owned = state.owned;
-      } catch {
-        return { ok: false, code: 'internal_error', message: text.t('errToolLogUnreadable') };
-      }
+      const foldedState = foldOrFail(agent, text);
+      if (!foldedState.ok) return foldedState;
+      const { folded, owned } = foldedState.state;
       const now = Date.now();
       const schedules = folded.active
         .filter((record) => owned.has(record.id))
         .map((record) => serializeScheduleView(scheduleViewCompat(record, now)));
       return { ok: true, schedules };
     });
-  } finally {
-    leaveLocale();
-  }
+  });
 }
 
 /** `user_schedule_delete` 核心实现。id 可为 scheduleId 或稳定 uid。 */
@@ -1280,20 +1263,15 @@ export async function userScheduleDelete(
   ctx: Context,
   locale?: string,
 ): Promise<UserScheduleDeleteResult> {
-  const leaveLocale = enterHostLocale(locale);
-  const text = hostTextFor(locale);
-  try {
-    if (typeof id !== 'string' || id.length === 0 || id.trim() !== id) {
+  return withHostLocale(locale, async (text) => {
+    if (!isValidScheduleId(id)) {
       return { ok: false, code: 'invalid_rule', message: text.t('errToolScheduleIdInvalid') };
     }
     return runUserScheduleTransaction(agent, async () => {
       const sessionId = agent.session.header?.id;
-      let folded;
-      try {
-        folded = foldUserState(agent.session).folded;
-      } catch {
-        return { ok: false, code: 'internal_error', message: text.t('errToolLogUnreadable') };
-      }
+      const foldResult = foldOrFail(agent, text);
+      if (!foldResult.ok) return foldResult;
+      const folded = foldResult.state.folded;
       // 1) 活动任务：uid → scheduleId
       const activeId = resolveActiveScheduleId(sessionId, id);
       if (folded.active.some((record) => record.id === activeId)) {
@@ -1327,9 +1305,7 @@ export async function userScheduleDelete(
       }
       return { ok: true, id, deleted: false, code: 'schedule_not_found' };
     });
-  } finally {
-    leaveLocale();
-  }
+  });
 }
 
 /** `user_schedule_edit`（改内容）核心实现：删旧建新，保留原时刻与 delivery。 */
@@ -1341,10 +1317,8 @@ export async function userScheduleEditPrompt(
   limits: PromptLimits = { allowLong: false, maxChars: DEFAULT_MAX_PROMPT_CHARS },
   locale?: string,
 ): Promise<UserScheduleCreateResult | UserScheduleError> {
-  const leaveLocale = enterHostLocale(locale);
-  const text = hostTextFor(locale);
-  try {
-    if (typeof id !== 'string' || id.length === 0 || id.trim() !== id) {
+  return withHostLocale(locale, async (text) => {
+    if (!isValidScheduleId(id)) {
       return { ok: false, code: 'invalid_rule', message: text.t('errToolScheduleIdInvalid') };
     }
     const promptResult = validatePrompt(newPrompt, limits);
@@ -1364,15 +1338,9 @@ export async function userScheduleEditPrompt(
        * 不能改用 `scheduleId` —— 否则是把一个 bug 换成另一个（暂停项反而改不了文案）。
        */
       const scheduleId = ScheduleId(resolveActiveScheduleId(sessionId, id));
-      let folded;
-      let deliveries: ReadonlyMap<string, UserScheduleDelivery>;
-      try {
-        const state = foldUserState(agent.session);
-        folded = state.folded;
-        deliveries = state.delivery;
-      } catch {
-        return { ok: false, code: 'internal_error', message: text.t('errToolLogUnreadable') };
-      }
+      const foldResult = foldOrFail(agent, text);
+      if (!foldResult.ok) return foldResult;
+      const { folded, delivery: deliveries } = foldResult.state;
       const existing = folded.active.find((record) => record.id === scheduleId);
       if (existing === undefined) {
         /**
@@ -1559,9 +1527,7 @@ export async function userScheduleEditPrompt(
       const view = scheduleViewCompat(record, Date.now());
       return { ok: true, ...serializeScheduleView(view) };
     });
-  } finally {
-    leaveLocale();
-  }
+  });
 }
 
 /** 把 wire/命令里的 id 解析为当前 active 的日志 schedule id（uid 或 scheduleId）。 */
@@ -1581,25 +1547,15 @@ export async function userSchedulePause(
   ctx: Context,
   locale?: string,
 ): Promise<UserSchedulePauseResult> {
-  const leaveLocale = enterHostLocale(locale);
-  const text = hostTextFor(locale);
-  try {
-    if (typeof id !== 'string' || id.length === 0 || id.trim() !== id) {
+  return withHostLocale(locale, async (text) => {
+    if (!isValidScheduleId(id)) {
       return { ok: false, code: 'invalid_rule', message: text.t('errToolScheduleIdInvalid') };
     }
     return runUserScheduleTransaction(agent, async () => {
       const sessionId = agent.session.header?.id;
-      let folded;
-      let owned;
-      let deliveryMap;
-      try {
-        const state = foldUserState(agent.session);
-        folded = state.folded;
-        owned = state.owned;
-        deliveryMap = state.delivery;
-      } catch {
-        return { ok: false, code: 'internal_error', message: text.t('errToolLogUnreadable') };
-      }
+      const foldResult = foldOrFail(agent, text);
+      if (!foldResult.ok) return foldResult;
+      const { folded, owned, delivery: deliveryMap } = foldResult.state;
       const scheduleId = resolveActiveScheduleId(sessionId, id);
       const existing = folded.active.find((record) => record.id === scheduleId);
       if (existing === undefined || !owned.has(scheduleId)) {
@@ -1687,9 +1643,7 @@ export async function userSchedulePause(
         scheduled_at: existing.scheduledAt,
       };
     });
-  } finally {
-    leaveLocale();
-  }
+  });
 }
 
 /** 恢复一条暂停中的 after 提醒：`after_seconds = remaining` 重建；uid 不变。 */
@@ -1700,10 +1654,9 @@ export async function userScheduleResume(
   maxSchedules: number = DEFAULT_MAX_SCHEDULES,
   locale?: string,
 ): Promise<UserScheduleResumeResult> {
-  const leaveLocale = enterHostLocale(locale);
-  const text = hostTextFor(locale);
-  try {
-    if (typeof uid !== 'string' || uid.length === 0 || uid.trim() !== uid) {
+  return withHostLocale(locale, async (text) => {
+    // 判据与其它五条同源，文案不同：恢复收的是 uid，报的是 `errToolUidInvalid`。
+    if (!isValidScheduleId(uid)) {
       return { ok: false, code: 'invalid_rule', message: text.t('errToolUidInvalid') };
     }
     return runUserScheduleTransaction(agent, async () => {
@@ -1716,15 +1669,9 @@ export async function userScheduleResume(
           message: text.tf('errToolResumeNotFound', { uid }),
         };
       }
-      let folded;
-      let owned;
-      try {
-        const state = foldUserState(agent.session);
-        folded = state.folded;
-        owned = state.owned;
-      } catch {
-        return { ok: false, code: 'internal_error', message: text.t('errToolLogUnreadable') };
-      }
+      const foldResult = foldOrFail(agent, text);
+      if (!foldResult.ok) return foldResult;
+      const { folded, owned } = foldResult.state;
       const activeCount = folded.active.filter((record) => owned.has(record.id)).length;
       if (activeCount >= maxSchedules) {
         return {
@@ -1781,9 +1728,7 @@ export async function userScheduleResume(
         remaining_seconds: Math.max(1, paused.remainingSeconds),
       };
     });
-  } finally {
-    leaveLocale();
-  }
+  });
 }
 
 /** 测试/投影辅助：某会话全部暂停留档。 */
