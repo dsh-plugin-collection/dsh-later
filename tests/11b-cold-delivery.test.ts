@@ -47,6 +47,8 @@ import * as plugin from '../lib/index.js';
 import { resolveScheduledAtFromLog } from '../lib/expiry-sweeper.js';
 import { listOwnershipSnapshots } from '../lib/ownership-store.js';
 import { freshOwnershipDir } from './helpers/ownership-state.ts';
+import { FakeAgent, asAgent } from './helpers/fake-agent.ts';
+import { FakeSession, asSession } from './helpers/fake-session.ts';
 
 // ── 基础假件 ────────────────────────────────────────────────────────────────
 
@@ -54,7 +56,7 @@ import { freshOwnershipDir } from './helpers/ownership-state.ts';
 const flush = () => new Promise((resolve) => setTimeout(resolve, 5));
 
 /** 轮询直到 `predicate()` 为真或超时；返回是否在超时前为真。 */
-async function until(predicate, timeoutMs = 3000) {
+async function until(predicate: any, timeoutMs = 3000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     if (predicate()) return true;
@@ -67,93 +69,46 @@ async function until(predicate, timeoutMs = 3000) {
  * 假 Session：`ownEvents()` 是本插件读日志的入口，`append` 回写 events，
  * `seq` 是游标（`readLogCursor` 优先读它，缺了就退回 `ownEvents().length`，两处一致）。
  */
-class FakeSession {
-  constructor(id) {
-    this.id = id;
-    this.header = { id };
-    this.events = [];
-    this.seq = 0;
-  }
-  ownEvents() {
-    return this.events;
-  }
-  append(type, data) {
-    this.events.push({ type, seq: this.seq, time: Date.now(), data });
-    this.seq += 1;
-  }
-}
-
-/**
- * 假 Agent：`followup` 模拟内核投递原语——先 `agent/inbox/spliced`（`inserted` 里是那条
- * user message），再 `user/message`。
- */
-class FakeAgent {
-  constructor(id, session) {
-    this.id = id;
-    this.session = session;
-    this.followups = [];
-    this.steers = [];
-    this.ctx = {
-      effect(execute) {
-        const ret = execute();
-        return () => (typeof ret === 'function' ? ret() : undefined);
-      },
-      on: () => () => undefined,
-      tools: {
-        register: () => () => undefined,
-      },
-    };
-  }
-  followup(message) {
-    this.followups.push(message);
-    this.#splice(message);
-  }
-  steer(message) {
-    this.steers.push(message);
-    this.#splice(message);
-  }
-  #splice(message) {
-    this.session.append('agent/inbox/spliced', {
-      target: 'next-turn',
-      start: 0,
-      inserted: [{ id: message.id, role: 'user', content: message.content }],
-    });
-    this.session.append('user/message', message);
-  }
-  async whenIdle() {}
-  async runMaintenance(job) {
-    return job();
-  }
-}
+// 假件已收到 `tests/helpers/`（FakeSession / FakeAgent 各只此一份）。
+// 本文件要三样既有行为：
+//  - `splice: true`：投递按内核原语写 `agent/inbox/spliced` + `user/message`
+//    （扫描器按 splice 事件判「投递发生过」）
+//  - `hostCtx: true`：宿主形状的 `agent.ctx`（effect/on/tools.register），
+//    插件挂在它上面；缺了会失败在 attach 而不是被测逻辑
+//  - `toolSink`：工具注册落点表（用例从中取回 `user_schedule_*`）
 
 /** 一次装配。 */
-function bootAssembly(options = {}) {
+function bootAssembly(options: {
+  resume?: (sessionId: string) => any;
+  publishOnResume?: boolean;
+  sessionController?: any;
+} = {}) {
   const defs = new Map();
   const toolsSvc = {
-    register(tool) {
+    register(tool: any) {
       defs.set(`tool:${tool.name}`, tool);
       return () => defs.delete(`tool:${tool.name}`);
     },
   };
   const commandsSvc = {
-    register(definition) {
+    register(definition: any) {
       defs.set(definition.name, definition);
       return () => defs.delete(definition.name);
     },
   };
   /** 内核的 live agent 表：默认空（冷启动，一个会话都没被打开）。 */
-  const liveAgents = [];
-  const resumed = [];
-  const resumeCalls = [];
+  const liveAgents: any[] = [];
+  const resumed: any[] = [];
+  const resumeCalls: any[] = [];
   /** 已"发布"的会话（内核 `ctx.sessions.get` 的口径）：默认空。 */
   const published = new Map();
   const agentsSvc = {
     roots: () => liveAgents.slice(),
-    get: (id) => liveAgents.find((agent) => agent.id === id),
+    get: (id: any) => liveAgents.find((agent) => agent.id === id),
     isOwnedBy: () => false,
     list: () => liveAgents.slice(),
     resumeCalls,
-    async resume(opts) {
+    async resume(opts: any) {
       resumeCalls.push(opts.resumeSessionId);
       if (options.resume === undefined) throw new Error(`no resume support for ${opts.resumeSessionId}`);
       const agent = options.resume(opts.resumeSessionId);
@@ -168,15 +123,15 @@ function bootAssembly(options = {}) {
       return handle;
     },
   };
-  const warned = [];
+  const warned: any[] = [];
   const ctx = new Context();
   ctx.provide('agents', agentsSvc);
   ctx.provide('sessions', {
     // 只回应真的发布过的会话；**不能**"来者不拒"——运行时的 `sessions.flush(session)`
     // 也走这条通道，如果这里对任意 session 都返回成功，attach 里 `agent/disposed` 的
     // 清理链就会把每个会话都当成"刚被用户关掉"，扫描器于是永远处于静默期（实测踩过）。
-    flush: async (session) => published.get(session?.header?.id) === session || published.size === 0 ? true : true,
-    get: (id) => published.get(id),
+    flush: async (session: any) => published.get(session?.header?.id) === session || published.size === 0 ? true : true,
+    get: (id: any) => published.get(id),
   });
   ctx.provide('tools', toolsSvc);
   ctx.provide('commands', commandsSvc);
@@ -214,12 +169,12 @@ function bootAssembly(options = {}) {
     fiber,
     hydrated,
     watch,
-    publish: (id, session) => published.set(id, session),
+    publish: (id: any, session: any) => published.set(id, session),
   };
 }
 
 /** 关掉一次装配。 */
-async function shutdown(boot) {
+async function shutdown(boot: any) {
   try {
     await boot.fiber.dispose();
   } catch {
@@ -230,8 +185,8 @@ async function shutdown(boot) {
 // ── sidecar 播种 ────────────────────────────────────────────────────────────
 
 /** 直接落一份 sidecar JSON（模拟某个版本写下的文件）。 */
-function writeSidecar(sessionId, payload) {
-  writeFileSync(join(process.env.DSH_LATER_STATE_DIR, `${sessionId}.json`), `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
+function writeSidecar(sessionId: any, payload: any) {
+  writeFileSync(join(process.env.DSH_LATER_STATE_DIR!, `${sessionId}.json`), `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
 }
 
 /**
@@ -242,7 +197,7 @@ function writeSidecar(sessionId, payload) {
  * `at schedule must contain exactly id, kind, title, prompt, and scheduledAt`）。
  * 所以这里只放那一代真正认的键。
  */
-function createEvent({ id, kind, title = '提醒', prompt, scheduledAt, afterSeconds }) {
+function createEvent({ id, kind, title = '提醒', prompt, scheduledAt, afterSeconds }: any) {
   const base = { id, kind, title, prompt, scheduledAt: new Date(scheduledAt).toISOString() };
   return {
     version: 1,
@@ -255,7 +210,7 @@ function createEvent({ id, kind, title = '提醒', prompt, scheduledAt, afterSec
  * 播一条**已到期**的提醒：会话日志 + sidecar。
  * @returns 便于断言的素材（session / 日志 id / nonce）。
  */
-function seedDueReminder(sessionId, nonce, { kind = 'at', overdueMs = 2500, version = 3 } = {}) {
+function seedDueReminder(sessionId: any, nonce: any, { kind = 'at', overdueMs = 2500, version = 3 } = {}) {
   const session = new FakeSession(sessionId);
   const target = Date.now() - overdueMs;
   const createdAt = target - 60_000;
@@ -272,15 +227,15 @@ function seedDueReminder(sessionId, nonce, { kind = 'at', overdueMs = 2500, vers
 }
 
 /** 读某个会话日志里的投递证据（只看事件形状）。 */
-function deliveryOf(session, nonce) {
+function deliveryOf(session: any, nonce: any) {
   const spliced = session.events.filter(
-    (e) =>
+    (e: any) =>
       e.type === 'agent/inbox/spliced' &&
-      (e.data?.inserted ?? []).some((message) =>
-        (message?.content ?? []).some((block) => typeof block?.text === 'string' && block.text.includes(nonce)),
+      (e.data?.inserted ?? []).some((message: any) =>
+        (message?.content ?? []).some((block: any) => typeof block?.text === 'string' && block.text.includes(nonce)),
       ),
   );
-  const dispatched = session.events.filter((e) => e.type === 'schedule/change' && e.data?.operation === 'dispatch');
+  const dispatched = session.events.filter((e: any) => e.type === 'schedule/change' && e.data?.operation === 'dispatch');
   return { spliced, dispatched };
 }
 
@@ -291,7 +246,7 @@ test('冷会话到点：没有 live root agent 也会被叫醒并投递（splice
   const nonce = `COLD-${Math.random().toString(36).slice(2, 8)}`;
   const { session, id } = seedDueReminder('session-cold', nonce);
   // 宿主如实模拟内核的两条唤醒路径：没有 sessionController ⇒ 回退 agents.resume。
-  const boot = bootAssembly({ resume: (sessionId) => new FakeAgent(sessionId, session) });
+  const boot = bootAssembly({ resume: (sessionId: any) => new FakeAgent({ id: sessionId, session: session, splice: true, hostCtx: true }) });
   try {
     await boot.fiber;
     await flush();
@@ -319,7 +274,7 @@ test('启动时 sidecar 里已有到期任务：不依赖任何外部事件，�
   const nonce = `BOOT-${Math.random().toString(36).slice(2, 8)}`;
   const { session } = seedDueReminder('session-boot', nonce);
   // 关键：sidecar 是**在装配之前**写好的（等价于"上个进程留下的到期提醒"）。
-  const boot = bootAssembly({ resume: (sessionId) => new FakeAgent(sessionId, session) });
+  const boot = bootAssembly({ resume: (sessionId: any) => new FakeAgent({ id: sessionId, session: session, splice: true, hostCtx: true }) });
   try {
     await boot.fiber;
     // 只等一个微任务 + 很短的一段时间：起步扫描（构造时的同步一轮）必须自己把它捞起来，
@@ -368,7 +323,7 @@ test('v2→v3 迁移：畸形条目被跳过且只告警一次，其余任务照
     },
     paused: {},
   });
-  const boot = bootAssembly({ resume: (sessionId) => new FakeAgent(sessionId, good.session) });
+  const boot = bootAssembly({ resume: (sessionId: any) => new FakeAgent({ id: sessionId, session: good.session, splice: true, hostCtx: true }) });
   try {
     await boot.fiber;
     await flush();
@@ -388,14 +343,14 @@ test('profile 路径一：宿主提供 sessionController 时走 resolveAgent，�
   freshOwnershipDir();
   const nonce = `WEB-${Math.random().toString(36).slice(2, 8)}`;
   const { session } = seedDueReminder('session-web', nonce);
-  const calls = [];
+  const calls: any[] = [];
   // 真会话控制器是幂等的：同一会话反复 resolve 拿到同一个 agent（`resumes` 去重）。
   // resolve 出来的就是"此刻活着的那个 root agent"——宿主会在它 resolve 之后把它放进
   // live 表，所以下面第一次唤醒时表里还没有它（冷），第二次唤醒时它在（warm）。
-  const resolved = new FakeAgent('session-web', session);
+  const resolved = new FakeAgent({ id: 'session-web', session: session, splice: true, hostCtx: true });
   const boot = bootAssembly({
     sessionController: {
-      async resolveAgent(sessionId) {
+      async resolveAgent(sessionId: any) {
         calls.push(sessionId);
         boot.liveAgents.push(resolved);
         return { agent: resolved };
@@ -421,11 +376,11 @@ test('profile 路径一·续：agent 已经在 live 表里时，扫描器只补�
   freshOwnershipDir();
   const nonce = `WARM-${Math.random().toString(36).slice(2, 8)}`;
   const { session } = seedDueReminder('session-warm', nonce);
-  const resolved = new FakeAgent('session-warm', session);
-  const calls = [];
+  const resolved = new FakeAgent({ id: 'session-warm', session: session, splice: true, hostCtx: true });
+  const calls: any[] = [];
   const boot = bootAssembly({
     sessionController: {
-      async resolveAgent(sessionId) {
+      async resolveAgent(sessionId: any) {
         calls.push(sessionId);
         return { agent: resolved };
       },
@@ -447,7 +402,7 @@ test('profile 路径二：宿主没有 sessionController 时回退 agents.resume
   freshOwnershipDir();
   const nonce = `CLI-${Math.random().toString(36).slice(2, 8)}`;
   const { session } = seedDueReminder('session-cli', nonce);
-  const boot = bootAssembly({ resume: (sessionId) => new FakeAgent(sessionId, session) });
+  const boot = bootAssembly({ resume: (sessionId: any) => new FakeAgent({ id: sessionId, session: session, splice: true, hostCtx: true }) });
   try {
     await boot.fiber;
     await flush();
@@ -491,8 +446,10 @@ test('被委托子会话（delegationDepth > 0）不唤醒、不投递', async (
   const nonce = `SUB-${Math.random().toString(36).slice(2, 8)}`;
   const { session } = seedDueReminder('session-sub', nonce);
   // 子会话此刻已经 live 且深度 > 0（它是**别的组件**拉起来的，本插件不该接手它的投递）。
-  const child = new FakeAgent('session-sub', session);
-  child.session.header.delegationDepth = 2;
+  const child = new FakeAgent({ id: 'session-sub', session: session, splice: true, hostCtx: true });
+  // `delegationDepth` 是真 `SessionHeader` 的字段；共享桩件的 header 只建模了
+  // fold/所有权真正用到的 `id`/`seedLength`，这里按需补上（不伪造整份 Header）。
+  (child.session.header as any).delegationDepth = 2;
   let resumeCalls = 0;
   const boot = bootAssembly({
     resume: () => {
@@ -550,12 +507,12 @@ test('静默期：刚被 disposed 的会话在静默期内不唤醒，但必须�
   const nonce = `QUIET-${Math.random().toString(36).slice(2, 8)}`;
   const { session } = seedDueReminder('session-quiet', nonce);
   // 先建起来（apply 时它在 live 表里 ⇒ hydrate 挂上 runtime，等价于"用户正开着这个会话"）。
-  const liveAgent = new FakeAgent('session-quiet', session);
+  const liveAgent = new FakeAgent({ id: 'session-quiet', session: session, splice: true, hostCtx: true });
   let resumeCalls = 0;
   const boot = bootAssembly({
-    resume: (sessionId) => {
+    resume: (sessionId: any) => {
       resumeCalls += 1;
-      return new FakeAgent(sessionId, session);
+      return new FakeAgent({ id: sessionId, session: session, splice: true, hostCtx: true });
     },
   });
   try {
@@ -620,7 +577,9 @@ test('判据面：直到某个违规出现，until() 立刻判红（不是「等
   // ③ 结构面：本文件不得再有裸的观察窗口 sleep。
   //    允许的只有两个小的：`flush()` 的 5ms（让微任务跑一轮）与 `until()` 自己的 20ms 轮询节拍
   //    —— 它们不是"等一段时间再看结论"，前者是语义需要、后者是轮询间隔本身。
-  const body = readFileSync(new URL('./11b-cold-delivery.test.mjs', import.meta.url), 'utf8');
+  // 读**自己**的源码做结构断言。文件名跟着 mjs→ts 迁移走：按 `import.meta.url`
+  // 取本文件实际路径，不把某一代后缀钉死（否则改名即红）。
+  const body = readFileSync(new URL(import.meta.url).pathname.replace(/\\/g, '/'), 'utf8');
   const bareSleeps = body.match(/await new Promise\(\(resolve\) => setTimeout\(resolve, (?!5\)|20\))\d+/g) ?? [];
   assert.deepEqual(
     bareSleeps.map((line) => line.slice(-20)),
@@ -645,11 +604,11 @@ test('静默期监听的撤销契约：fiber 拆除后不再把会话记进静�
     // 监听挂在 `ctx.effect` 作用域里 ⇒ 它的生死必须与 fiber 一致。拆除之后再 emit，
     // 静默表不得再被写入（否则热重载会留下旧实例的监听，把新实例的会话全部拖进静默期）。
     const before = boot.watch.recent.size;
-    boot.ctx.emit('agent/disposed', { agent: { id: 'session-undo-1' } });
+    (boot.ctx.emit as any)('agent/disposed', { agent: { id: 'session-undo-1' } });
     await flush();
     const duringDispose = boot.watch.recent.size;
     await boot.fiber.dispose();
-    boot.ctx.emit('agent/disposed', { agent: { id: 'session-undo-2' } });
+    (boot.ctx.emit as any)('agent/disposed', { agent: { id: 'session-undo-2' } });
     await flush();
     // 拆除前后都必须成立的不是"一定进/一定不进"，而是**拆除后不再新增**。
     assert.ok(duringDispose >= before, `拆除前 emit 不应减少静默表：${before} -> ${duringDispose}`);
@@ -677,12 +636,12 @@ test('反向：会话保持 live 时，投递由 runtime 完成，扫描器不�
     entries: { 'schedule-1': { delivery: 'context', createdAt: target - 60_000, uid: `uid-${nonce}`, scheduledAt: target } },
     paused: {},
   });
-  const liveAgent = new FakeAgent('session-preempt', session);
+  const liveAgent = new FakeAgent({ id: 'session-preempt', session: session, splice: true, hostCtx: true });
   let resumeCalls = 0;
   const boot = bootAssembly({
-    resume: (sessionId) => {
+    resume: (sessionId: any) => {
       resumeCalls += 1;
-      return new FakeAgent(sessionId, session);
+      return new FakeAgent({ id: sessionId, session: session, splice: true, hostCtx: true });
     },
   });
   try {
@@ -716,7 +675,7 @@ test('插件 fiber dispose 后再到期：不产生新的投递或唤醒', async
     entries: { 'schedule-1': { delivery: 'context', createdAt: target - 60_000, uid: `uid-${nonce}`, scheduledAt: target } },
     paused: {},
   });
-  const boot = bootAssembly({ resume: (sessionId) => new FakeAgent(sessionId, session) });
+  const boot = bootAssembly({ resume: (sessionId: any) => new FakeAgent({ id: sessionId, session: session, splice: true, hostCtx: true }) });
   await boot.fiber;
   await flush();
   assert.equal(deliveryOf(session, nonce).spliced.length, 0, '未到点不应投递');
@@ -742,7 +701,7 @@ test('不回归：会话本来就 live 时行为不变（投递一次、dispatch
   freshOwnershipDir();
   const nonce = `LIVE-${Math.random().toString(36).slice(2, 8)}`;
   const { session } = seedDueReminder('session-live', nonce);
-  const liveAgent = new FakeAgent('session-live', session);
+  const liveAgent = new FakeAgent({ id: 'session-live', session: session, splice: true, hostCtx: true });
   const boot = bootAssembly({
     resume: () => {
       throw new Error('live session must not be resumed');
