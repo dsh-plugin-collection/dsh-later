@@ -85,7 +85,7 @@ test('台账模块必须有类型面覆盖，且只留一份实质实现', () =>
   );
   const includes = Array.isArray(scriptsTsconfig.include) ? scriptsTsconfig.include : [];
   assert.ok(
-    includes.some((p) => typeof p === 'string' && p.startsWith('scripts/')),
+    includes.some((p: unknown) => typeof p === 'string' && p.startsWith('scripts/')),
     `tsconfig.scripts.json 的 include 必须覆盖 scripts/（实得 ${JSON.stringify(includes)}）——` +
       ' 否则 scripts/ 里的 .ts 又回到「从没被 tsc 看过一眼」的状态，这正是 issue #208 (c) 的病灶',
   );
@@ -139,13 +139,14 @@ test('通道 tag：当前版本覆盖全部台账代次（这是它同时服务�
   assert.ok(versions.length > 0, 'VERIFIED_ON 至少要有一条');
   if (IS_PRERELEASE) {
     const highest = versions.sort(compareVersions).at(-1);
-    const generations = VERIFIED_ON[highest];
+    assert.ok(highest !== undefined, 'VERIFIED_ON 至少登记一个版本');
+    const generations = VERIFIED_ON[highest as keyof typeof VERIFIED_ON] ?? [];
     for (const id of LEDGER_IDS) {
       assert.ok(generations.includes(id), `${highest} 应覆盖 ${id}`);
     }
     return;
   }
-  const generations = VERIFIED_ON[CURRENT];
+  const generations = VERIFIED_ON[CURRENT as keyof typeof VERIFIED_ON];
   assert.ok(
     Array.isArray(generations),
     `VERIFIED_ON 必须登记当前发布版 ${CURRENT} —— 否则 next/alpha 与代际 handle 会一直指向上一个版本`,

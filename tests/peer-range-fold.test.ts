@@ -61,11 +61,11 @@ function loadSemver() {
  * 拆解一条 peer 串：`>=a <b || >=c <d` → `[{ floor, ceiling }]`。
  * 形状不认识直接判红（形状漂了，等价性也就无从谈起）。
  */
-function clauses(range) {
-  return range.split('||').map((part) => {
+function clauses(range: string): Array<{ floor: string; ceiling: string }> {
+  return range.split('||').map((part: string) => {
     const m = /^\s*>=([\w.\-+]+)\s+<([\w.\-+]+)\s*$/.exec(part);
     assert.ok(m, `范围条款形状不认识：${JSON.stringify(part)}`);
-    return { floor: m[1], ceiling: m[2] };
+    return { floor: m[1] ?? '', ceiling: m[2] ?? '' };
   });
 }
 
@@ -77,31 +77,30 @@ function clauses(range) {
  *
  * @param {readonly string[]} ids 代次 id（已按表顺序）。
  */
-function foldExpected(ids) {
-  const segments = new Map();
+function foldExpected(ids: readonly string[]): string {
+  const segments = new Map<string, string>();
   for (const id of ids) {
-    const ceiling = `${id.split('-')[0].split('.').map(Number).slice(0, 2).join('.')}.${
-      Number(id.split('-')[0].split('.')[2]) + 1
-    }-0`;
+    const parts = id.split('-')[0]?.split('.') ?? [];
+    const ceiling = `${parts.map(Number).slice(0, 2).join('.')}.${Number(parts[2]) + 1}-0`;
     const held = segments.get(ceiling);
     if (held === undefined || compare(id, held) < 0) segments.set(ceiling, id);
   }
   return [...segments.entries()]
-    .sort((a, b) => compare(`${a[0]}-0`, `${b[0]}-0`))
+    .sort((a: [string, string], b: [string, string]) => compare(`${a[0]}-0`, `${b[0]}-0`))
     .map(([ceiling, floor]) => `>=${floor} <${ceiling}`)
     .join(' || ');
 }
 
 /** semver §11 的最小比较器，只用于排序段上界（不参与任何等价性判定）。 */
-function compare(a, b) {
-  const parse = (v) => {
-    const [base, pre] = v.split('-');
-    const [major, minor, patch] = base.split('.').map(Number);
+function compare(a: string, b: string): number {
+  const parse = (v: string) => {
+    const [base = '', pre] = v.split('-');
+    const [major = 0, minor = 0, patch = 0] = base.split('.').map(Number);
     return { major, minor, patch, pre: pre === undefined ? null : pre.split('.') };
   };
   const x = parse(a);
   const y = parse(b);
-  for (const key of ['major', 'minor', 'patch']) {
+  for (const key of ['major', 'minor', 'patch'] as const) {
     if (x[key] !== y[key]) return x[key] - y[key];
   }
   if (x.pre === null || y.pre === null) return x.pre === null ? (y.pre === null ? 0 : 1) : -1;
@@ -111,7 +110,9 @@ function compare(a, b) {
     if (x.pre[i] === y.pre[i]) continue;
     const nx = Number(x.pre[i]);
     const ny = Number(y.pre[i]);
-    if (Number.isNaN(nx) || Number.isNaN(ny)) return x.pre[i] < y.pre[i] ? -1 : 1;
+    const xs = x.pre[i] ?? '';
+    const ys = y.pre[i] ?? '';
+    if (Number.isNaN(nx) || Number.isNaN(ny)) return xs < ys ? -1 : 1;
     return nx - ny;
   }
   return 0;
@@ -147,17 +148,20 @@ const FIXED_PROBES = Object.freeze([
 const PRE_LABELS = Object.freeze(['0', 'alpha.1', 'alpha.2', 'alpha.3', 'beta.1', 'rc.0', 'rc.1', 'rc.2', 'rc.3', 'rc.4']);
 
 /** 一串 range 覆盖的版本段（上界）集合。 */
-function ceilingSet(range) {
+function ceilingSet(range: string): string[] {
   return clauses(range).map((clause) => clause.ceiling);
 }
 
 /** 每个段 [下界 patch, 上界 patch] 之间逐 patch × 逐标签的探针，外加段上界本身。 */
-function dynamicProbes(ranges) {
-  const probes = new Set();
+function dynamicProbes(ranges: readonly string[]): string[] {
+  const probes = new Set<string>();
   for (const range of ranges) {
     for (const { floor, ceiling } of clauses(range)) {
-      const [major, minor, patch] = floor.split('-')[0].split('.').map(Number);
-      const ceilingPatch = Number(ceiling.split('-')[0].split('.').pop());
+      const parts = floor.split('-')[0]?.split('.') ?? [];
+      const major = Number(parts[0]);
+      const minor = Number(parts[1]);
+      const patch = Number(parts[2]);
+      const [ceilingPatch = 0] = [Number(ceiling.split('-')[0]?.split('.').pop())];
       for (let p = patch; p <= ceilingPatch; p += 1) {
         for (const label of PRE_LABELS) probes.add(`${major}.${minor}.${p}-${label}`);
       }
@@ -168,7 +172,7 @@ function dynamicProbes(ranges) {
 }
 
 /** 旧串（每代一条）。由代次表推导，不从 git 历史抄。 */
-function legacyPeerRange(packageName) {
+function legacyPeerRange(packageName: string): string {
   const ids = packageName === '@deepseek-ai/dsh-commands'
     ? ['0.0.1-rc.1', ...KERNEL_GENERATIONS.map((g) => g.id)]
     : KERNEL_GENERATIONS.map((g) => g.id);
@@ -183,8 +187,8 @@ test('merged peer range 的形状：每段一条，下界是该段最早的已�
 
     const ids = KERNEL_GENERATIONS.map((g) => g.id);
     if (packageName === '@deepseek-ai/dsh-commands') {
-      assert.equal(list[0].floor, '0.0.1-rc.1', 'dsh-commands 应保留 0.0.1 线');
-      assert.equal(list[0].ceiling, '0.0.2-0');
+      assert.equal(list[0]?.floor, '0.0.1-rc.1', 'dsh-commands 应保留 0.0.1 线');
+      assert.equal(list[0]?.ceiling, '0.0.2-0');
     }
     // 每个段的下界必须是落在该段的已入表代次里最早的一个（commands 的 0.0.1 段除外）。
     for (const { floor, ceiling } of list) {
@@ -254,7 +258,7 @@ test('变异验证：把一段并掉、或把下界抬高，等价性判据必�
   assert.ok(semver, 'node-semver 应可解析');
   const probes = [...FIXED_PROBES];
   const legacy = legacyPeerRange('@deepseek-ai/dsh-session');
-  const differs = (mutant) =>
+  const differs = (mutant: string): boolean =>
     probes.some(
       (version) => semver.satisfies(version, legacy) !== semver.satisfies(version, mutant),
     );

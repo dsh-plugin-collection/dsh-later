@@ -52,7 +52,7 @@ import {
 
 const root = resolve(fileURLToPath(new URL('.', import.meta.url)), '..');
 const scriptPath = join(root, 'scripts', 'run-tests.mjs');
-const read = (rel) => readFileSync(join(root, rel), 'utf8');
+const read = (rel: string): string => readFileSync(join(root, rel), 'utf8');
 
 /* ---------------- 1. 展开 ---------------- */
 
@@ -158,12 +158,12 @@ test('严格档开关默认关：参数/环境变量任一为真才开（宽松�
 });
 
 test('严格档判据：skipped>0 与「读不到」都给出拒绝理由，skipped 0 才放行', () => {
-  assert.equal(checkNoSkip({ skipped: 0, pass: 1007 }), null, '一条都没跳才该放行');
-  const dirty = checkNoSkip({ skipped: 7, pass: 1000 });
+  assert.equal(checkNoSkip({ skipped: 0, pass: 1007, tests: undefined, fail: undefined }), null, '一条都没跳才该放行');
+  const dirty = String(checkNoSkip({ skipped: 7, pass: 1000, tests: undefined, fail: undefined }));
   assert.match(dirty, /7 条用例被跳过/, '说清跳了几条，别只说「失败」');
   assert.match(dirty, /--require-no-skip/, '报错要指回开关本身，读日志的人才知道是档位问题');
   assert.match(
-    checkNoSkip({ skipped: undefined, pass: 1007 }),
+    String(checkNoSkip({ skipped: undefined, pass: 1007, tests: undefined, fail: undefined })),
     /解析不到 skipped/,
     '读数缺失必须判红：这正是前三层断言防的那种假绿',
   );
@@ -196,11 +196,11 @@ test('parseSummary 取的是末尾那份汇总，不是中途撞见的字面量'
  * @param {string} ci - ci.yml 全文。
  * @returns {string} 按出现顺序拼起来的 run 命令。
  */
-function ciRunLines(ci) {
+function ciRunLines(ci: string): string {
   return ci
     .split('\n')
-    .filter((line) => /^\s*run:\s*/.test(line))
-    .map((line) => line.replace(/^\s*run:\s*/, '').trim())
+    .filter((line: string) => /^\s*run:\s*/.test(line))
+    .map((line: string) => line.replace(/^\s*run:\s*/, '').trim())
     .join('\n');
 }
 
@@ -252,13 +252,13 @@ test('严格档默认不进 CI（开了就是一条「首次必红」或「永�
  * `skipping running files` 并**以 0 退出、不产出任何汇总**（v22.22.2 实测）。run-tests 在 spawn
  * 前清掉这个变量，所以这里能拿到真输出；去掉那个清理，这两条会以「解析不到 pass 计数」失败。
  */
-const tmpDirs = [];
+const tmpDirs: string[] = [];
 after(() => {
   for (const dir of tmpDirs) rmSync(dir, { recursive: true, force: true });
 });
 
 /** 起真脚本（不经 npm，省一层 shell），cwd 可控。 */
-function runScript(cwd, args) {
+function runScript(cwd: string, args: string[]) {
   const result = spawnSync(process.execPath, [scriptPath, ...args], { cwd, encoding: 'utf8' });
   return { status: result.status, signal: result.signal, stdout: result.stdout ?? '', stderr: result.stderr ?? '' };
 }

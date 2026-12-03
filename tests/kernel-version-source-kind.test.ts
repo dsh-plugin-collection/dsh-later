@@ -49,7 +49,12 @@ import {
 } from '../lib/schedule-compat.js';
 
 /** 注入一组「内核事实」，取回判定结果（每例都要清缓存：判定是进程级 memo 的）。 */
-function decide({ version, specifier = '@deepseek-ai/dsh', modernRenderName = false, warn = () => {} }) {
+function decide({ version, specifier = '@deepseek-ai/dsh', modernRenderName = false, warn = () => {} }: {
+  version: string | undefined;
+  specifier?: string;
+  modernRenderName?: boolean;
+  warn?: (message: string) => void;
+}) {
   resetMessageSourceDecision();
   try {
     return messageSourceDecision({
@@ -100,8 +105,9 @@ test('交出的 source 形状：schedule 不带 plugin 标签，plugin 带', () 
     messageSourceDecision({ readKernel: () => ({ version: '0.1.5-rc.1', specifier: '@deepseek-ai/dsh' }) });
     const legacy = scheduleMessageSource('摘要');
     assert.equal(legacy.kind, 'plugin');
-    assert.equal(typeof legacy.plugin, 'string');
-    assert.ok(legacy.plugin.length > 0, 'plugin 标签不能是空串：0.1.5 的准入要求它标识生产者');
+    const plugin = 'plugin' in legacy ? legacy.plugin : undefined;
+    assert.equal(typeof plugin, 'string');
+    assert.ok(String(plugin).length > 0, 'plugin 标签不能是空串：0.1.5 的准入要求它标识生产者');
   } finally {
     resetMessageSourceDecision();
   }
@@ -114,7 +120,7 @@ test('阈值就是实测淘汰 plugin kind 的那一版', () => {
 });
 
 test('versionAtLeast 在预发布边界上的行为（阈值本身是 rc.1，比较必须分得清 rc 之间）', () => {
-  const at = (v) => versionAtLeast(v, PLUGIN_KIND_RETIRED_SINCE);
+  const at = (v: string): boolean => versionAtLeast(v, PLUGIN_KIND_RETIRED_SINCE) ?? false;
   assert.equal(at('0.1.5-rc.3'), false, '0.1.5 线不能被判成已淘汰');
   assert.equal(at('0.1.6-alpha.2'), false);
   assert.equal(at('0.1.7-alpha.2'), false, 'alpha 线未验证过 plugin kind 淘汰，保守按旧代处理');
@@ -138,7 +144,7 @@ test('预发布标识按 semver §11 比，不做字符串比大小', () => {
 test('parseVersion 容忍 v 前缀与 build metadata，拒绝含糊形状', () => {
   assert.deepEqual(parseVersion('v0.1.7-rc.1'), { major: 0, minor: 1, patch: 7, pre: ['rc', 1] });
   assert.deepEqual(parseVersion('0.1.7-rc.1+build.9'), { major: 0, minor: 1, patch: 7, pre: ['rc', 1] });
-  assert.equal(parseVersion('0.1.7-rc.1+build.9').major, 0);
+  assert.equal(parseVersion('0.1.7-rc.1+build.9')?.major, 0);
   assert.equal(parseVersion('0.17'), undefined, '两段式不是我们关心的形状，判 undefined 而不是补 0');
   assert.equal(parseVersion(''), undefined);
 });
@@ -146,11 +152,11 @@ test('parseVersion 容忍 v 前缀与 build metadata，拒绝含糊形状', () =
 // ── 3. 版本读不到时的兜底：可用，但必须可见 ────────────────────────────────────────
 
 test('兜底才用符号探测：一个判定周期里探测一次、警告一次', () => {
-  const warnings = [];
-  const opts = (modernRenderName) => ({
+  const warnings: string[] = [];
+  const opts = (modernRenderName: boolean) => ({
     readKernel: () => undefined,
     hasModernRenderName: () => modernRenderName,
-    warn: (message) => warnings.push(message),
+    warn: (message: string) => warnings.push(message),
   });
 
   resetMessageSourceDecision();
@@ -159,8 +165,9 @@ test('兜底才用符号探测：一个判定周期里探测一次、警告一�
     assert.equal(messageSourceDecision(opts(false)).kind, 'plugin', '没有新名 ⇒ 兜底按旧代处理');
     assert.equal(messageSourceDecision(opts(true)).kind, 'plugin', '兜底结论按进程缓存，第二次不该改主意');
     assert.equal(warnings.length, 1, `降级要留一句话且只留一句，实际 ${warnings.length} 条`);
-    assert.match(warnings[0], /0\.1\.7-rc\.1/, '警告必须点名是哪一代容易判错，否则等于没说');
-    assert.match(warnings[0], /dsh-schedule|package\.json/, '警告要给出排查方向（哪一路读不到）');
+    const firstWarning = warnings[0] ?? '';
+    assert.match(firstWarning, /0\.1\.7-rc\.1/, '警告必须点名是哪一代容易判错，否则等于没说');
+    assert.match(firstWarning, /dsh-schedule|package\.json/, '警告要给出排查方向（哪一路读不到）');
 
     // 新进程语义（清缓存后）认那个改名信号：兜底路径本身没写反。
     resetMessageSourceDecision();
@@ -173,19 +180,19 @@ test('兜底才用符号探测：一个判定周期里探测一次、警告一�
 // ── 4. 读版本这件事本身 ────────────────────────────────────────────────────────────
 
 test('候选 specifier 依次尝试：先命中即用，解析不到就换下一路', () => {
-  const FILES = new Map([
+  const FILES = new Map<string, string>([
     ['/x/node_modules/@deepseek-ai/dsh/package.json', JSON.stringify({ name: '@deepseek-ai/dsh', version: '0.2.1-rc.2' })],
     ['/x/node_modules/@deepseek-ai/dsh-schedule/package.json', JSON.stringify({ name: '@deepseek-ai/dsh-schedule', version: '0.1.7-rc.1' })],
     // pnpm 的真实形状：入口埋在 .pnpm/<pkg>@<ver>/node_modules/<pkg>/lib 里，向上要多走几层。
     ['/x/node_modules/.pnpm/dsh@0.1.7-rc.1/node_modules/@deepseek-ai/dsh/package.json', JSON.stringify({ name: '@deepseek-ai/dsh', version: '0.1.7-rc.1' })],
   ]);
-  const readFile = (filePath) => {
+  const readFile = (filePath: string): string => {
     const hit = FILES.get(filePath);
     if (hit === undefined) throw new Error(`ENOENT ${filePath}`);
     return hit;
   };
   // specifier 里带 scope，node_modules 下也是 `@scope/name` 两层——不能把 scope 去掉拼路径。
-  const resolveExcept = (blocked) => (specifier) => {
+  const resolveExcept = (blocked: string[]) => (specifier: string): string => {
     if (blocked.includes(specifier)) throw new Error('ERR_MODULE_NOT_FOUND');
     return `file:///x/node_modules/${specifier}/lib/index.js`;
   };
@@ -241,7 +248,7 @@ test('真版本树里的版本号，判定结论与上游准入一致', { skip: 
   };
   for (const name of TREES) {
     const version = JSON.parse(readFileSync(join(VERSION_STORE, name, 'node_modules', '@deepseek-ai', 'dsh', 'package.json'), 'utf8')).version;
-    const expected = EXPECT[version];
+    const expected = EXPECT[version as keyof typeof EXPECT];
     if (expected === undefined) continue; // 本机装了张外的版本：不参与断言，只参与下面的「读得到」检查
     assert.equal(decide({ version }).kind, expected, `${version} 判错就是 issue #75 复发`);
   }
@@ -285,7 +292,7 @@ test('rc.1 已登记进代次矩阵，peer 枚举跟着带上它', () => {
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
   for (const [name, range] of Object.entries(pkg.peerDependencies ?? {})) {
     if (!name.startsWith('@deepseek-ai/dsh-')) continue;
-    assert.match(range, />=0\.1\.7-rc\.1/, `${name} 的 peer 枚举漏了 rc.1（scripts/sync-peer-matrix.mjs 没跑？）`);
+    assert.match(String(range), />=0\.1\.7-rc\.1/, `${name} 的 peer 枚举漏了 rc.1（scripts/sync-peer-matrix.mjs 没跑？）`);
   }
   // tuple 收口后，「rc.1 被正式承认」的表达从「engines 里有 <0.2.0-0 兜着」变成
   // **它自己那条下界恰为 rc.1**——这比原来更强：借更宽的下界蒙混不再可能。

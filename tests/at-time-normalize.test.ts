@@ -34,6 +34,18 @@ import {
 } from '../lib/time-utils.js';
 import { epochFromLocal } from '../lib/smart-window.js';
 import { validateCreateInput } from '../lib/user-tools.js';
+// 类型只从源码取（`import type`：编译期擦除，运行时不留 import）。
+// 值导入 `src/` 会在运行时 `ERR_MODULE_NOT_FOUND`——源码内部的相对 import 写的是 `.js`。
+import type { UserScheduleCreateInput } from '../src/user-tools.ts';
+
+/**
+ * `validateCreateInput()` 的返回值在 `allowJs` 下丢掉了判别联合形状（`ok` 是 `boolean`
+ * 而不是字面量 `false`），所以 `result.ok` 收不窄 `value` / `code` / `message`。
+ * 按源码里的真实形状收口一次，调用点就不必逐个转型。
+ */
+type CreateResult =
+  | { ok: true; value: NonNullable<UserScheduleCreateInput> }
+  | { ok: false; code: string; message: string };
 
 const TZ = 'Asia/Shanghai';
 
@@ -44,14 +56,14 @@ const TZ = 'Asia/Shanghai';
  * 而它拒过去时刻（`not_future`）。第一版把日期写死在 2026-10-26，到了那天用例自己就红了
  * —— 一个和被测代码毫无关系的红。凡是把日期交给上游的用例，日期必须现算。
  */
-function inDays(days) {
+function inDays(days: number): string {
   const d = new Date(Date.now() + days * 86_400_000);
-  const pad = (n) => String(n).padStart(2, '0');
+  const pad = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
 /** 同 {@link inDays}，但月/日**不补零**（用来验守门人的补零，如 `2026-12-5`）。 */
-function inDaysUnpadded(days) {
+function inDaysUnpadded(days: number): string {
   const d = new Date(Date.now() + days * 86_400_000);
   return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
 }
@@ -75,19 +87,43 @@ function nextNyFallBack() {
 }
 
 /** 剥注释（结构断言只看代码体，见 `long-prompt-settings.test.mjs` 同一条理由）。 */
-function codeOf(src) {
+function codeOf(src: string): string {
   return src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
 }
 
-/** 守门人放行时的 `value.at`（不放行就直接 fail，带上原报错）。 */
-function acceptedAt(input, label) {
-  const result = validateCreateInput(input);
-  assert.equal(result.ok, true, `${label} 应被放行，实际：${JSON.stringify(result)}`);
-  return result.value.at;
+/**
+ * 守门人放行时交出的 `value.at`（不放行就直接 fail，带上原报错）。
+ *
+ * `UserScheduleCreateInput['at']` 是 `string | { date, time, time_zone }` 的联合：
+ * 相对时长走字符串，绝对时刻走对象。本文件两类用例都有（末尾「字符串形态」那条
+ * 的 `at` 仍是 ISO 串），所以这里交回联合本身，由调用方按需收窄。
+ */
+function acceptedAt(input: unknown, label: string): NonNullable<UserScheduleCreateInput['at']> {
+  const result = validateCreateInput(input) as CreateResult;
+  if (!result.ok) {
+    assert.fail(`${label} 应被放行，实际：${JSON.stringify(result)}`);
+  }
+  const at = result.value.at;
+  assert.ok(at !== undefined, `${label} 的 value.at 不该是 undefined`);
+  return at;
+}
+
+/** 取绝对时刻的**对象形态**（`{ date, time, time_zone }`）。 */
+function acceptedAtObject(input: unknown, label: string): { date: string; time: string; time_zone: string } {
+  const at = acceptedAt(input, label);
+  assert.ok(typeof at === 'object' && at !== null, `${label} 的 value.at 应是绝对时刻对象，实际：${JSON.stringify(at)}`);
+  return at;
+}
+
+/** 取绝对时刻的**字符串形态**（ISO 串输入被规范化后的交出形状）。 */
+function acceptedAtString(input: unknown, label: string): string {
+  const at = acceptedAt(input, label);
+  assert.ok(typeof at === 'string', `${label} 的 value.at 应是字符串形态，实际：${JSON.stringify(at)}`);
+  return at;
 }
 
 /** 用**实际安装的上游**建一次记录，返回 scheduledAt 的 epoch（失败则抛出错误文本）。 */
-async function upstreamEpoch(at) {
+async function upstreamEpoch(at: NonNullable<UserScheduleCreateInput['at']>) {
   const sched = await import('@deepseek-ai/dsh-schedule');
   const record = sched.createAtScheduleRecord(
     sched.ScheduleId(`schedule-at-${Math.random().toString(36).slice(2)}`),
@@ -158,7 +194,7 @@ test('绝对串只做不改时刻的改写；没有时区信息一律拒', () =>
 test('面板原生 HH:mm 与个位小时都被放行，且交出的是规范化后的值', () => {
   const shapes = ['09:00', '9:00', '9:00:00', '09:00:00'];
   for (const time of shapes) {
-    const at = acceptedAt(
+    const at = acceptedAtObject(
       { prompt: `P ${time}`, at: { date: '2026-10-26', time, time_zone: TZ } },
       time,
     );
@@ -167,13 +203,13 @@ test('面板原生 HH:mm 与个位小时都被放行，且交出的是规范化�
     assert.equal(at.time_zone, TZ);
   }
   // 毫秒保留，不被吞掉（原报告实测 `.5` 落进上游是 500ms）。
-  const withMs = acceptedAt({ prompt: 'P ms', at: { date: '2026-10-26', time: '9:00:30.5', time_zone: TZ } }, '9:00:30.5');
+  const withMs = acceptedAtObject({ prompt: 'P ms', at: { date: '2026-10-26', time: '9:00:30.5', time_zone: TZ } }, '9:00:30.5');
   assert.equal(withMs.time, '09:00:30.500');
 });
 
 test('守门人交出的本地对象恰好三个键：多余键不透传给上游', () => {
   // 上游那句 `Local at must contain exactly date, time, and time_zone.` 同样是英文文法错。
-  const at = acceptedAt(
+  const at = acceptedAtObject(
     { prompt: 'P extra', at: { date: '2026-10-26', time: '09:00', time_zone: TZ, note: '忽略我' } },
     '多余键',
   );
@@ -188,9 +224,10 @@ test('畸形形状在守门人这里就拒，回执是中文而不是上游英�
     [{ prompt: 'P', at: '2026-10-26 09:00' }, /Z|偏移/],
     [{ prompt: 'P', at: '2026-10-26T09:00' }, /Z|偏移/],
   ];
-  for (const [input, expectPattern] of cases) {
-    const result = validateCreateInput(input);
+  for (const [input, expectPattern] of cases as Array<[Record<string, unknown>, RegExp]>) {
+    const result = validateCreateInput(input) as CreateResult;
     assert.equal(result.ok, false, `${JSON.stringify(input.at)} 应当被拒`);
+    if (result.ok) assert.fail('应当被拒');
     assert.equal(result.code, 'invalid_rule');
     assert.match(result.message, expectPattern);
     assert.doesNotMatch(
@@ -202,7 +239,7 @@ test('畸形形状在守门人这里就拒，回执是中文而不是上游英�
 });
 
 test('拒绝文案给出出路：无偏移的串要点名两条可走的路', () => {
-  const result = validateCreateInput({ prompt: 'P', at: '2026-10-26 09:00' });
+  const result = validateCreateInput({ prompt: 'P', at: '2026-10-26 09:00' }) as CreateResult;
   assert.equal(result.ok, false);
   assert.match(result.message, /date.*time.*time_zone/, '要告诉用户可以改传三元组');
   assert.match(result.message, /2026-10-26T09:00:00\+08:00|示例|如 /, '要给一个能照抄的例子');
@@ -214,7 +251,7 @@ test('夏令时跳过的钟面：与预览同一口径拒，且是中文', () =>
   const gap = validateCreateInput({
     prompt: 'P dst',
     at: { date: '2026-03-08', time: '02:30', time_zone: 'America/New_York' },
-  });
+  }) as CreateResult;
   assert.equal(gap.ok, false, '不存在的钟面必须在守门人处就拒');
   assert.match(gap.message, /不存在|夏令时/);
   assert.doesNotMatch(gap.message, /does not exist in the selected/, '不要让用户读到上游英文');
@@ -247,7 +284,7 @@ test('凡守门人放行的形状，真上游必收，且与预览算出同一�
   // 日期一律取未来：上游还会拒「过去时刻」（`not_future`），那是**正确**行为，
   // 但不是这条用例要验的文法——混进来只会让红绿说不出是谁的锅。
   for (const [time, date, timeZone] of shapes) {
-    const at = acceptedAt({ prompt: `P ${time}@${timeZone}`, at: { date, time, time_zone: timeZone } }, `${time}@${timeZone}`);
+    const at = acceptedAtObject({ prompt: `P ${time}@${timeZone}`, at: { date, time, time_zone: timeZone } }, `${time}@${timeZone}`);
     const epoch = await upstreamEpoch(at);
     const preview = epochFromLocal(at.date, at.time, at.time_zone);
     assert.equal(preview, epoch, `${time}@${timeZone}：预览 ${preview} 与上游 ${epoch} 不是同一刻`);
@@ -259,7 +296,8 @@ test('字符串形态：补秒后真上游接受，且指向改写前那个时�
   const input = `${date}T09:00+08:00`;       // 缺秒，但偏移显式
   const expected = `${date}T09:00:00+08:00`;
   const before = new Date(input).getTime();
-  const at = acceptedAt({ prompt: 'P str', at: input }, '缺秒带偏移串');
+  // 字符串形态的输入，守门人交出**仍然是字符串**（规范化后），所以用 acceptedAtString。
+  const at = acceptedAtString({ prompt: 'P str', at: input }, '缺秒带偏移串');
   assert.equal(at, expected);
   const epoch = await upstreamEpoch(at);
   assert.equal(epoch, before, '补秒必须不改时刻——改了就是静默错值');

@@ -61,16 +61,20 @@ import { registerUserSchedulesProjection } from '../lib/projection-registration.
 const flushToMacrotask = () => new Promise((resolve) => setImmediate(resolve));
 
 /** 记录 warn 调用的收集器（顺序敏感：断言「恰好一次」而不是「至少一次」）。 */
-function collectWarnings() {
-  const messages = [];
-  return { messages, warn: (message) => messages.push(String(message)) };
+function collectWarnings(): { messages: string[]; warn: (message: unknown) => void } {
+  const messages: string[] = [];
+  return { messages, warn: (message: unknown) => messages.push(String(message)) };
 }
 
 /** 一个手写的 deferred：只有测试自己决定何时 resolve。 */
-function deferred() {
-  let resolve;
-  let reject;
-  const promise = new Promise((res, rej) => {
+function deferred<T = unknown>(): {
+  promise: Promise<T>;
+  resolve: (value: T) => void;
+  reject: (reason?: unknown) => void;
+} {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
     resolve = res;
     reject = rej;
   });
@@ -85,7 +89,7 @@ function deferred() {
  * @param {Promise<unknown>} promise - 真正决定注册何时完成的 promise。
  * @returns {{ thenable: object, callableCalls: () => number, thenCalls: () => number }}
  */
-function callableThenable(promise) {
+function callableThenable(promise: Promise<unknown>) {
   let callableCalls = 0;
   let thenCalls = 0;
   const thenable = Object.assign(
@@ -93,15 +97,15 @@ function callableThenable(promise) {
       callableCalls += 1;
     },
     {
-      then(onFulfilled, onRejected) {
+      then(onFulfilled: (v: unknown) => unknown, onRejected: (e: unknown) => unknown) {
         thenCalls += 1;
         return promise.then(onFulfilled, onRejected);
       },
-      catch(onRejected) {
+      catch(onRejected: (e: unknown) => unknown) {
         thenCalls += 1;
         return promise.catch(onRejected);
       },
-      finally(onFinally) {
+      finally(onFinally: () => void) {
         thenCalls += 1;
         return promise.finally(onFinally);
       },
@@ -179,7 +183,7 @@ test('thenable 解析为函数（老代次的真实形状，rc.2/rc.4）：当 d
   const legacyDispose = () => {
     upstreamCalls += 1;
   };
-  const settledFunction = { then: (onFulfilled) => Promise.resolve(legacyDispose).then(onFulfilled) };
+  const settledFunction = { then: (onFulfilled: (v: unknown) => unknown) => Promise.resolve(legacyDispose).then(onFulfilled) };
   const registry = { register: () => settledFunction };
   const { messages, warn } = collectWarnings();
 
@@ -280,7 +284,7 @@ test('handle 缺 dispose：warn 一次、不抛，返回可安全调用的空 di
 
   assert.equal(typeof dispose, 'function');
   assert.equal(messages.length, 1, '缺 dispose 是契约降级，必须 warn —— 恰好一次，别在 dispose 时再喊');
-  assert.match(messages[0], /dispose/, 'warn 要指明缺的是什么，否则日志读不出结论');
+  assert.match(messages[0] ?? '', /dispose/, 'warn 要指明缺的是什么，否则日志读不出结论');
   await assert.doesNotReject(async () => dispose());
 });
 
@@ -323,16 +327,15 @@ test('thenable reject：warn 带原因、不抛、我们这侧不留 unhandledRe
   // 免得这份夹具自己就成为 unhandledRejection 的来源（那会让本用例变成在测测试自己）。
   const rejected = Promise.reject(failure);
   const thenable = {
-    then: (onFulfilled, onRejected) => rejected.then(onFulfilled, onRejected),
+    then: (onFulfilled: (v: unknown) => unknown, onRejected: (e: unknown) => unknown) => rejected.then(onFulfilled, onRejected),
   };
   rejected.catch(() => {});
 
   const { messages, warn } = collectWarnings();
   const registry = { register: () => thenable };
 
-  /** @type {unknown[]} */
-  const unhandled = [];
-  const onUnhandled = (reason) => unhandled.push(reason);
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown) => unhandled.push(reason);
   process.on('unhandledRejection', onUnhandled);
   try {
     const dispose = await registerUserSchedulesProjection(registry, warn);
@@ -346,7 +349,7 @@ test('thenable reject：warn 带原因、不抛、我们这侧不留 unhandledRe
   }
 
   assert.equal(messages.length, 1, 'reject 必须 warn 一次，不许静默吞掉');
-  assert.match(messages[0], /refusing to share key userSchedules/, 'warn 必须带上原因，否则日志里只剩「失败了」');
+  assert.match(messages[0] ?? '', /refusing to share key userSchedules/, 'warn 必须带上原因，否则日志里只剩「失败了」');
   assert.deepEqual(
     unhandled,
     [],

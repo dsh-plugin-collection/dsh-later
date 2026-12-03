@@ -36,11 +36,14 @@ import {
 } from '../lib/upstream-compat.js';
 
 /** 造一个 agent 假件（只带判定会读到的字段）。 */
-function makeAgent(id, { depth, origin, runtimeDepth } = {}) {
-  const header = {};
+function makeAgent(
+  id: string,
+  { depth, origin, runtimeDepth }: { depth?: number; origin?: string; runtimeDepth?: number } = {},
+) {
+  const header: Record<string, unknown> = {};
   if (depth !== undefined) header.delegationDepth = depth;
   if (origin !== undefined) header.origin = origin;
-  const agent = { id, session: { header } };
+  const agent: Record<string, unknown> = { id, session: { header } };
   if (runtimeDepth !== undefined) agent.options = { subagentDepth: runtimeDepth };
   return agent;
 }
@@ -51,7 +54,7 @@ function makeAgent(id, { depth, origin, runtimeDepth } = {}) {
  * rc.1 形状的假注册表：`roots()` 只含顶层 agent（对应宿主按 `owner === undefined` 过滤），
  * `list()` 含全部 live agent。owner 关系**只有** `roots()` 说得出来。
  */
-function rc1Registry({ roots, all }) {
+function rc1Registry({ roots, all }: { roots: Array<Record<string, unknown>>; all: Array<Record<string, unknown>> }) {
   const calls = { roots: 0, list: 0 };
   return {
     calls,
@@ -64,7 +67,7 @@ function rc1Registry({ roots, all }) {
         calls.list += 1;
         return all.slice();
       },
-      get: (id) => all.find((agent) => agent.id === id),
+      get: (id: string) => all.find((agent: Record<string, unknown>) => agent.id === id),
     },
   };
 }
@@ -105,10 +108,10 @@ test('形状A（rc.1）：roots() 抛错时按「不是 root」处理，不向�
 // ── 形状 B：0.2.2-rc.2（注册表没有 roots()，只有 get()/list()）──────────────────
 
 /** rc.2 形状的假注册表：**故意不定义 roots**，list() 里 root 与子代理混在一起。 */
-function rc2Registry(all) {
+function rc2Registry(all: Array<Record<string, unknown>>) {
   return {
     list: () => all.slice(),
-    get: (id) => all.find((agent) => agent.id === id),
+    get: (id: string) => all.find((agent: Record<string, unknown>) => agent.id === id),
   };
 }
 
@@ -182,7 +185,8 @@ test('形状B（rc.2）：非法 depth 一律当 0，不因脏数据把 root 判
   // 那会顺手把 `depth === 0` 这种真正致命的写法合理化，而那个才是丢光所有 root 的坑（下一条用例）。
   const nan = makeAgent('nan', { depth: Number.NaN });
   const negative = makeAgent('negative', { depth: -1 });
-  const stringy = makeAgent('stringy', { depth: '1' });
+  // 形状坏的 depth：故意传非数字，验证判定不崩。转型点在这一次调用上。
+  const stringy = makeAgent('stringy', { depth: '1' as unknown as number });
   const infinity = makeAgent('infinity', { depth: Number.POSITIVE_INFINITY });
   const registry = rc2Registry([nan, negative, stringy, infinity]);
 
