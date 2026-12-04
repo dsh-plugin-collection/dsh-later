@@ -92,7 +92,32 @@ export const HOST_DOM = Object.freeze({
    */
   idleLabels: [
     '空闲', 'Idle', '待機中', 'inactivo', 'Inactif', 'Leerlauf', 'Простой', 'Inativo',
-  ] as readonly string[],
+  ] as readonly string[],  /**
+   * 侧栏树的容器：`querySelectorAll` 与 `MutationObserver` 都挂到它上面，**不挂 `document.body`**。
+   *
+   * ## 为什么必须收窄（issue #192）
+   *
+   * 挂在 `document.body { childList: true, subtree: true }` 上，等于把**整个应用**的
+   * 每一次 DOM 变化都变成一次扫描请求：流式输出期间宿主 React 反复重建文本节点，
+   * `childList` mutation 是连续的，60ms 去抖窗口必然被填满 ⇒ **每秒约 16 次全量扫描**，
+   * 而扫描本身是「全文档 `querySelectorAll` + 每行 fiber 反查 + 摘要重算」。
+   * badge 要标注的行只在侧栏里，正文区的任何变化都与它无关。
+   *
+   * ## 为什么是 `[role="tree"]` 而不是某个类名
+   *
+   * 类名是宿主内部实现（随时改名），`role` 是无障碍语义的一部分，宿主自己也要靠它
+   * 让读屏认识这棵树。实测（2026-12-02 真 GUI 0.2.2-rc.5）：侧栏 `nav "Global panels"`
+   * 下就是 `tree "Sessions"`，会话行是它的 `treeitem` 子节点 —— 与 `sessionRow` 的
+   * `[role="treeitem"]` 同属一套语义，**不是猜的**。
+   *
+   * ⚠️ 但「用 `[role="tree"]` 收窄」建立在一个新假设上：这棵树的 DOM 变化覆盖了
+   * badge 需要感知的全部变化。宿主若把行挪出树、或换容器语义，收窄就会**漏扫**
+   * （比扫多了更糟：badge 静默不更新）。所以：
+   *   - 找不到容器时**不注册 observer**（退回既有 30s tick + 订阅驱动，行为等同收窄前
+   *     但只是低频），并复用 `reportSidebarDrift` 的告警通道；
+   *   - `tests/presence-perf-and-off.test.mjs` 钉住「观察目标是容器而非 body」。
+   */
+  sidebarTree: '[role="tree"]',
   /** fiber 反查：React 内部 key 的前缀与会话 id 的前缀。 */
   fiberKeyPrefix: '__reactFiber$',
   sessionIdPrefix: 'session-',

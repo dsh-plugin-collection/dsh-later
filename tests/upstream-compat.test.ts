@@ -483,6 +483,10 @@ test('0.2.0：Config 标了 volatile 且字段齐全（否则设置页不生成�
     'clockIconStyle',
     // 定时消息气泡标记（issue #112）：四档 + off。
     'bubbleMarker',
+    // 侧栏 presence 开关（issue #193）：现状 / 全关两档。
+    // 这一条是这张手抄表的**存在理由**之一：新字段只在设置卡里加、忘了加进 Config，
+    // 在 0.2.0 上就是「设置页不生成该字段」——静默、无错、用户以为插件没有这个选项。
+    'presence',
     // 智能时段的五个 HH:mm 边界（issue #19）：它们**曾经只在这份清单里缺席**，
     // 卡片却一直写着这五个 key —— 于是改动永远落不进设置层。反向门禁（渲染出来的
     // 可写字段 ⊆ Config）见 tests/settings-schema-coverage.test.mjs，那条不靠这张手抄表。
