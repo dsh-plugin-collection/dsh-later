@@ -309,6 +309,47 @@ test('#226 焦点环统一为契约 §4 写法，且偏移量各控件自持', (
   checkFocusRings(css);
 });
 
+/* ===================== #227 radius 兜底 ===================== */
+
+/**
+ * 逐条核对 radius 兜底（#227）。同样抽成函数供内存变异自证使用。
+ */
+function checkRadiusFallbacks(sourceCss: string): void {
+  // `var(--dsw-radius-<档>)` 必须写成 `var(--dsw-radius-<档>, <官方值>)`。
+  const refs = [...sourceCss.matchAll(/var\(--dsw-radius-(xs|sm|md|lg|xl)([^)]*)\)/g)];
+  assert.equal(
+    refs.length,
+    13,
+    `styles.ts 里 var(--dsw-radius-*) 应有 13 处（契约 §2 旧记的 12 处漏数了一处），实到 ${refs.length} 处；` +
+      '新增/删除引用时请同步契约 §2 的计数',
+  );
+  for (const match of refs) {
+    const tier = match[1] ?? '';
+    const fallback = (match[2] ?? '').trim();
+    assert.equal(
+      fallback,
+      `, ${RADIUS_FALLBACK[tier] ?? ''}`,
+      `var(--dsw-radius-${tier}) 缺兜底（实到 "${fallback}"）：` +
+        `--dsw-radius-* 从 0.1.7-rc.2 才有，0.1.2-rc.1 / 0.1.5-rc.3 / 0.1.7-rc.1 三代一条都没有，` +
+        `缺 token 时整条 border-radius 声明无效、回退成 0（直角）。兜底值须与官方 base.css 同值：` +
+        `xs=4px sm=8px md=12px lg=16px xl=20px`,
+    );
+  }
+}
+
+test('#227 13 处 radius token 全部带官方兜底值', () => {
+  checkRadiusFallbacks(css);
+
+  // 复合简写：面板顶圆角两个分量都要带兜底（只给第一个是常见的半修）。
+  const body = ruleOf('.ss-dock-body');
+  assert.equal(
+    declOf(body.body, 'border-radius'),
+    'var(--dsw-radius-lg, 16px) var(--dsw-radius-lg, 16px) 0 0',
+    '面板顶圆角是复合简写，**每个分量**都要带兜底：' +
+      '`border-radius: var(--dsw-radius-lg) var(--dsw-radius-lg) 0 0` 在低代次上整条无效 → 四角全直角',
+  );
+});
+
 /**
  * 注释里出现规则文本不得让判据变绿（提取口径的守卫）。
  *
