@@ -197,6 +197,26 @@ test('#224 动作区间距 = 8px（宿主 .actions 同值），且不误改 row 
   );
 });
 
+/* ===================== #225 折叠头禁用态游标 ===================== */
+
+test('#225 折叠头 :disabled 游标回 default（宿主 .header:disabled 逐字同形）', () => {
+  const disabled = ruleOf('.ss-dock-header:disabled');
+  assert.equal(
+    norm(disabled.body),
+    'cursor: default;',
+    '宿主 `QueueDock.module.css` 的 `.header:disabled { cursor: default; }` 这条必须逐字在册：' +
+      '折叠头在「编辑器打开 / 命令在途」时被 `disabled={interactionActive}` 禁用，' +
+      '缺这条时游标仍是 pointer —— 而那一瞬间游标恰好停在用户刚点的按钮上，' +
+      '形状不变会被读成「我是不是没点上」而再点一次',
+  );
+  // 反向守卫：基础态必须仍是 pointer（禁止把 cursor 从基类删掉来「实现」禁用态）。
+  assert.equal(
+    declOf(ruleOf('.ss-dock-header').body, 'cursor'),
+    'pointer',
+    '`.ss-dock-header` 基础规则的 `cursor: pointer` 不得被删 —— 可点的折叠头必须显示可点',
+  );
+});
+
 /**
  * 注释里出现规则文本不得让判据变绿（提取口径的守卫）。
  *

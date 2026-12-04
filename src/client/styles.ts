@@ -95,6 +95,10 @@ const COMPONENTS = [
 '  color: var(--dsw-alias-label-primary);',
 '}',
 '.ss-dock-header:focus-visible { outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: -2px; }',
+/* 交互期禁用态（issue #225）：宿主 `.header:disabled { cursor: default }` 逐字同形。
+   折叠头在「正在编辑 / 命令在途」时被 `disabled={interactionActive}` 禁用，缺这条时游标仍是
+   pointer —— 而那一瞬间游标恰好停在用户刚点的按钮上，形状不变会被读成「没点上」。 */
+'.ss-dock-header:disabled { cursor: default; }',
 '.ss-dock-lead { display: grid; place-items: center; color: var(--dsw-alias-label-tertiary); flex: none; }',
 '.ss-dock-count {',
 '  flex: auto; min-width: 0;',
