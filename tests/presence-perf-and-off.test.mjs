@@ -659,3 +659,81 @@ test('#193 开关必须接在两条设置轨道的共同入口（mountSettingsRa
     // 定义处是 `const attachPresence = ...`，用「带括号的调用」作为判据可区分两者。
   );
 });
+
+// ── #192 冷启动：侧栏树晚于 presence 挂载才出现 ──────────────────────────────
+
+/**
+ * 真 GUI 实测（2026-12-04，0.2.2-rc.5）：presence 在 `t≈700ms` 注册 observer 时
+ * `[role="tree"]` 计数是 **0**，侧栏在 `t≈784ms` 才渲染出来。
+ *
+ * 原实现只探测**一次**容器，探不到就退回 `body { subtree: true }` 并**永不重试**——
+ * 于是那次会话全程按「收窄前」的开销扫，而用户侧完全看不出来（功能正常）。#192 的
+ * 收益在冷启动上等于没做。
+ *
+ * 本条的判据是**行为面**：先在没有树的环境里挂载（必然降级），把树放进 body，触发
+ * body observer 的回调（模拟宿主真的插入了侧栏），然后断言：
+ *  1. 树被观察了（补挂发生）；
+ *  2. body 那条**收窄回 `subtree:false`**（不再扫正文）；
+ *  3. 补挂之后 body 的观察**只有一条**（先 disconnect 再 observe，不留重叠）。
+ *
+ * 桩的口径：真实 `MutationObserver.disconnect()` **不会**让该实例失去回调（回调属于实例，
+ * 断开只影响目标）。原桩把 `fireRef.cb` 清空，会让「断开后重挂」在测试里变成哑的——
+ * 那正是本用例要验的动作，所以这里用按实例记录回调的桩。
+ */
+test('#192 冷启动：侧栏树晚于挂载出现时，降级态必须能收窄回来', async () => {
+  const dom = createFakeDom();
+  const summary = makeSummary(new Map());
+  dom.activate();
+
+  /** 按实例记录回调的 observer 桩（见用例注释里关于 disconnect 的口径）。 */
+  const instances = [];
+  class RecordingObserver {
+    constructor(cb) {
+      this.entry = { cb, targets: [] };
+      instances.push(this.entry);
+    }
+    observe(el, opts) {
+      // 同一实例连续 observe 是**替换**（真实语义），这里也一样：先清再记。
+      this.entry.targets = [{ el, opts }];
+    }
+    disconnect() {
+      this.entry.targets = [];
+    }
+  }
+  const savedMO = globalThis.MutationObserver;
+  globalThis.MutationObserver = RecordingObserver;
+  const savedDoc = globalThis.document;
+  globalThis.document = dom.doc;
+
+  const h = mod.mountSessionPresence({ summary });
+  try {
+    // 前置：此刻还没有树 ⇒ 必然走降级分支（body 全量）。
+    const bodyObserver = instances.find((x) => x.targets.some((t) => t.el === dom.body && t.opts.subtree === true));
+    assert.ok(bodyObserver, '没有树时必须先退回 body 全量观察（功能不能因收窄而消失）');
+
+    // 树出现（模拟侧栏晚渲染），并触发 body observer 的回调。
+    const tree = makeSidebarTree(dom.El, []);
+    dom.body.append(tree);
+    bodyObserver.cb();
+
+    // 1) 树被观察了
+    const treeObserved = instances.some((x) => x.targets.some((t) => t.el === tree));
+    assert.equal(treeObserved, true, '树出现后必须补挂树 observer，否则收窄永不生效');
+
+    // 2) body 收窄回 subtree:false
+    const bodyTargets = instances.flatMap((x) => x.targets).filter((t) => t.el === dom.body);
+    const wideBody = bodyTargets.filter((t) => t.opts.subtree === true);
+    assert.equal(wideBody.length, 0, '补挂之后 body 不得再观察整棵子树（#192 的收益就在这里）');
+    assert.equal(bodyTargets.length, 1, 'body 的观察只应有一条 —— 先 disconnect 再 observe，不许留重叠');
+
+    // 3) 幂等：再来一次 mutation 不许重复挂
+    bodyObserver.cb();
+    const after = instances.flatMap((x) => x.targets).filter((t) => t.el === tree);
+    assert.equal(after.length, 1, '收窄动作必须幂等（重复 mutation 不得重复 observe 同一棵树）');
+  } finally {
+    h();
+    globalThis.document = savedDoc;
+    globalThis.MutationObserver = savedMO;
+    dom.restore();
+  }
+});
