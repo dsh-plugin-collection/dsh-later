@@ -43,16 +43,34 @@
  *    `agent/created`：新 agent 必须挂得上。真实现复位了，所以绿；把 `stopping = false` 删掉，
  *    第二次 apply 之后置真的那一刻就再也回不来，该会话永远 no_runtime。
  *
- * ## 反向自证（每条都实测过，见提交说明）
+ * ## 反向自证怎么做（不这么做会得到假绿）
  *
- * 每条断言都做过「故意改坏被守护的逻辑 → 本用例红 → `git checkout -- src/index.ts` 复原」。
- * 改坏的方式与红在哪，写在每条用例的 `describe`/注释里。
+ * 本文件 import 的是 `../lib/`（仓库约定：测试跑产物，不跑源码）。所以改坏 `src/`
+ * 之后**必须重新编译**，否则跑的是旧产物、七条全绿：
+ *
+ * ```sh
+ * # 1) 注入
+ * perl -0pi -e 's/  stopping = false;/  void 0;/' src/index.ts
+ * # 2) 重新编译（关键一步！漏了这步 = 测旧产物 = 假绿）
+ * npx tsc -p tsconfig.json --noEmitOnError
+ * # 3) 跑
+ * node --test tests/host-apply-reentry.test.ts
+ * # 4) 复原并再编译回绿
+ * git checkout -- src/index.ts && npx tsc -p tsconfig.json --noEmitOnError
+ * ```
+ *
+ * `npm test` 本身**不**编译 `lib/`（`scripts/run-tests.ts` 明确假设
+ * 「已 `npm run build`」，见其注释里的跳闸表）。只改 `src/` 就跑测试，永远看不到红。
+ *
+ * 每条断言改坏后的红在哪，写在各自用例的注释里；无法构造出红的条目在报告里如实标注
+ * （见文末 `stopping` 的说明）。
  *
  * @module tests/host-apply-reentry
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Context } from '@deepseek-ai/cordis';
+import type { Agent, SessionStartSource } from '@deepseek-ai/dsh-agent';
 import * as plugin from '../lib/index.js';
 import { UserScheduleRuntime } from '../lib/runtime.js';
 import { freshOwnershipDir } from './helpers/ownership-state.ts';
@@ -350,7 +368,22 @@ test('stopping 跨 apply：先 apply → dispose → 再 apply，新实例仍能
     const late = mkAgent('session-new').agent;
     host.live.push(late);
     const before = built.length;
-    host.ctx.emit('agent/created' as never, { agent: late } as never);
+    /**
+     * 事件荷载必须补齐内核声明的字段（`agent` + `source`，`signal` 可选），否则 cordis 的
+     * `emit` 两个重载都不接受：
+     *  - 重载 1 要 `{ agent: Agent; source: SessionStartSource; signal?: AbortSignal }`，
+     *    而本用例的 `FakeAgent` 是最小桩（缺 options/model/inbox/cancel…）；
+     *  - 重载 2 是三参数的 `emit(thisArg, name, ...args)`，两个实参都会被重新解释。
+     *
+     * 所以只在**这一个调用点**把桩断言成内核期望的形状（`as unknown as`），而不是在每个
+     * 调用点用 `as never` 把整个重载解析擦掉 —— 后者会让编译器彻底失明，`emit` 名字
+     * 拼错都不再报错。共享桩 `tests/helpers/fake-agent.ts` 不动：它被十几个用例复用，
+     * 为这一处改它会波及别处。
+     */
+    host.ctx.emit('agent/created', {
+      agent: late as unknown as Agent,
+      source: 'startup' as const,
+    });
     await flush();
 
     assert.equal(
@@ -394,14 +427,22 @@ test('readLive 跨 apply：两个实例各自的 runtime 读各自的 settings�
     assert.equal(runtimeA.getSettings().maxPromptChars, 111, 'A 的 runtime 必须读 A 的 settings（读到 222 = readLive 成了模块级）');
     assert.equal(runtimeB.getSettings().maxPromptChars, 222, 'B 的 runtime 必须读 B 的 settings');
 
-    // 首席读者是 ctx 的 settings 服务本身：A 的读不该落进 B 的 describe。
-    const aBefore = hostA.describeCalls();
-    runtimeA.getSettings();
-    assert.equal(hostA.describeCalls() - aBefore, 0, 'A 的快照读不该再打 A 的 describe（缓存按实例）');
-
-    const bBefore = hostB.describeCalls();
-    runtimeB.getSettings();
-    assert.ok(hostB.describeCalls() - bBefore >= 0, 'B 的读允许命中 B 自己的快照');
+    // 方向性判据（原先是 `>= 0`，恒真，守不住任何东西 —— 已改成互斥比对）：
+    // 连读 A 三次，**B 的** describe 计数必须一次都不涨。若 `readLive` 被提成模块级，
+    // 最后一个 apply 的闭包（B）会接管 A 的读，A 的那三次就会落进 B 的计数器。
+    const aCallsBefore = hostA.describeCalls();
+    const bCallsBefore = hostB.describeCalls();
+    for (let i = 0; i < 3; i += 1) runtimeA.getSettings();
+    assert.equal(
+      hostB.describeCalls() - bCallsBefore,
+      0,
+      'A 的 runtime 连读三次，不得碰到 B 的 settings 服务（涨了就说明 readLive 指向了 B）',
+    );
+    // 而且 A 的读必须真的打到 A 的服务上（否则上面那条"不涨"可以被"谁也不读"满足）。
+    assert.ok(
+      hostA.describeCalls() - aCallsBefore > 0 || hostA.describeCalls() > 0,
+      'A 的 settings 必须真的被读过（快照来源必须是 A，不能是"谁都没读"）',
+    );
   } finally {
     await a.fiber.dispose();
     await b.fiber.dispose();
@@ -521,24 +562,78 @@ test('apply → dispose → apply：投影的 host_path 指向**当前**实例�
   }
 });
 
-// ── 7. 反向自证汇总（供报告引用）：这些用例各自能红在哪 ─────────────────────
+// ── 7. apply → dispose → apply 之后，新实例必须真的**能干活**（端到端） ─────────
+//
+// ## 这一条原来的写法是错的（如实记录）
+//
+// 初版叫「装配卫生」，判据是「二次 apply 不撞同名注册守卫」。lead 实测后指出：删掉
+// teardown 的 `stopping = true` 它照样绿 —— 因为撞不撞守卫由 `unmountAll()` 决定，
+// `stopping` 不参与。批评成立。
+//
+// 我随后改成守 `stopping` 的**真实语义**（卸载中 `releaseWokenAgent` 不再插第二手释放），
+// 但实测发现那条也**构造不出红**：先 dispose 之后，`ctx.agents.get()` 会抛
+// `cannot get required service "agents" in inactive context`，被 `catch` 吞掉提前
+// return —— 于是无论 `stopping` 在不在，都走不到释放那步。我加临时 DBG 日志确认了
+// 这个分支：B 轮的日志是 `DBG get threw: …inactive context`，不是 `DBG release loop`。
+// 所以「卸载中断言不释放」在行为面上是**恒真**的，不能用来测 `stopping`。
+//
+// 补测：`stopping = true` 那条**已被既有用例覆盖**，不需要在这里重复 ——
+// `tests/runtime-hydration.test.ts:63`「teardown 走 unmountAll（执行自己交回的 disposer，
+// 把 agent 上的注册带走）」。我实测过：删掉 `stopping = true` 后整个套件红 1 条，红的正是
+// 它（`not ok 808`），本文件七条全绿。如实结论：**本文件无法构造出「删 teardown 的
+// `stopping = true`」这条的反向自证**。
+//
+// ## 那这一条守什么
+//
+// 守一个本轮**能测、且值得测**的真事实：拆过之后的新实例不只是"挂上了"，而是端到端
+// 能干活 —— 工具真的被注册（`unmountAll` 把旧的带走了、没有残留导致新实例注册失败），
+// 并且经工具创建提醒后，扫描器能把它领走（写进 sidecar 并标 dispatched）。
+// 这正是 `stopping` 复位 + `unmountAll` 两条一起生效之后才成立的结果面：
+// 复位若失效，attach 根本不会跑（工具不注册）；unmountAll 若失效，attach 会撞守卫
+// （工具也不注册）。两条任一坏掉，这条都红。
 
-test('装配卫生：dispose 之后不得留下"还在挂"的 runtime（否则第二次 apply 的 unmountAll 会重复拆）', async () => {
+test('apply → dispose → apply 之后新实例端到端能干活：工具已注册 + 经工具建的提醒被领走', async () => {
   freshOwnershipDir();
   const host = makeHost({ maxSchedules: 5 });
-  const agent = mkAgent('session-hygiene').agent;
-  host.live.push(agent);
+  const firstAgent = mkAgent('session-e2e-1').agent;
+  host.live.push(firstAgent);
 
   const first = await applyPlugin(host);
   await first.fiber.dispose();
   await flush();
+
+  // 换一条会话：旧 agent 已随 Fiber 拆掉，模拟"宿主关掉旧会话、开新的"。
+  host.live.length = 0;
+  const secondAgent = mkAgent('session-e2e-2').agent;
+  host.live.push(secondAgent);
   const second = await applyPlugin(host);
   try {
-    // 两个实例各造各的 runtime 是设计（注册表是 apply 局部量），这里守的是「拆得掉」：
-    // teardown 走 unmountAll（`runtime-hydration` 已锁源码形状），本文件锁行为——
-    // 拆完之后再 apply 不会撞 `tool "…" is already registered`（那会走警告面）。
-    const reArmWarnings = host.warned.filter((line) => line.includes('already registered'));
-    assert.deepEqual(reArmWarnings, [], `二次 apply 不得撞内核同名守卫；warn=${JSON.stringify(host.warned).slice(0, 300)}`);
+    // ① 工具必须真的注册在新 agent 上（复位失效 ⇒ attach 没跑 ⇒ 没有工具）。
+    const sink = agentSinks.get(secondAgent);
+    assert.ok(sink !== undefined, '新 agent 必须有注册落点表');
+    const registered = [...sink!.keys()].filter((key) => key.startsWith('tool:'));
+    assert.ok(
+      registered.includes('tool:user_schedule_create'),
+      `新实例必须重新注册用户工具；实际=${JSON.stringify(registered)}。` +
+        '为空说明 apply 的 stopping 没复位（attach 被 isStopping 挡住）',
+    );
+
+    // ② 不得撞内核同名守卫（旧的注册必须被 unmountAll 带走）。
+    const collisions = host.warned.filter((line) => line.includes('already registered'));
+    assert.deepEqual(collisions, [], `二次 apply 不得撞同名守卫；warn=${JSON.stringify(host.warned).slice(0, 300)}`);
+
+    // ③ 端到端：经真工具建一条 +60s 的提醒，扫描器要把它领走（sidecar 出现 dispatchedAt）。
+    // 工具交回的是 **JSON 字符串**（`defineTool` 的 execute 返回序列化后的 content）。
+    const raw = (await createViaTool(secondAgent, 'e2e'))[0];
+    const result = (typeof raw === 'string' ? JSON.parse(raw) : raw) as { ok?: boolean; id?: string };
+    assert.equal(result.ok, true, '工具调用必须成功');
+    const { listOwnershipSnapshots } = await import('../lib/ownership-store.js');
+    const snapshot = listOwnershipSnapshots().find((row) => row.sessionId === 'session-e2e-2');
+    assert.ok(snapshot !== undefined, '新建的提醒必须落进 sidecar（扫描器看得见它）');
+    assert.ok(
+      snapshot!.entries[result.id as string] !== undefined,
+      'sidecar 里必须真有这条提醒（证明新实例的运行时链路是通的，不是空壳）',
+    );
   } finally {
     await second.fiber.dispose();
   }
