@@ -1,0 +1,136 @@
+# 官方风格覆盖契约
+
+> 面向维护者。**规范文档**：这里写的是插件 UI 必须遵守的规则，不是现状描述。
+> 现状违反某条时，改插件，不改本文；确认要长期保留的偏离，在本文件 §6 逐条登记理由。
+> 证据口径：宿主 `npm pack` 取发布包逐代实测，取法写在每条下面；代次清单与 `src/upstream-compat.ts` 的 `KERNEL_GENERATIONS` 一致。
+
+## 0. 一句话
+
+**覆盖官方风格 = 不自造形与色，并且每一个 `var(--dsw-*)` 都要能在那 13 个代次里找不到时自己站住。**
+
+后半句是这份文档的重点。前几轮讨论都在追「长得像不像」（圆角、层级、粗细、控件形状），而真正会让界面在低代次宿主上**塌掉**的，是本文件 §2 与 §3 那两类引用：token 缺失时 CSS 声明**整条失效**，不是退到默认值。
+
+## 1. 组件层：能引官方 primitives 就不手写
+
+| 控件 | 用谁 | 最老的一代有它 | 出处 |
+|---|---|---|---|
+| 快捷芯片 / 开关 / 标签 | `Pill`（24px）、`Tag`（11px）、`Button`（`sm` 28 / `md` 36） | `Pill`/`Button` 0.1.2-rc.1；`Tag` 0.1.5-rc.3 | `primitives/lib/*.module.css` |
+| 文本输入 | `Input`（32px 高、`.5px` 描边） | 0.1.2-rc.1 | `Input.module.css` |
+| 开关 | `Switch`（36×20 轨道 + 16px thumb） | 0.1.5-rc.3 | `Switch.module.css` |
+| 页内分段 | `SegmentedTabs`（`sm` 30px）/ `SegmentedControl`（28px） | 0.1.7-rc.1 | `SegmentedTabs.module.css` |
+| 复选 | `Checkbox` | 0.1.7-rc.1 | `Checkbox.module.css` |
+| 弹层 | `MenuSurface` | 0.1.7-rc.2 | `MenuSurface.module.css` |
+| 提示 | `Tooltip` | 0.1.2-rc.1 | `Tooltip.module.css` |
+
+取法：`npm pack @deepseek-ai/dsh-client-ui-primitives@<代次>`，解包后 `grep "\bPill\b" package/lib/index.js`。
+
+**两条必须遵守：**
+
+1. **具名 import 会链接期硬失败。** 上表 7 行共 10 个控件，其中 4 个（`Tag`、`Switch`、`SegmentedTabs`/`SegmentedControl`、`MenuSurface`）在最老代次不存在，直接 `import { Tag }` 会让插件在 0.1.2-rc.1 上**整条加载不了**。所以一律走 `src/client/primitives-compat.ts` 的 `pick()`，缺失时响亮降级（与现有图标、锚定 hook 的处理一致）。
+2. **接管官方组件时不要再套自己的几何。** `Pill` 是 24px 全圆角，插件当前那枚快捷芯片是 30px / `radius 8px`，两个都不是。要么换成 `Pill`，要么登记偏离（§6），不能两不像。
+
+## 2. 圆角：必须带兜底值（当前最严重的一处）
+
+`--dsw-radius-*` **从 0.1.7-rc.2 才有**。0.1.2-rc.1 / 0.1.5-rc.3 / 0.1.7-rc.1 三代**一条 radius token 定义都没有**，官方自己在那三代写的是字面量：
+
+| 控件 | ≤ 0.1.7-rc.1 | ≥ 0.1.7-rc.2 |
+|---|---|---|
+| `Button` | `border-radius: 18px` | `var(--dsw-radius-md)` |
+| `Pill` | `border-radius: 12px` | `border-radius: 999px` |
+| `Input` | `border-radius: 8px` | `var(--dsw-radius-md)` |
+
+取法：`grep -m1 border-radius p-*/package/lib/{Button,Pill,Input}.module.css`；token 存在性用 `grep -cF -- "--dsw-radius-md:" th-*/package/lib/client.js`，0.1.7-rc.1 得 0、0.1.7-rc.2 得 1。
+
+**规则：`border-radius` 引用 token 必须带兜底。**
+
+```css
+border-radius: var(--dsw-radius-md, 12px);
+```
+
+为什么不能省：`border-radius: var(--dsw-radius-md)` 在 token 未定义时是**无效声明**，回退值是 `0`（Chromium 实测：`borderRadius === '0px'`），不是"用默认圆角"。插件现在 12 处 radius 引用**全部没有兜底**，在那三代上会一起变成直角。
+
+顺带一条：`--dsw-radius-*` 的**值本身**也在 0.1.7-rc.1 与 0.1.7-rc.2 之间变过（`md` 之前没有；`base.css` 现在写 `md: 12px`），所以兜底值要跟 `base.css` 对齐，不要另拍。
+
+## 3. 颜色：两个 token 宿主从来没有（**已修**，#229）
+
+逐代实测（7 个代次跨度 + 两套真安装树）**0 次命中**；两处引用已于 #229 全部替换掉，并加了守护断言：
+
+| 插件里的写法 | 宿主有吗 | 后果 | 换成 | 状态 |
+|---|---|---|---|---|
+| `var(--dsw-alias-line-secondary)` | **0/13 代** | 无效声明 → 背景透明；dock 进度条的轨道一直是**透明的**（`docs/ui/13-pause-hatch-overlay-demo.html` 已记这件事，但没当成缺陷处理） | `var(--dsw-alias-interactive-bg-hover)`（13 代全有，官方 `SegmentedControl` 就用它做凹槽底） | ✅ 已修（`.ss-dock-bar` 轨道底色） |
+| `var(--dsw-alias-label-error)` | **0/13 代** | 无效声明 → 颜色继承正文色，失败文案**看起来和正常文案一样** | `var(--dsw-alias-state-error-primary)`（13 代全有，与 `.ss-error` / `.ss-input.ss-inputInvalid` / `.ss-card-invalid` 同一档） | ✅ 已修（`.ss-card-failed` 文案色） |
+
+取法：`grep -cF -- "--dsw-alias-line-secondary:" th-*/package/lib/client.js` 全 0；`grep -cF -- "--dsw-alias-label-error:"` 同。对照 `--dsw-alias-state-error-primary:` 与 `--dsw-alias-interactive-bg-hover:` 在每个代次都得 1。
+
+**规则：不认识的颜色 token 一律不许出现在 `styles.ts`。** 新增前先 `grep -F -- "--<token>:"` 打到最老代次的 theme 包，0 命中就不用。
+
+守护落点：`tests/styles-ghost-tokens.test.ts`（§7 第 2 条「无幽灵 token」）——`styles.ts` 里出现这两个名字即红，同时钉住两处规则的替代 token 仍在（只禁旧名字不够：把整条声明删掉也是同样的观感）。**一次运行结论**：不动旧 token 时 4/4 绿；把任一处理回旧名字，该文件转红（3 条失败，退出码 1），改回即复绿。
+
+**同批体检（#229）**：`styles.ts` 里全部 47 个这样的 `--dsw-*` 名字逐个打到宿主 theme 包，0 命中的就是上表这两个（含一个正文注释里的 `--dsw-alias-*` 通配写法，不是引用）。除两者外无第三枚幽灵 token。
+
+## 4. 焦点环：统一成一条写法
+
+插件现在 12 条 `:focus-visible` 规则分三种写法：
+
+| 写法 | 条数 | 问题 |
+|---|---|---|
+| `outline: 2px solid var(--dsw-alias-brand-primary)` | 6 | 环色是**近黑/近白**。官方 `brand-primary` 是按钮填充色，不是焦点色；官方的焦点色是 `state-business-primary`（唯一例外是 `TurnNavigator .mark` 把 brand 当"比整条轨更强"的强调） |
+| `outline: 2px solid var(--dsw-alias-state-business-primary)`，宽度写死 | 3 | 宽度绕过了 `--dsw-focus-ring-width`，官方改宽度时这里不跟 |
+| `outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, …)` | 3 | **在前三代整体失效**：`--dsw-focus-ring-width` 从 0.1.7-rc.2 才有，缺失时整条 `outline` 简写无效 → `outline-style: none` → **没有环**（Chromium 实测 `{w:'3px', style:'none'}`） |
+
+具体落点：`brand` 的 6 条是 `.ss-sched-btn` / `.ss-panel-close` / `.ss-quick-chip` / `.ss-task-del` / `.ss-confirm` / `.ss-clear`；写死 2px 的 3 条是 `.ss-input` / `.ss-help-btn` / `.ss-toggle-switch`；已用官方写法的 3 条是 `.ss-dock-header` / `.ss-dock-action` / `.ss-card-discard,.ss-card-save`（这 3 条只缺兜底宽度）。
+
+**规则：只有一种写法。**
+
+```css
+outline: var(--dsw-focus-ring-width, 2px) solid
+         var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+```
+
+另外两条官方语义要照抄，别自己加：
+
+- `outline-offset` 由控件自己定（官方 `focus.css` 注释原文：*Components own offsets; dense tables and toolbars may keep a 1px ring*），不要全局统一。
+- 鼠标点击时官方会把环色设成透明（`html[data-input-modality='pointer'] body :focus-visible:not(:read-write) { --dsw-focus-ring-color: transparent }`）。所以**不要写"始终可见"的环**，否则键盘与鼠标两种交互的观感会和宿主不一致。
+
+## 5. 形状：胶囊必须显式退出全局 superellipse
+
+宿主从 **0.1.2-rc.1 起**就有（6 个实测代次全命中）：
+
+```css
+@supports (corner-shape: superellipse(1.5)) {
+  *, *::before, *::after { corner-shape: var(--dsw-corner-shape); }
+}
+```
+
+`corner-shape` 不继承，所以 `*` 把**所有**圆角都改成 1.5 的超椭圆；官方要求凡是"有效半径无上限"的形状（`50%`、`100%`、远大于盒子尺寸的胶囊半径）必须在自己的样式表里显式写 `corner-shape: round` 成对声明。
+
+插件现状：用 `999px` / `50%` 的规则共 **14 条，只有 2 条**写了 `corner-shape: round`（`.ss-dock-action`、`.ss-section-beta`）。剩下 12 条（`.ss-sched-btn`、`.ss-dock-bar`、`.ss-dock-bar-fill`、`.ss-panel-close`、`.ss-dot`、`.ss-task-status`、`.ss-task-del`、`.ss-hover-status-dot::after`、`.ss-toggle-switch`、`.ss-toggle-switch::after`、`.ss-card-badge`、`.ss-later-mark[data-tip]:hover::after`）在支持该属性的浏览器上，**胶囊两端会被压成方角**。
+
+**规则：每一条 `border-radius: 999px`（或 `50%`）都必须同一块里带 `corner-shape: round`。** 这条可以写成守护测试，比肉眼走查可靠。
+
+## 6. 可以且应该保留的偏离
+
+不是所有偏离都要追平。以下三条是**有理由的**，登记在此，走查时不要重复上报：
+
+| 项 | 插件做法 | 为什么不追平 |
+|---|---|---|
+| 面板字号 12px | `.ss-panel` 内正文 12px，而官方任务页是 14px | 面板是**贴着输入框的弹层**，官方同类弹层（`PopupSelectView .row`）就是 12px。对的是弹层这一档，不是任务页那一档 |
+| 快捷芯片 30px | 比 `Pill` 的 24px 高一档 | 它是**按钮**（点了会换目标时间并展开区域），不是标签。若要保留，必须在此登记；若换成 `Pill`，本行删除 |
+| 拖拽滑杆 | 官方 62 个 `client-ui-*` 包里 `type="range"` 出现 0 次 | 控件形状可以全部指到官方出处（轨道 10px 取 `TrajectoryToolbar .controlTrack`、把手 16px 取 `Switch .thumb`、热区 36px 取规则行），但"可拖"这个手势是插件独有。**只能当可选实验、默认关闭**，不能进默认界面 |
+
+## 7. 验收：一条命令能查的，别靠肉眼
+
+上面五节每一节都能落成断言，建议加进 `tests/`：
+
+| 断言 | 查什么 |
+|---|---|
+| 无裸 token | `styles.ts` 里每个 `var(--dsw-…` 必须要么带 `,` 兜底，要么对应 token 在**最老代次**也定义 |
+| 无幽灵 token | `--dsw-alias-line-secondary` / `--dsw-alias-label-error` 出现即失败 |
+| 胶囊成对 | 每块含 `border-radius: 999px` 或 `50%` 的规则必须同时含 `corner-shape: round` |
+| 焦点环同构 | 全仓 `outline:` 只有一种写法（§4 那条） |
+
+这四条都是纯文本断言，不需要起 GUI，跑在 `npm test` 里比 `verify:ui` 便宜得多：`verify:ui` 证明的是"画出来、点得动"，证明不了"低代次宿主上圆角没塌"。
+
+## 8. 一句话总结
+
+追官方风格，**形（控件、几何、层级）照着抄是容易的那一半**；难的是另一半：**每一个 token 引用都要能在 13 个代次里缺失时自己站住**。当前插件在这一点上有三类真实缺陷（12 处圆角无兜底、2 个不存在的颜色 token、3 处焦点环整条失效），它们都不会在最新代次上暴露，只在低代次宿主上暴露，而低代次正是这个插件声称支持的。
