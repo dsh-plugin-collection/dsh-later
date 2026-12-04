@@ -604,3 +604,58 @@ test("#193 门控取值域：只有显式 'off' 才算关闭（读不到/未知�
     '不得把「不等于默认档」当成关闭条件',
   );
 });
+
+// ── #193：新接线（main 拆分后的 `mountSettingsRail`）必须真的接上 ────────────
+
+/**
+ * 上面那条「取值域」用例只钉住 `readPresenceMode` 的判断写法；它回答不了另一半：
+ * **这个开关有没有被接到设置轨道上**。
+ *
+ * 这正是移植时最容易静默丢掉的一处。`main` 把两条设置轨道的接线收进了
+ * `mountSettingsRail`（原先是每处轨道各自内联十几行），而本 PR 的两条提交写作时
+ * 那还是内联的。把改动逐字搬过来会得到「`attachPresence` 定义了但没人调用」——
+ * 类型检查通过、`presence: off` 却永远只在加载那一刻判一次，用户拨开关没反应。
+ *
+ * 所以判据落在**调用图**上而不是字样上：`attachPresence` 的定义在 `index.tsx` 内，
+ * 而它的调用点必须出现在 `mountSettingsRail` 的函数体里 —— 那条辅助函数是两条
+ * 设置轨道**唯一**的共同入口，接在那里就等于两条轨道都接上。
+ *
+ * 为什么不行为化（起一个假的 slots/host 去真跑 `apply()`）：`apply()` 依赖整族宿主
+ * 服务（slots / settingsScope / configForms / locale / conversation / sessions），
+ * 造齐那份假件的成本远高于它带来的增量（`mountSessionPresence` 那一层的行为已由本
+ * 文件上面的用例逐条验过）。这里要挡的是「漏接一根线」，调用图是它的最小充分判据。
+ */
+test('#193 开关必须接在两条设置轨道的共同入口（mountSettingsRail）上', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const repoRoot = (await import('node:path')).dirname(
+    (await import('node:url')).fileURLToPath(new URL('.', import.meta.url)),
+  );
+  const src = await readFile(`${repoRoot}/src/client/index.tsx`, 'utf8');
+
+  // 1) `mountSettingsRail` 必须存在，且它的函数体里调用了 attachPresence。
+  const rail = src.match(/const mountSettingsRail = \([^)]*\)[^{]*\{([\s\S]*?)\n  \};/);
+  assert.ok(rail, 'mountSettingsRail 必须存在 —— 它是两条设置轨道的唯一共同入口');
+  assert.match(
+    rail[1],
+    /\battachPresence\(scope\);/,
+    'mountSettingsRail 必须调用 attachPresence(scope)：漏了它，presence:off 就退回「只在加载时判一次」',
+  );
+
+  // 2) 两条轨道都必须**经过**这个入口，而不是各自内联一份接线（内联的话第 1 条会形同虚设）。
+  const railCalls = src.match(/\bmountSettingsRail\(scope\);/g) ?? [];
+  assert.equal(
+    railCalls.length,
+    2,
+    `两条设置轨道各要调用一次 mountSettingsRail，实际 ${railCalls.length} 处 —— 多/少都说明有一侧漏接或内联`,
+  );
+
+  // 3) 反向：`attachPresence` 不得在入口函数**之外**被直接调用（那会绕过订阅时机，
+  //    且第 2 条的数量断言也会随之失真）。
+  const outside = src.replace(rail[0], '');
+  assert.doesNotMatch(
+    outside,
+    /\battachPresence\(/,
+    'attachPresence 只应出现在 mountSettingsRail 内部与它的定义处',
+    // 定义处是 `const attachPresence = ...`，用「带括号的调用」作为判据可区分两者。
+  );
+});
