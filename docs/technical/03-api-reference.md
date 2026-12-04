@@ -302,6 +302,18 @@ function canonicalInstantString(raw: unknown): string | undefined
 `stopping` / `delivery_unconfirmed` / `no_runtime` 三个字符串码（它们不是
 `UserScheduleErrorCode` 的成员，只在插话通道上出现）。
 
+其中 `delivery_unconfirmed` 的判据是**三态**（`src/delivery.ts` 的 `DeliveryVerdict`），
+不是「2 秒内没看到 `user/message`」：
+
+| 判定 | 含义 | 插话通道上的表现 |
+|---|---|---|
+| `delivered` | 日志里已有这条 message id 的 surface 事件 | 成功 |
+| `queued` | 仍耐久地停在 `next-turn`/`next-step`，或已被 driver 从 `next-turn` claim 走 | 成功（**不**重挂） |
+| `unconfirmed` | 以上都没有（含被 `outcome:'canceled'` 显式丢弃） | 报 `delivery_unconfirmed` |
+
+`next-step` 的 claim **不算** `queued`：那条路径的批次可能落进一个请求上下文已定的
+step（历史上 `steer` 档的静默丢失），放宽它会重新变成「丢了也报成功」。
+
 | 错误码 | 触发条件（判据所在） |
 |---|---|
 | `invalid_prompt` | `prompt` trim 空 / 超上限（`validatePrompt`） |
