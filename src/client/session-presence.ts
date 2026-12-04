@@ -268,8 +268,51 @@ export function mountSessionPresence(options: SessionPresenceOptions): () => voi
    * 一个「性能优化」把实时性弄丢，且看代码完全看不出来——所以这里分成两个实例，
    * 各自只观察一个目标。
    */
+  /**
+   * 降级态的回调先试一次「树出现了吗」，出现了就收窄。
+   *
+   * 这里包一层而不是把 `narrowToTree` 塞进 `scheduleScan`：`scheduleScan` 是**60ms
+   * 去抖后**才跑的重活，而收窄是**观察者自身配置**的事——它该在 mutation 到达的那一刻
+   * 就完成，不该排在扫描队列后面（排队意味着这段时间里仍在按全量范围观察）。
+   *
+   * 用函数声明（而不是 `const` 箭头）：`MutationObserver` 的回调在这里构造时就引用了它，
+   * 而它引用的 `narrowToTree` / `treeObserver` 都在下面才初始化。回调真正触发时那些绑定
+   * 已经就绪，但把「靠时机关联的引用」写成常量会让人以为顺序无关——声明式写法让提升
+   * 这件事显式可见。
+   */
+  function scanOrNarrow(): void {
+    narrowToTree();
+    scheduleScan();
+  }
+
   const treeObserver = new MutationObserver(scheduleScan);
-  const bodyObserver = new MutationObserver(scheduleScan);
+  const bodyObserver = new MutationObserver(() => scanOrNarrow());
+  /**
+   * 侧栏树**可能晚于本模块挂载出现**（真 GUI 实测，2026-12-04，0.2.2-rc.5）：
+   * presence 在 `t≈700ms` 注册 observer 时 `[role="tree"]` 计数是 **0**，到 `t≈784ms`
+   * 侧栏才渲染出来。原先这里只探测**一次**，于是那次会话**全程**走「容器探测不到 ⇒
+   * 退回 body 整棵子树」的降级分支——#192 的收窄在冷启动上等于没做，而且没人看得出来
+   * （功能正常、只是开销回去）。
+   *
+   * 所以降级态要**可退出**：只要树出现，就补挂 `treeObserver` 并把 body 那条收窄回
+   * `subtree:false`。触发点不用额外轮询——`bodyObserver` 本来就在观察 body 的直系子节点，
+   * 侧栏出现正是一次直系子节点变化。
+   */
+  let narrowed = observed !== null;
+  /** 从「body 全量」切到「树 + body 直系」；幂等。 */
+  const narrowToTree = (): void => {
+    if (narrowed) return;
+    const tree = document.querySelector<HTMLElement>(HOST_DOM.sidebarTree);
+    if (tree === null) return;
+    narrowed = true;
+    treeObserver.observe(tree, { childList: true, subtree: true });
+    // 换 scope 必须**先断开**再重挂：同一实例连续 observe 是替换，不同语义之间切换时
+    // 显式断开一次，才不会留下两条重叠的观察（重叠不会报错，只会让「为什么还在扫正文」
+    // 变成又一个看不出来的问题）。
+    bodyObserver.disconnect();
+    bodyObserver.observe(document.body, { childList: true, subtree: false });
+  };
+
   if (observed !== null) {
     // ① 侧栏树整棵子树 —— 行被重渲染 / 增删 / badge 被 React 擦掉，都在这棵树里。
     treeObserver.observe(observed, { childList: true, subtree: true });
@@ -291,6 +334,7 @@ export function mountSessionPresence(options: SessionPresenceOptions): () => voi
     // 等于行为回到改动前（只是没拿到优化），且这条降级是显式的、可被测试钉住的。
     bodyObserver.observe(document.body, { childList: true, subtree: true });
   }
+
 
   /**
    * 30s tick 降级为「只刷新相对时间文案」，不再重扫 DOM（issue #192 第 4 条）。
