@@ -198,3 +198,90 @@ console.log("X =",hits);'
   被判正当代价是「没有别的测量面」（跨代次别名表、编译期类型面、装配顺序、代次边界表）。
 - `dock-*`、`panel-*` 里的样式/类名/ARIA 清单：本仓没有 CSSOM 测试环境，这些数值只有在
   文本上量。它们被断言的是**标识符与数值**，不是措辞。
+
+## 反向自证：实测输出摘录
+
+七条都按同一流程做：改坏 `src/` 里被守护的那一处 → 跑对应测试 → 记录红 → `git checkout`
+复原先确认恢复绿。`src/` 与 `lib/` 最终 0 改动（`git diff --stat f5d7cc4 -- src lib` 为空）。
+
+### ① client-command-outcome：让 callCommand 透出业务载荷
+
+改 `src/client/index.tsx` 的 `return { matched: … }` 为
+`{ matched: …, deleted: result?.value?.deleted }`：
+
+```
+ℹ fail 3
+AssertionError [ERR_ASSERTION]: admission 形状必须恰好是 {matched}，实际多出了：matched, deleted
+```
+
+### ② long-prompt-settings：布尔缺省写死「开」
+
+改卡片的 `(v ?? field.defaultValue) ? 'true' : 'false'` 为 `v === false ? 'false' : 'true'`：
+
+```
+✖ 卡片渲染出两个字段，且缺省态不写死「开」
+✖ 布尔缺省逐字段按 schema 判定（不是所有布尔都默认开）
+✖ 打开开关 → 输入框解锁；关回 → 输入框锁上，且当前值不被自动改写
+✖ 锁定字段的非法草稿：不锁死保存按钮，但也不写进宿主
+ℹ fail 4
+```
+
+### ③ day-offset-dst：面板退回 `now + n*24h`
+
+改 `atOnDay` 的 `addLocalDays(localDateOf(now, tz), dayOffset)` 为
+`localDateOf(now + dayOffset*24*3600*1000, tz)`：
+
+```
+✖ 面板的「明天」芯片落在次日本地日期（真渲染，不是读源码）
+AssertionError [ERR_ASSERTION]: 春令时前夜点「明天」应排到 3/8，实际 2026-03-09（= 又算成后天了）
+ℹ fail 1
+```
+
+### ④ panel-prompt-limit-copy：文案写死 1000
+
+把 `setError(format(t.errPromptTooLong, { maxChars }))` 改成 `{ maxChars: 1000 }`：
+
+```
+✖ #141 面板的校验与文案共用同一个实时上限（真渲染出错误文案）
+AssertionError [ERR_ASSERTION]: 面板必须报出校验当场的实际上限 10000
+ℹ fail 1
+```
+
+### ⑤ steer-delivery-settings：字段没进 SECTIONS / 漏翻
+
+把卡片 SECTIONS 里的 `key: 'steerDelivery'` 改成别的名字：
+
+```
+✖ 卡片真的渲染出三个字段控件，且枚举选项与 schema 一致
+✖ steer 风险提示是常驻段落，且口径随「投递确认」切换（看渲染结果）
+ℹ fail 2
+（消息：`卡片没有渲染出 steerDelivery 的控件（SECTIONS 漏了这一行？）`）
+```
+
+把 `en` 的 `steerRiskGuarded` 抄成 `zh` 那句：
+
+```
+✖ 这些词条在 8 门字典里都齐，且非 zh 不与 zh 逐字相同
+（消息：`en 的 steerRiskGuarded 与 zh 逐字相同，疑似漏翻`）
+```
+
+### ⑥ host-entry-activation：`locale` 加回 host 顶层 inject
+
+改 `src/index.ts` 的 `inject` 为 `['agents','sessions','tools','commands','settings','locale']`：
+
+```
+✖ host 入口的顶层 inject 不得列 client 平面服务（/later 消失的根因）
+✖ locale 缺席时入口仍激活：slash 命令照常全部注册（可选链的真实判据）
+ℹ fail 2
+（消息：`host 顶层 inject 含 client 服务 locale → 入口永久 pending`）
+```
+
+**这条还有一次「先失败」的价值**：最初的版本读 `lib/index.js` 的 inject，做同一个注入时
+输出是 `ℹ fail 0` —— 产物滞后让守卫完全失明。改成读 `src/index.ts`（TypeScript AST）后
+才变红。这次失败本身是切分口径的证据，记在这里。
+
+### ⑦ 装配侧（可选链）的原始形态
+
+原判据「`ctx.get('locale')` 后必须紧跟 `?.`」在「拿掉可选链」时会红，但它红的时候
+入口其实**仍然能激活**（`ctx.get` 抛错被外层 try 吞掉的路径）——这正是「钉语法不钉行为」
+的反例。新判据只关心命令有没有注册进来，对写法不再敏感。
