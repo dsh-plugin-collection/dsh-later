@@ -350,6 +350,52 @@ test('#227 13 处 radius token 全部带官方兜底值', () => {
   );
 });
 
+/* ===================== #228 hover 媒体查询 ===================== */
+
+/** 逐条核对 hover 包裹（#228）。抽成函数供内存变异自证使用。 */
+function checkHoverMediaQuery(sourceCss: string): void {
+  const parsed = parseRules(sourceCss);
+  const wrapped = parsed.filter(
+    (r) => r.selector === '.ss-dock-action:hover:not(:disabled)' && r.media === 'hover: hover',
+  );
+  assert.equal(
+    wrapped.length,
+    1,
+    '`.ss-dock-action:hover:not(:disabled)` 必须通过 `@media (hover: hover) { … }` 包住 ' +
+      `（宿主 QueueDock 同形），实到 ${wrapped.length} 条在媒体查询里`,
+  );
+  assert.equal(
+    norm(wrapped[0]?.body ?? ''),
+    'background: var(--dsw-alias-interactive-bg-hover);',
+    '媒体查询里的 hover 底仍是宿主同款 `--dsw-alias-interactive-bg-hover`',
+  );
+
+  // 反向守卫：顶层（不在任何媒体查询里）不得再有这条 hover 规则。
+  const bare = parsed.filter(
+    (r) => r.selector === '.ss-dock-action:hover:not(:disabled)' && r.media === null,
+  );
+  assert.equal(
+    bare.length,
+    0,
+    '顶层还有裸的 `.ss-dock-action:hover:not(:disabled)`：触屏上点一下会同时命中 :hover，' +
+      '底色残留到下次点击别处为止，看起来像按钮卡在 hover 态。桌面上看不出差别，' +
+      '常规回归和截图都发现不了',
+  );
+
+  // 只包这一条：同一控件的 :focus-visible / :disabled 仍在顶层。
+  for (const selector of ['.ss-dock-action:focus-visible', '.ss-dock-action:disabled']) {
+    assert.equal(
+      parsed.filter((r) => r.selector === selector && r.media === null).length,
+      1,
+      `${selector} 不该被卷进 @media (hover: hover)：它不属于 hover 语义`,
+    );
+  }
+}
+
+test('#228 动作按钮 hover 底包进 @media (hover: hover)，其余状态不受影响', () => {
+  checkHoverMediaQuery(css);
+});
+
 /**
  * 注释里出现规则文本不得让判据变绿（提取口径的守卫）。
  *
