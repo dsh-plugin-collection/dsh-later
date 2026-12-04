@@ -822,6 +822,27 @@ throw 发生在宿主写入路径，插件侧 `followup()` 不抛、也拿不到
 投递未确认时把**自己的判定依据**（`kind=` + 内核版本 + 出处）记进宿主日志，
 让下一次同类事故不用重跑跨代次实测就能定位。`DELIVERY_CONFIRM_TIMEOUT_MS` 仍是 2000ms，未调。
 
+### 后续：确认判据从「surface 有没有」改为「队列命运」（2026-12-04）
+
+上面那条「2s/2000ms 未调」后来暴露出一个更贵的问题：**2s 窗口不是超时预算不足，而是观察面选错了**。
+一次插话的真实日志（`session-28f09f0a-…`，本地会话仓库）：
+
+```
+14:42:22.094  agent/inbox/spliced     inserted:[本条]      ← 投递成功，耐久在日志里
+14:42:22.095  turn/start
+14:42:22.096  agent/inbox/spliced     removedCount:1       ← driver claim（无 outcome）
+14:42:22.702  compaction/start                              ← 自动压缩卡住 step ~64s
+14:42:24.137  command/done            delivery_unconfirmed  ← 旧判据在 2s 后判失败
+14:42:24.127  schedule/change create                        ← keep 策略补偿重挂（多余）
+14:43:27.101  user/message            本条                  ← 晚到 65s，但确实送达
+```
+
+后果是用户可见的重复：点一次「重试」多一条，点两次同一提醒发三遍（本次现场是三份）。
+修法见 `src/delivery.ts` 模块头的「只认 `user/message` 是不够的」与 `DeliveryVerdict` 三态；
+`DELIVERY_CONFIRM_TIMEOUT_MS` 仍未调——它现在只覆盖真正的 `unconfirmed` 收尾，`queued` 当场返回。
+回归判据在 `tests/delivery-queued.test.ts`（含一条 `next-step` claim 必须仍判 `unconfirmed` 的反向用例）。
+
+
 ## 面板锚定：0.2.2-rc.2 删除 `useAnchoredPosition`（issue #158）
 
 ### 现象与取证口径
