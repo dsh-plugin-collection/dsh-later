@@ -29,7 +29,7 @@
 1. **具名 import 会链接期硬失败。** 上表 7 行共 10 个控件，其中 4 个（`Tag`、`Switch`、`SegmentedTabs`/`SegmentedControl`、`MenuSurface`）在最老代次不存在，直接 `import { Tag }` 会让插件在 0.1.2-rc.1 上**整条加载不了**。所以一律走 `src/client/primitives-compat.ts` 的 `pick()`，缺失时响亮降级（与现有图标、锚定 hook 的处理一致）。
 2. **接管官方组件时不要再套自己的几何。** `Pill` 是 24px 全圆角，插件当前那枚快捷芯片是 30px / `radius 8px`，两个都不是。要么换成 `Pill`，要么登记偏离（§6），不能两不像。
 
-## 2. 圆角：必须带兜底值（当前最严重的一处）
+## 2. 圆角：必须带兜底值（**已修**，#227）
 
 `--dsw-radius-*` **从 0.1.7-rc.2 才有**。0.1.2-rc.1 / 0.1.5-rc.3 / 0.1.7-rc.1 三代**一条 radius token 定义都没有**，官方自己在那三代写的是字面量：
 
@@ -49,7 +49,7 @@ border-radius: var(--dsw-radius-md, 12px);
 
 为什么不能省：`border-radius: var(--dsw-radius-md)` 在 token 未定义时是**无效声明**，回退值是 `0`（Chromium 实测：`borderRadius === '0px'`），不是"用默认圆角"。
 
-**现状（2026-12，issue #227 已修）：13 处 radius 引用全部带兜底**，兜底值照上表（xs=4px / sm=8px / md=12px / lg=16px / xl=20px）。这份契约原先记的是「12 处、一处都没修」——那两处都过时了：
+**现状（2026-12，issue #227 已修）：13 处 radius 引用全部带兜底**，兜底值照上表（xs=4px / sm=8px / md=12px / lg=16px / xl=20px）。这份契约原先记的是「12 处、一处都没修」——两处都过时了：
 
 - 计数少了一处。实测 13 处（新增的那处是后续改动带进来的），所以**这条计数本身也要跟着查**，别把「文档写 12」当成「代码只有 12」。
 - 修的时候有一处是**复合简写**：`.ss-dock-body` 的 `border-radius: var(--dsw-radius-lg, 16px) var(--dsw-radius-lg, 16px) 0 0`。**每个分量都要带兜底** —— 只给第一个分量是常见的半修法，后两个分量缺失时同样让整条声明失效。
@@ -62,21 +62,24 @@ border-radius: var(--dsw-radius-md, 12px);
 | 计数 = 13 | 引用数变了就必须同步本节，避免「文档与代码各说各话」 |
 | 复合简写逐分量 | `.ss-dock-body` 的顶圆角两个分量都带 `, 16px` |
 
-
 顺带一条：`--dsw-radius-*` 的**值本身**也在 0.1.7-rc.1 与 0.1.7-rc.2 之间变过（`md` 之前没有；`base.css` 现在写 `md: 12px`），所以兜底值要跟 `base.css` 对齐，不要另拍。
 
-## 3. 颜色：两个 token 宿主从来没有
+## 3. 颜色：两个 token 宿主从来没有（**已修**，#229）
 
-逐代实测（7 个代次跨度 + 两套真安装树）**0 次命中**：
+逐代实测（7 个代次跨度 + 两套真安装树）**0 次命中**；两处引用已于 #229 全部替换掉，并加了守护断言：
 
-| 插件里的写法 | 宿主有吗 | 后果 | 换成 |
-|---|---|---|---|
-| `var(--dsw-alias-line-secondary)` | **0/13 代** | 无效声明 → 背景透明；dock 进度条的轨道一直是**透明的**（`docs/ui/13-pause-hatch-overlay-demo.html` 已记这件事，但没当成缺陷处理） | `var(--dsw-alias-interactive-bg-hover)`（13 代全有，官方 `SegmentedControl` 就用它做凹槽底） |
-| `var(--dsw-alias-label-error)` | **0/13 代** | 无效声明 → 颜色继承正文色，失败文案**看起来和正常文案一样** | `var(--dsw-alias-state-error-primary)`（13 代全有） |
+| 插件里的写法 | 宿主有吗 | 后果 | 换成 | 状态 |
+|---|---|---|---|---|
+| `var(--dsw-alias-line-secondary)` | **0/13 代** | 无效声明 → 背景透明；dock 进度条的轨道一直是**透明的**（`docs/ui/13-pause-hatch-overlay-demo.html` 已记这件事，但没当成缺陷处理） | `var(--dsw-alias-interactive-bg-hover)`（13 代全有，官方 `SegmentedControl` 就用它做凹槽底） | ✅ 已修（`.ss-dock-bar` 轨道底色） |
+| `var(--dsw-alias-label-error)` | **0/13 代** | 无效声明 → 颜色继承正文色，失败文案**看起来和正常文案一样** | `var(--dsw-alias-state-error-primary)`（13 代全有，与 `.ss-error` / `.ss-input.ss-inputInvalid` / `.ss-card-invalid` 同一档） | ✅ 已修（`.ss-card-failed` 文案色） |
 
 取法：`grep -cF -- "--dsw-alias-line-secondary:" th-*/package/lib/client.js` 全 0；`grep -cF -- "--dsw-alias-label-error:"` 同。对照 `--dsw-alias-state-error-primary:` 与 `--dsw-alias-interactive-bg-hover:` 在每个代次都得 1。
 
 **规则：不认识的颜色 token 一律不许出现在 `styles.ts`。** 新增前先 `grep -F -- "--<token>:"` 打到最老代次的 theme 包，0 命中就不用。
+
+守护落点：`tests/styles-ghost-tokens.test.ts`（§7 第 2 条「无幽灵 token」）——`styles.ts` 里出现这两个名字即红，同时钉住两处规则的替代 token 仍在（只禁旧名字不够：把整条声明删掉也是同样的观感）。**一次运行结论**：不动旧 token 时 4/4 绿；把任一处理回旧名字，该文件转红（3 条失败，退出码 1），改回即复绿。
+
+**同批体检（#229）**：`styles.ts` 里全部 47 个这样的 `--dsw-*` 名字逐个打到宿主 theme 包，0 命中的就是上表这两个（含一个正文注释里的 `--dsw-alias-*` 通配写法，不是引用）。除两者外无第三枚幽灵 token。
 
 ## 4. 焦点环：统一成一条写法
 
@@ -157,13 +160,13 @@ outline: var(--dsw-focus-ring-width, 2px) solid
 | 断言 | 查什么 | 落地 |
 |---|---|---|
 | 无裸 token | `styles.ts` 里每个 `var(--dsw-…` 必须要么带 `,` 兜底，要么对应 token 在**最老代次**也定义 | ✅ 部分落地：`tests/dock-official-css.test.ts` 已覆盖 `--dsw-radius-*`（13 处，§2）与 `--dsw-focus-ring-width`（§4）两类 |
-| 无幽灵 token | `--dsw-alias-line-secondary` / `--dsw-alias-label-error` 出现即失败 | ❌ **未落地**：两处都还在（`.ss-dock-bar` 的 `background`、`.ss-card-failed` 的 `color`），已另开 issue 单独修。本批 #224–#228 有意不动它们 |
+| 无幽灵 token | `--dsw-alias-line-secondary` / `--dsw-alias-label-error` 出现即失败 | ✅ 已落地：`tests/styles-ghost-tokens.test.ts`（#229 修掉两处引用，4 条判据 + 精确到单行的变异自证） |
 | 胶囊成对 | 每块含 `border-radius: 999px` 或 `50%` 的规则必须同时含 `corner-shape: round` | ❌ **未落地**：§5 记的 12 条缺 `corner-shape: round` 的规则还在 |
 | 焦点环同构 | 全仓 `outline:` 只有一种写法（§4 那条） | ✅ 已落地：`tests/dock-official-css.test.ts`（5 条判据 + 内存变异自证） |
 
-**#224–#228 这批之后，§1 的「组件选型」与 §5 的「胶囊成对」仍未落地** —— 本文件是全仓唯一的官方风格
-规范，别把「§2/§4 绿了」读成全仓合规。四类缺陷的现状是：§2 圆角兜底 ✅ 已修（#227）、§4 焦点环 ✅ 已修
-（#226）、§3 两个幽灵 token ❌ 未修（另单）、§5 胶囊 `corner-shape` ❌ 未修。
+**这批之后，§1 的「组件选型」与 §5 的「胶囊成对」仍未落地** —— 本文件是全仓唯一的官方风格
+规范，别把「§2/§3/§4 绿了」读成全仓合规。四类缺陷的现状是：§2 圆角兜底 ✅ 已修（#227）、§3 两个幽灵
+token ✅ 已修（#229）、§4 焦点环 ✅ 已修（#226）、§5 胶囊 `corner-shape` ❌ 未修（另单）。
 
 另外三条不在这张表里、但属同一批的 dock 对齐（#224 / #225 / #228，落点在
 `docs/notes/dock-alignment.md` §2 的 S7a / S3 / S7）已在同一批修完并各自带断言：
