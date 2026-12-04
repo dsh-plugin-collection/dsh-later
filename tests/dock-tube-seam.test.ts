@@ -292,7 +292,7 @@ test('契约是叠加不是替换：负边距 / 顶圆角 / 底边开口三条�
   const bodyRule = ruleOf('.ss-dock-body');
   assert.match(
     bodyRule.body,
-    /border-radius:\s*var\(--dsw-radius-lg\)\s+var\(--dsw-radius-lg\)\s+0\s+0/,
+    /border-radius:\s*var\(--dsw-radius-lg, 16px\)\s+var\(--dsw-radius-lg, 16px\)\s+0\s+0/,
     '.ss-dock-body 的顶圆角被改动：契约只在上面还有兄弟时把顶边拉直（靠叠加规则），' +
       '基础规则一旦改成直角，solo 观感就跟着变了，「无邻居时观感零变化」当场失效',
   );

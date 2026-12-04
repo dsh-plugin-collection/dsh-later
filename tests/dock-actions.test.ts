@@ -155,7 +155,9 @@ test('不可用原因走 Tooltip disabled + 原生 title，不在 aria-label 双
 test('动作区仍是同一层 DOM：四个按钮直接是 .ss-dock-actions 的子元素', () => {
   // Tooltip 用 cloneElement 注入 handler/ref，不插包装节点，所以 gap/flex 不受影响
   assert.match(component, /<div className="ss-dock-actions">/);
-  assert.match(styles, /\.ss-dock-actions \{ display: flex; align-items: center; gap: 10px; flex: none; \}/);
+  // gap 是宿主 `.actions { gap: 8px }` 的同值（issue #224）：曾写成 10px，与同一行
+  // `.ss-dock-row` / `.ss-dock-header` 的 10px 混为一谈 —— 那两处宿主也是 10px，只有动作区是 8px。
+  assert.match(styles, /\.ss-dock-actions \{ display: flex; align-items: center; gap: 8px; flex: none; \}/);
   // 完成态的着色仍挂在动作按钮类上（自研气泡删除时容易顺手带歪这条规则）
   assert.match(styles, /\.ss-dock-action-steer\.ss-done \{ color: var\(--dsw-alias-state-success-primary\); \}/);
 });
