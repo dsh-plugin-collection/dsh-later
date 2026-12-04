@@ -16,7 +16,7 @@ const COMPONENTS = [
 '  background: var(--dsw-alias-interactive-bg-hover);',
 '}',
 '.ss-sched-btn:focus-visible {',
-'  outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: -2px;',
+'  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: -2px;',
 '}',
 '.ss-sched-btn:disabled {',
 '  cursor: default; color: var(--dsw-alias-label-dimmed); opacity: 0.4;',
@@ -94,7 +94,7 @@ const COMPONENTS = [
 '  background: none; border: none; border-radius: var(--dsw-radius-md); cursor: pointer; text-align: left;',
 '  color: var(--dsw-alias-label-primary);',
 '}',
-'.ss-dock-header:focus-visible { outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: -2px; }',
+'.ss-dock-header:focus-visible { outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: -2px; }',
 /* 交互期禁用态（issue #225）：宿主 `.header:disabled { cursor: default }` 逐字同形。
    折叠头在「正在编辑 / 命令在途」时被 `disabled={interactionActive}` 禁用，缺这条时游标仍是
    pointer —— 而那一瞬间游标恰好停在用户刚点的按钮上，形状不变会被读成「没点上」。 */
@@ -257,7 +257,7 @@ const COMPONENTS = [
 '  color: var(--dsw-alias-label-tertiary);',
 '}',
 '.ss-dock-action:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }',
-'.ss-dock-action:focus-visible { outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: -2px; }',
+'.ss-dock-action:focus-visible { outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: -2px; }',
 '.ss-dock-action:disabled { cursor: default; opacity: 0.45; }',
 /* 插话完成态：QueueDock 无此态，用成功色做轻提示（叠加 disabled 半透明）。 */
 '.ss-dock-action-steer.ss-done { color: var(--dsw-alias-state-success-primary); }',
@@ -394,7 +394,7 @@ const COMPONENTS = [
 '  color: var(--dsw-alias-label-secondary);',
 '}',
 '.ss-panel-close:focus-visible {',
-'  outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: -2px;',
+'  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: -2px;',
 '}',
 '',
 /* ==================== 快捷芯片（单视图，无 tab） ==================== */
@@ -418,7 +418,7 @@ const COMPONENTS = [
 '  color: var(--dsw-alias-brand-primary); border-color: var(--dsw-alias-brand-primary);',
 '}',
 '.ss-quick-chip:focus-visible {',
-'  outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px;',
+'  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 1px;',
 '}',
 '.ss-custom-row {',
 '  display: flex; gap: 6px; margin-top: 8px;',
@@ -481,7 +481,7 @@ const COMPONENTS = [
 '  background: var(--dsw-alias-interactive-bg-hover-danger);',
 '  color: var(--dsw-alias-state-error-secondary);',
 '}',
-'.ss-task-del:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); opacity: 1; }',
+'.ss-task-del:focus-visible { outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); opacity: 1; }',
 '.ss-empty {',
 '  color: var(--dsw-alias-label-tertiary); text-align: center;',
 '  padding: 10px 0; font-size: 12px;',
@@ -501,7 +501,7 @@ const COMPONENTS = [
 '.ss-confirm:hover:not(:disabled) { background: var(--dsw-alias-button-primary-hover); }',
 '.ss-confirm:disabled { opacity: 0.4; cursor: default; }',
 '.ss-confirm:focus-visible {',
-'  outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px;',
+'  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 1px;',
 '}',
 '',
 /* ==================== 错误提示 ==================== */
@@ -626,7 +626,7 @@ const COMPONENTS = [
 '}',
 '.ss-help-btn:hover, .ss-help-btnOpen { color: var(--dsw-alias-label-secondary); }',
 '.ss-help-btn:focus-visible {',
-'  outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: -1px;',
+'  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: -1px;',
 '}',
 /* 展开后的说明区（对齐官方 _help_：12px / 1.6 行高、顶部 10px、次级文字色） */
 '.ss-help {',
@@ -658,7 +658,7 @@ const COMPONENTS = [
 '.ss-toggle-switch[aria-checked="true"]::after { transform: translateX(16px); }',
 '.ss-toggle-switch:disabled { opacity: 0.4; cursor: default; }',
 '.ss-toggle-switch:focus-visible {',
-'  outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 2px;',
+'  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 2px;',
 '}',
 '.ss-toggle-description {',
 '  margin: 0; padding: 0 0 12px; font-size: 12px; line-height: 1.6;',
@@ -731,7 +731,7 @@ const COMPONENTS = [
 '.ss-card-save:hover:not(:disabled) { background: var(--dsw-alias-button-primary-hover); }',
 '.ss-card-discard:disabled, .ss-card-save:disabled { opacity: 0.4; cursor: default; }',
 '.ss-card-discard:focus-visible, .ss-card-save:focus-visible {',
-'  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 1px;',
+'  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 1px;',
 '}',
 /* Section Beta 徽标（对齐官方 Tag tone="info" 样式：无 border、10% 背景透明度） */
 '.ss-section-beta {',

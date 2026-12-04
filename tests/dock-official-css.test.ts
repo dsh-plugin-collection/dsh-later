@@ -217,6 +217,98 @@ test('#225 折叠头 :disabled 游标回 default（宿主 .header:disabled 逐�
   );
 });
 
+/* ===================== #226 焦点环统一 ===================== */
+
+/**
+ * 逐条核对焦点环（#226）。抽成函数是为了末尾的**内存变异自证**能直接拿它跑：
+ * 把任一条改回旧写法，这里必须抛错。
+ */
+function checkFocusRings(sourceCss: string): void {
+  const parsed = parseRules(sourceCss);
+
+  // ① 全文 `outline:` 只允许两种形态：`none`（两个输入控件的有意写法）与契约 §4 那一条。
+  const ALLOWED_NONE = new Set(['.ss-input:focus-visible', '.ss-dock-edit-input']);
+  for (const rule of parsed) {
+    const outline = declOf(rule.body, 'outline');
+    if (outline === undefined) continue;
+    if (outline === 'none') {
+      assert.ok(
+        ALLOWED_NONE.has(rule.selector),
+        `${rule.selector} 用了 outline: none —— 只有 .ss-input:focus-visible（改用 border-color 表焦点）` +
+          '与 .ss-dock-edit-input（编辑器自持焦点样式）这两处可以这样做；' +
+          '其它控件写 none 等于键盘用户看不到焦点',
+      );
+      continue;
+    }
+    assert.equal(
+      outline,
+      CANONICAL_OUTLINE,
+      `${rule.selector} 的 outline 不是契约 §4 的唯一写法。\n` +
+        `  实到：${outline}\n  应为：${CANONICAL_OUTLINE}\n` +
+        '两种旧写法各有具体后果：用 `--dsw-alias-brand-primary` 时环色是按钮**填充**色（近黑/近白），' +
+        '不是官方焦点色；写死 `2px` 则绕过了 `--dsw-focus-ring-width`，官方改宽度时这里不跟',
+    );
+  }
+
+  // ② 兜底宽度：任何 `var(--dsw-focus-ring-width` 都必须带 `, 2px`。
+  //    缺兜底时（0.1.7-rc.2 之前没有这个 token）整条 `outline` 简写**无效** →
+  //    `outline-style: none` → 完全没有焦点环，而不是"用默认环"。
+  for (const match of sourceCss.matchAll(/var\(--dsw-focus-ring-width([^)]*)\)/g)) {
+    assert.equal(
+      (match[1] ?? '').trim(),
+      ', 2px',
+      `var(--dsw-focus-ring-width${match[1] ?? ''}) 缺兜底宽度：必须写成 ` +
+        '`var(--dsw-focus-ring-width, 2px)`（与官方 focus.css 的 `--dsw-focus-ring-width: 2px` 同值）',
+    );
+  }
+
+  // ③ 环色不得是按钮填充色。
+  assert.doesNotMatch(
+    sourceCss,
+    /outline[^;]*var\(--dsw-alias-brand-primary/,
+    '--dsw-alias-brand-primary 是按钮**填充**色，不得出现在任何 outline 声明里：' +
+      '官方焦点色是 --dsw-alias-state-business-primary（唯一例外是 TurnNavigator .mark 的强调用法，' +
+      '本插件不适用）',
+  );
+
+  // ④ 全仓 `outline:` 不再有 `2px solid …` 这种手写形态（漏网的旧写法）。
+  assert.doesNotMatch(
+    sourceCss,
+    /outline:\s*2px/,
+    '仍有写死 2px 的 outline —— 宽度必须走 `var(--dsw-focus-ring-width, 2px)`',
+  );
+
+  // ⑤ outline-offset 各控件自持，不许统一。
+  //    官方 focus.css 注释原文：「Components own offsets; dense tables and toolbars may keep a 1px ring」。
+  //    这里逐条钉住现值：把 offset 统一成某个数（例如全 1px）时这条会红。
+  const OFFSETS: Array<[string, string | undefined]> = [
+    ['.ss-sched-btn:focus-visible', '-2px'],
+    ['.ss-dock-header:focus-visible', '-2px'],
+    ['.ss-dock-action:focus-visible', '-2px'],
+    ['.ss-panel-close:focus-visible', '-2px'],
+    ['.ss-quick-chip:focus-visible', '1px'],
+    ['.ss-task-del:focus-visible', undefined],
+    ['.ss-confirm:focus-visible', '1px'],
+    ['.ss-help-btn:focus-visible', '-1px'],
+    ['.ss-toggle-switch:focus-visible', '2px'],
+    ['.ss-card-discard:focus-visible', '1px'],
+  ];
+  for (const [selector, expected] of OFFSETS) {
+    const rule = parsed.find((r) => r.selector === selector && r.media === null);
+    assert.ok(rule !== undefined, `焦点环清单缺 ${selector}（§226 的 7 条改动范围被动过）`);
+    assert.equal(
+      declOf(rule.body, 'outline-offset'),
+      expected,
+      `${selector} 的 outline-offset 应保持各控件自己的 ${expected ?? '（省略，用默认 0）'}` +
+        '——契约要求组件自持 offset，统一成某个值是错的',
+    );
+  }
+}
+
+test('#226 焦点环统一为契约 §4 写法，且偏移量各控件自持', () => {
+  checkFocusRings(css);
+});
+
 /**
  * 注释里出现规则文本不得让判据变绿（提取口径的守卫）。
  *
