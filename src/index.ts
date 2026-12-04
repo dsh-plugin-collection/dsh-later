@@ -882,9 +882,23 @@ function hasLiveRootAgent(ctx: Context, sessionId: string): boolean {
 let stopping = false;
 
 export function apply(ctx: Context, config?: { maxSchedules?: number }): void {
-  // P0-2：cordis 在配置变更/重载时会 teardown 后再次 apply。stopping 是模块级
-  // 标志，若不复位，第二次 apply 起所有 agent 都会在 agent/created 处早退，
-  // 用户工具与调度器静默不挂载（GUI 无按钮、提醒永不触发）。
+  /**
+   * P0-2：cordis 在配置变更/重载时会 teardown 后再次 apply，所以模块级的 `stopping`
+   * 每代开头都要复位。
+   *
+   * ⚠️ 复位守的**不是**「第二次 apply 的挂载」（那一代是新 fiber，`agent/created`
+   * 处理器压根不读 `stopping`，见下方 `ctx.on('agent/created')`）。它守的是
+   * `releaseWokenAgent` 的轮询循环：那个循环可能在上一代的 teardown 之后仍在跑，
+   * 若 `stopping` 停在 `true`，新一代叫醒的会话在释放阶段会被
+   * `releaseWokenAgent` 里那句 `if (stopping) return;` 直接跳过 —— **唤醒成功但不释放**，
+   * 会话因此卡在唤醒态直到超时兜底。
+   *
+   * 这段注释原先写的是「第二次 apply 起所有 agent 都会在 agent/created 处早退，
+   * 用户工具与调度器静默不挂载」，与代码不符：`stopping` 的读点只有一处
+   * （`releaseWokenAgent` 内），挂载路径不看它。按那段注释写出来的
+   * 回归用例因此测不到任何东西（`tests/host-apply-reentry.test.ts` 的 T2/T3 就是
+   * 这么写歪的）。改这一段是为了让下一个读它的人不再照着错的路径去设计断言。
+   */
   stopping = false;
 
   // yml 启动配置仅在首次解析时生效（与运行时用户设置正交，参见
