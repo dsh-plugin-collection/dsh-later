@@ -886,8 +886,8 @@ export function apply(ctx: Context, config?: { maxSchedules?: number }): void {
    * P0-2：cordis 在配置变更/重载时会 teardown 后再次 apply，所以模块级的 `stopping`
    * 每代开头都要复位。
    *
-   * ⚠️ 复位守的**不是**「第二次 apply 的挂载」（那一代是新 fiber，`agent/created`
-   * 处理器压根不读 `stopping`，见下方 `ctx.on('agent/created')`）。它守的是
+   * ⚠️ 复位守的**不是**「第二次 apply 的挂载」（那一代是新 fiber，创建事件
+   * 的处理器压根不读 `stopping`，见下方那段 `on` 订阅）。它守的是
    * `releaseWokenAgent` 的轮询循环：那个循环可能在上一代的 teardown 之后仍在跑，
    * 若 `stopping` 停在 `true`，新一代叫醒的会话在释放阶段会被
    * `releaseWokenAgent` 里那句 `if (stopping) return;` 直接跳过 —— **唤醒成功但不释放**，
