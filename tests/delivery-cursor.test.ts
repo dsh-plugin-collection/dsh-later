@@ -60,7 +60,7 @@ test('消息在 confirmDelivery 之前就已落盘：必须第一枪就认出来
   const session = new FakeLog();
   session.pushMessage('msg-early');
 
-  assert.equal(await confirmDelivery(session, 'msg-early', 1000), true, '已落盘的消息判成未确认');
+  assert.equal(await confirmDelivery(session, 'msg-early', 1000), 'delivered', '已落盘的消息判成未确认');
 });
 
 test('消息落在轮询中途：游标必须向前追上它', async () => {
@@ -71,7 +71,7 @@ test('消息落在轮询中途：游标必须向前追上它', async () => {
   const target = 'msg-late';
   const timer = setTimeout(() => session.pushMessage(target), 60);
   try {
-    assert.equal(await confirmDelivery(session, target, 1500), true, '轮询期间落盘的消息没被追上');
+    assert.equal(await confirmDelivery(session, target, 1500), 'delivered', '轮询期间落盘的消息没被追上');
   } finally {
     clearTimeout(timer);
   }
@@ -83,7 +83,7 @@ test('日志没长时轮询是零成本：只允许开头那一次全量扫', as
 
   // 目标不存在，且期间日志一条都不新增 → 走满超时。
   const found = await confirmDelivery(session, 'msg-never', 200);
-  assert.equal(found, false, '不存在的消息不该被判成已确认');
+  assert.equal(found, 'unconfirmed', '不存在的消息不该被判成已确认');
 
   // 旧口径：约 8 轮 × 每轮全量 50 条 = 400 次读取 + 8 次整表拷贝。
   // 现口径：开头一次全量扫，之后每轮只看「有没有新增」，没有新增就连一次都不读。
@@ -100,7 +100,7 @@ test('日志在轮询期间增长：只有新增段被读，整表不再重读',
     for (let i = 0; i < 5; i += 1) session.pushMessage(i === 4 ? target : `noise-${i}`);
   }, 60);
   try {
-    assert.equal(await confirmDelivery(session, target, 1500), true);
+    assert.equal(await confirmDelivery(session, target, 1500), 'delivered');
   } finally {
     clearTimeout(timer);
   }
@@ -125,7 +125,7 @@ test('嵌套形态（data.message.id）在增量路径上同样认得出', async
     });
   }, 50);
   try {
-    assert.equal(await confirmDelivery(session, target, 1500), true, '包裹形态漏判');
+    assert.equal(await confirmDelivery(session, target, 1500), 'delivered', '包裹形态漏判');
   } finally {
     clearTimeout(timer);
   }

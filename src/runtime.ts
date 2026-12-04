@@ -48,8 +48,8 @@ import { appendAttachmentBlocks, contentWithAttachmentBlocks } from './attachmen
 import { MAX_TIMER_DELAY_MS } from './domain.js';
 import type { UserScheduleDelivery } from './domain.js';
 import { foldUserState } from './user-tools.js';
-import { confirmDelivery, messageIdOf } from './delivery.js';
-import type { DeliveryMode } from './delivery.js';
+import { classifyDelivery, confirmDelivery, messageIdOf } from './delivery.js';
+import type { DeliveryMode, DeliveryVerdict } from './delivery.js';
 import { detectTimeZone, formatHhmm } from './time-utils.js';
 import { laterUserSource } from './later-message-source.js';
 import { dueTargetOf, isDue } from './due.js';
@@ -446,9 +446,34 @@ export class UserScheduleRuntime {
       return { ok: false, code: 'internal_error', message: this.dict().errRtSteerFailed };
     }
 
-    // 送达确认：默认开启。
-    const confirmed = await this.verifyDelivery(message);
-    if (!confirmed) {
+    /**
+     * 送达确认：默认开启，判据是**队列命运**而不是「surface 里有没有这条」
+     * （见 `verifyDelivery` 与 `delivery.ts` 模块头）。
+     *
+     * `queued` 与 `delivered` 在这里同路：消息已经耐久地进了投递队列（或已被 driver
+     * 从 `next-turn` 取走），补投一次只会变成重复消息，因此既不该报「可重试」，也
+     * 不该走补偿重挂。两者唯一的差别是日志级的诊断——把它留在宿主日志里，下次再查
+     * 「为什么这条提醒晚了 65 秒」时不必重新跑一遍时序实测。
+     */
+    const verdict = await this.verifyDelivery(message);
+    if (verdict === 'queued') {
+      this.ctx.logger.info(
+        `later: 投递已入队未落 surface（agent "${this.agent.id}"；message=${messageIdOf(message)}）`,
+      );
+    }
+    /**
+     * 2s 轮询在边界上判「未确认」后，再补一次**同步全量**复核。
+     *
+     * 为什么还要一下：轮询用的是「从本次调用时的尾号往后增量扫」。若 driver 恰好在
+     * 我们抓到尾号**之后**才 append 那一对 splice（`inserted` → `removedCount:1`），
+     * 增量段里本应包含它们，但读失败/空洞那一支会把位点停住、之后再无机会重扫同一段。
+     * 这一枪把「落盘比轮询慢一拍」的竞态彻底关掉——代价是失败路径上多一次全量 fold，
+     * 只在真要报错时才付。
+     */
+    const final = verdict === 'unconfirmed'
+      ? classifyDelivery(this.agent.session, messageIdOf(message))
+      : verdict;
+    if (final === 'unconfirmed') {
       this.noteUnconfirmed();
       if (this.getSettings().onUnconfirmed === 'keep') {
         /**
@@ -458,6 +483,10 @@ export class UserScheduleRuntime {
          * 这是把「可能重复投递」换成「异常路径上多一次重挂」：前者是用户可见的重复
          * 消息且发生在正常时序里，后者只在投递已经失败时走到，且端态与旧行为等价
          * （条目仍在、仍可触发）。
+         *
+         * ⚠️ 走到这里之前必须已经排除「消息仍耐久地躺在队列里」——那正是这次
+         * 「一次重试变成三份提醒」的成因。判据在位，别再退回「2s 内没看到
+         * `user/message` 就算失败」。
          */
         const rearmedId = await this.rearmOneShot(this.agent.session.header?.id, scheduleId, steeredRecord, steeredDelivery);
         return rearmedId === undefined
@@ -587,14 +616,22 @@ export class UserScheduleRuntime {
   }
 
   /**
-   * 核对投递是否真正进入会话日志。
+   * 核对投递在会话日志里的命运（`delivered` / `queued` / `unconfirmed`）。
    *
-   * 关闭确认时直接返回 true（fire-and-forget，保持旧语义）。
+   * 关闭确认时直接返回 `delivered`（fire-and-forget，保持旧语义：那条路径本来就不核对）。
+   *
+   * 为什么返回三态而不是布尔（issue：同一提醒被发三遍）：内核投递是两段式的——
+   * `followup` 先把消息写进 `agent/inbox/spliced`（耐久、已在日志里），`user/message`
+   * 要等 driver 把它 append 进 surface 才出现，两段之间的间隔不归插件控制（实测被
+   * 自动压缩卡到 65s）。只认 `user/message` 的旧判据在 2s 后判「未确认」，`keep` 策略
+   * 于是按「可能丢了」补偿重挂一条，而原消息其实已经送达——用户点一次重试就多一条。
+   * 三态把「还在队列里 / 已被 driver 从 next-turn 取走」与「真没证据」分开：
+   * 只有后者才该触发重挂与「可重试」提示。详细判据见 `delivery.ts` 模块头。
    */
-  private async verifyDelivery(message: UserMessage): Promise<boolean> {
-    if (!this.getSettings().confirmDelivery) return true;
+  private async verifyDelivery(message: UserMessage): Promise<DeliveryVerdict> {
+    if (!this.getSettings().confirmDelivery) return 'delivered';
     const messageId = messageIdOf(message);
-    if (messageId.length === 0) return false;
+    if (messageId.length === 0) return 'unconfirmed';
     return confirmDelivery(this.agent.session, messageId);
   }
 
@@ -866,8 +903,11 @@ export class UserScheduleRuntime {
     // 投递成功即出列：清掉留档，避免已送达的提醒继续显示为"待发送"。
     // 未确认时（onUnconfirmed='keep'）**不清留档** —— 留档就是暂停项的「active」，
     // 清掉等于让提醒消失而消息没到，与日志路径同样的丢失。
-    const confirmed = await this.verifyDelivery(message);
-    if (!confirmed && this.getSettings().onUnconfirmed === 'keep') {
+    //
+    // 判据与日志路径同源（`verifyDelivery` 的三态）：`queued` 也算成功，否则暂停项在
+    // agent 正忙时同样会被判成「可重试」，而留档留着就意味着下一次插话会再发一遍。
+    const verdict = await this.verifyDelivery(message);
+    if (verdict === 'unconfirmed' && this.getSettings().onUnconfirmed === 'keep') {
       this.noteUnconfirmed();
       return { ok: false, code: 'delivery_unconfirmed', message: this.dict().errRtDeliveryRetryable };
     }
