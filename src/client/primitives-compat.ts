@@ -31,8 +31,10 @@
  *
  * @module dsh-later/client/primitives-compat
  */
-import { createElement, useEffect, useRef } from 'react';
-import type { CSSProperties, JSX, RefObject } from 'react';
+import { createElement, useEffect, useLayoutEffect, useRef } from 'react';
+// `ReactKeyboardEvent` 而不叫 `KeyboardEvent`：本文件同时用 DOM 的 window `keydown`，
+// 同名裸用会遮住全局那份 DOM 类型（tsc 在 addEventListener 上直接报不可赋值）。
+import type { CSSProperties, JSX, KeyboardEvent as ReactKeyboardEvent, RefObject } from 'react';
 import type { IconProps } from '@deepseek-ai/dsh-client-ui-primitives';
 import * as primitives from '@deepseek-ai/dsh-client-ui-primitives';
 
@@ -584,4 +586,125 @@ export function resolvedIconNames(): Record<string, string | undefined> {
     out[alias] = candidates.find(([, value]) => value !== undefined)?.[0];
   }
   return out;
+}
+
+/* ==================== 行内编辑器：官方 InlineEditor 探测 + 本地兜底 ==================== */
+
+/**
+ * `InlineEditor` 的 props（与官方 0.2.1-rc.1 起的签名逐项相同）。
+ *
+ * 使用**自建类型**而不是 `import type { InlineEditor }`：那个类型只在新代次存在，
+ * 具名 type import 在老代次上是编译期硬失败（本仓跨代 tsc 用 `--steps type` 跑，
+ * 会直接红），与文件头「链接期硬失败」是同一条纪律。
+ */
+export interface InlineEditorProps {
+  /** 当前草稿文本。 */
+  value: string;
+  /** 本地化的无障碍名。 */
+  label: string;
+  /** 文本变化。 */
+  onChange: (value: string) => void;
+  /** 裸 Enter（非组合态、非 Shift）触发保存。 */
+  onSave: () => void;
+  /** Esc 触发取消。 */
+  onCancel: () => void;
+  /** 外部类名（放置位置用）。 */
+  className?: string;
+}
+
+/** 官方 `InlineEditor` 的入参/返回值形状（本地兜底按同一形状实现，便于互换）。 */
+type HostInlineEditor = (props: InlineEditorProps) => JSX.Element;
+
+/** 官方行内编辑器；0.2.0 及更早的宿主 primitives 没有这个导出。 */
+const hostInlineEditor = pick<HostInlineEditor>('InlineEditor');
+
+/**
+ * 官方是否提供 `InlineEditor`（供测试与诊断核对「这一代走了哪条分支」）。
+ *
+ * 逐代实测（2026-12，`npm pack` 取发布包后 `tar tz | grep InlineEditor`）：
+ * `0.1.2-rc.1` / `0.1.5-rc.3` / `0.1.7-rc.1` / `0.1.7-rc.2` / `0.2.0-rc.2` 都是 **0 个文件**，
+ * `0.2.1-rc.1` 起才有（此后 rc.2 / alpha.2 / rc.3 / rc.5 都有）。
+ * 本插件声明支持的代次里有一半在这个导出之前，所以兜底不是可选装饰，是**必需的**。
+ */
+export const hasOfficialInlineEditor = hostInlineEditor !== undefined;
+
+/**
+ * 行内编辑器：宿主有官方 `InlineEditor` 就用它，没有就用本地实现。
+ *
+ * **兜底必须与官方行为一致，不只是一样好看**。逐条对齐的是官方
+ * `dsh-client-ui-primitives/src/InlineEditor.tsx`（0.2.2-rc.5）：
+ *
+ * | 行为 | 为什么必须保留 |
+ * |---|---|
+ * | `textarea` + `rows=1` | 单行 `input` 会剥掉换行，编辑多行提醒等于把它压成一行 |
+ * | `useLayoutEffect` 里 `height='auto'` 再回填 `scrollHeight + offsetHeight - clientHeight` | 边框/内边距差额，与官方同一算式；写在布局阶段才不会看到跳动 |
+ * | **`ResizeObserver` 在宽度变化时重算** | 窄输入框、换语言、改字号都会重新折行；只按 `[value]` 重算会停在旧高度、把正文裁掉 |
+ * | Enter 保存 / Shift+Enter 换行 / Esc 取消 | 官方语义 |
+ * | IME 守卫 **`isComposing` 或 `keyCode === 229`** | 后者是老引擎没有 `isComposing` 时的组合态信号；缺了它中文按 Enter 上屏就把半截正文提交掉 |
+ *
+ * 高度上限（`max-height: 127px` / `min-height: 28px` / `resize: none`）不在这里写，
+ * 由调用方的 `className` 指向 `.ss-dock-edit-input` 那条 CSS 负责 —— 与官方一样：
+ * `InlineEditor` 自带 `.editor` 样式，我们复刻的是同一组数值。
+ */
+export function InlineEditorCompat(props: InlineEditorProps): JSX.Element {
+  if (hostInlineEditor !== undefined) return createElement(hostInlineEditor, props);
+  return createElement(LocalInlineEditor, props);
+}
+
+/**
+ * 官方的本地复刻（仅在没有 `InlineEditor` 导出的代次上执行）。
+ *
+ * @param props - 与官方同形，见 {@link InlineEditorProps}。
+ * @returns 自适应高度的 textarea。
+ */
+function LocalInlineEditor({ value, label, onChange, onSave, onCancel, className }: InlineEditorProps): JSX.Element {
+  const ref = useRef<HTMLTextAreaElement>(null);
+
+  useLayoutEffect(() => {
+    const node = ref.current;
+    /* v8 ignore next -- ref 在 layout effect 之前已经挂上 */
+    if (node === null) return;
+    const fit = (): void => {
+      node.style.height = 'auto';
+      // 与官方同一算式：scrollHeight 不含 border，而 border-box 的高度含它。
+      node.style.height = `${node.scrollHeight + node.offsetHeight - node.clientHeight}px`;
+    };
+    fit();
+    // 宽度变化会重新折行；同一条 refit 不改宽度，所以不会自己触发自己。
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(fit);
+    observer.observe(node);
+    return () => {
+      observer.disconnect();
+    };
+  }, [value]);
+
+  const onKeyDown = (event: ReactKeyboardEvent<HTMLTextAreaElement>): void => {
+    if (event.key === 'Escape') {
+      onCancel();
+      return;
+    }
+    // keyCode 229 是没有 isComposing 的引擎给出的老式组合态信号（官方同款双判据）。
+    const composing =
+      event.nativeEvent.isComposing === true ||
+      (event.nativeEvent as unknown as { keyCode?: number }).keyCode === 229;
+    if (event.key !== 'Enter' || event.shiftKey || composing) return;
+    event.preventDefault();
+    onSave();
+  };
+
+  // JSX 不可用：本文件是 .ts（不编进 .tsx 管线）。`createElement` 与 JSX 生成的是
+  // 同一个 `jsx(...)` 调用，且属性名逐项相同（`aria-label` 仍是字符串键）。
+  return createElement('textarea', {
+    ref,
+    autoFocus: true,
+    rows: 1,
+    className,
+    'aria-label': label,
+    value,
+    onChange: (event: { currentTarget: { value: string } }) => {
+      onChange(event.currentTarget.value);
+    },
+    onKeyDown,
+  });
 }

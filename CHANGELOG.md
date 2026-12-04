@@ -107,6 +107,42 @@
 
   仍未迁完：22 个测试文件（`.mjs`）。迁移是可分批合入的，剩余部分不影响任何已转部分的正确性。
 
+- **fix** **提醒 dock 的「修改」只对齐了输入框，整行没对齐宿主**（与 QueueDock 逐项比对后补的四处）。
+  此前点开编辑的瞬间，行会变窄一截、右侧按钮换了一种形状，而同屏正上方就是原生队列条 —— 两行不再是一族。
+  逐项对齐的是宿主 `QueueDock.tsx:195-265` 那一段：
+
+  1. **行首时钟在编辑态会消失**。宿主把 `rowCount === 1 && <lead>` 放在编辑分支**之前**，我们的
+     lead 只写在非编辑分支里。表现是单条提醒点「修改」时左边缘从 38px 掉到 18px，与上方的原生
+     队列行错位。现在编辑行也带同一枚 `IconClock size={16}`，位置与普通行逐像素相同（三处 lead
+     分支的计数断言一并更新）。
+  2. **保存/取消裸挂在行上，不在动作区**。宿主两个按钮都在 `<div className={css.actions}>` 里，
+     与普通行的动作列同一列。现在收进 `.ss-dock-actions`，`gap` 与右侧留白都和普通行一致。
+  3. **保存是个文字按钮**（`1px` 描边、字面 `6px` 圆角、`brand-primary` 色、还没有 `:focus-visible`）。
+     换成宿主的 28px 圆形图标按钮：`IconCheckOutlineRegular size={14}`、`border-radius:999px` +
+     `corner-shape: round`、`--dsw-alias-label-tertiary`、hover 底 `--dsw-alias-interactive-bg-hover`
+     —— 与同一行的编辑/暂停/删除/插话零差异。顺带把 `.ss-dock-row-save` 那套 CSS 整个删掉：
+     它同时是本仓 `37-official-style-contract.md` §2（字面圆角）与 §4（缺焦点环）的两处违规。
+  4. **在途语义反着来**。宿主是「保存 = `busy` 或 正文为空」禁用、**取消只按 `busy`**、编辑器本身
+     **不 disabled**；我们原来是 textarea `disabled`、保存显示 `…`、取消却始终可点 —— 提交途中能把
+     编辑器卸掉。现在逐条照宿主。两枚按钮也补上了 `Tooltip`（宿主 `queue.save` / `queue.cancelEdit`
+     各包一层）。
+
+  另外修掉一处**行内报错挤歪编辑框**：`.ss-dock-edit-err` 写着 `flex-basis: 100%`，但 `.ss-dock-row`
+  没有 `flex-wrap`，那条 basis 落不到第二行，只会跟编辑器抢宽度。改成宿主 GoalBar 编辑条里 `.error`
+  的形状（`flex:1; min-width:0; nowrap + ellipsis`），取色改 `state-error-primary`。
+
+  **编辑器本体走兼容层**：官方 `InlineEditor` 只从 primitives `0.2.1-rc.1` 起导出（逐代 `npm pack`
+  核对：0.1.2-rc.1 / 0.1.5-rc.3 / 0.1.7-rc.1 / 0.1.7-rc.2 / 0.2.0-rc.2 都是 0 个文件），而插件声明
+  支持这些代次，所以不能具名引用（链接期硬失败）。新导出 `InlineEditorCompat` 走 `pick()` 探测：
+  有官方实现就直接用它，没有就退到本地复刻，且复刻把官方的行为逐条追平 —— 相比之下旧实现缺两项：
+  **宽度变化时重算高度**（`ResizeObserver`，官方有；窄输入框/换语言/改字号后重新折行会把正文裁掉）
+  与 **老式 `keyCode === 229` 组合态守卫**（没有 `isComposing` 的引擎只有这个信号）。
+
+  真机证据（隔离实例 + playwright，`0.1.2-rc.1` / `0.2.0-rc.2` 走兜底、`0.2.2-rc.5` 走官方）：
+  三代的编辑行子元素顺序都是 `[ss-dock-lead][编辑器][ss-dock-actions]`、`leadWidth` 都是 16px、
+  `rowLeft` 与普通行相同（485.30 / 484.80）、空正文时保存 `disabled:true` 而取消 `false`、
+  七行正文把 textarea 顶到 `max-height: 127px` 后内部滚动（`scrollHeight 146`）。
+
 ## 1.15.1 — 2026-11-30
 
 - **fix** **提醒到点前，dock 里的进度条在「收起 → 等一会儿 → 展开」后停在旧位置**（#202）。列表常驻 DOM

@@ -280,12 +280,16 @@ const COMPONENTS = [
 '.ss-dock-steer-retry:hover {',
 '  background: color-mix(in srgb, var(--dsw-alias-state-warn-secondary) 28%, transparent);',
 '}',
-/* 行内编辑（宿主 QueueDock `.editor` 逐条对齐：textarea + 自适应高度，上限交 CSS）。
-   描边/圆角走 .5px + border-l4 + radius-sm，不再写 1px / 6px 字面量——只有用 token
-   才会跟着主题代次变；height 也必须让位给 min/max-height，否则 JS 回填的自适应高度
-   会被固定 28px 顶死（宿主的 clamp 就在 max-height，到顶后 textarea 自己滚动）。 */
+/* 行内编辑框：逐条对齐官方 primitives 的 `InlineEditor.module.css` 的 `.editor`
+   （0.2.2-rc.5 实测：box-sizing border-box、flex 1 1 auto、min-width 0、margin 0、
+   min-height 28px、max-height 127px、padding 3px 8px、.5px 描边 border-l4、
+   radius-sm、bg-base、label-primary、font-xs-13、overflow-y auto、resize none）。
+   高度**不写死**：官方把 clamp 放在 min/max-height，JS 回填的自适应高度才不会被固定
+   值顶死；到 max-height 之后 textarea 自己滚动。
+   没有 `:disabled` 规则 —— 官方编辑器从不 disabled，提交在途由动作按钮表达
+   （宿主 `QueueDock.tsx:246/257` 同样的分工）。 */
 '.ss-dock-edit-input {',
-'  box-sizing: border-box; flex: auto; min-width: 0;',
+'  box-sizing: border-box; flex: 1 1 auto; min-width: 0; margin: 0;',
 '  min-height: 28px; max-height: 127px; padding: 3px 8px; overflow-y: auto;',
 '  font: var(--dsw-font-xs-13); font-family: Inter, var(--dsw-font-family);',
 '  color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-base);',
@@ -293,16 +297,13 @@ const COMPONENTS = [
 '  outline: none; resize: none;',
 '}',
 '.ss-dock-edit-input:focus { border-color: var(--dsw-alias-state-business-primary); }',
-/* 提交在途：与 .ss-dock-row-save:disabled 同档，让「按了但还没回来」看得出状态。 */
-'.ss-dock-edit-input:disabled { opacity: 0.45; cursor: default; }',
-'.ss-dock-row-save {',
-'  flex: none; font-size: 12px; line-height: 20px; padding: 0 8px; border-radius: 6px;',
-'  border: 1px solid var(--dsw-alias-brand-primary); color: var(--dsw-alias-brand-primary);',
-'  background: transparent; cursor: pointer;',
-'}',
-'.ss-dock-row-save:disabled { opacity: 0.45; cursor: default; }',
+/* 行内错误：**不能**用 `flex-basis: 100%` —— `.ss-dock-row` 没有 flex-wrap，
+   100% 的 basis 落不到第二行，反而会把编辑器挤歪（旧写法的真实缺陷）。
+   改成宿主 GoalBar 编辑条里同位置 `.error` 的形状：占剩余空间、单行省略。
+   取色用 `state-error-primary`（GoalBar 同款），不再用 secondary。 */
 '.ss-dock-edit-err {',
-'  flex-basis: 100%; color: var(--dsw-alias-state-error-secondary); font-size: 12px; line-height: 16px;',
+'  flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;',
+'  color: var(--dsw-alias-state-error-primary); font-size: 12px; line-height: 20px;',
 '}',
 '',
 /* ==================== 面板 ==================== */

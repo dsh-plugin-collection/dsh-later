@@ -153,6 +153,10 @@ test('图标清单：老代次的尺寸后缀名必须在（删了就退化成 E
 test('Tooltip 的 portal 经 spread 传（老代次没有这个 prop，直接写会编译失败）', () => {
   const dock = readFileSync(new URL('../src/client/components/ScheduleDock.tsx', import.meta.url), 'utf8');
   assert.match(compatSource, /export const tooltipPortalProps: \{ portal\?: true \} = \{ portal: true \};/);
-  assert.equal((dock.match(/\{\.\.\.tooltipPortalProps\}/g) ?? []).length, 5, '5 处 Tooltip 都要经兼容层打开 portal');
+  // 7 处 = 动作区的 5 处（编辑/恢复/暂停/删除/插话）+ 编辑行保存/取消 2 处。
+  // 编辑行那两枚此前是「无 tooltip 的文字按钮 + 无 tooltip 的取消」，issue #44 后的
+  // 对齐把宿主 QueueDock 编辑行的 Tooltip 一并搬了过来（见 ScheduleDock renderRow）。
+  assert.equal((dock.match(/\{\.\.\.tooltipPortalProps\}/g) ?? []).length, 7,
+    '7 处 Tooltip（动作区 5 + 编辑行保存/取消 2）都要经兼容层打开 portal');
   assert.doesNotMatch(dock, /delayMs=\{500\} portal/, '不得再直接写 portal（0.1.5 上编译不过）');
 });
