@@ -109,8 +109,25 @@ test('结构守卫：编辑必须走 resolver，且 paused 查找必须用原始
   assert.doesNotMatch(fn, /getPaused\(sessionId, scheduleId\)/, 'paused 查找不得改用换算后的 scheduleId');
 
   // 三个用户操作现在应全部经过 resolver —— 漏一处就是本次的 bug 形态
+  //
+  // ⚠️ 判据是「函数体内部」，不是「从声明起前 3500 个字符」。
+  //
+  // 旧版用 `body.slice(0, 3500)` 当代理：那时三个函数在同一文件里声明得比较近，
+  // 也要给长函数（edit 有 8k+）留够余量。2026-12 拆分后入口函数仍在
+  // `src/user-tools.ts`，但文件里少了约 950 行被搬走的层，**字符距离已经不再
+  // 表达「这段代码还在一起」**——同一条断言会因为文件变短而变得更容易假绿
+  // （别处出现过 `resolveActiveScheduleId` 字样就会被算进窗口）。
+  // 所以换成按函数体切片：从 `export async function <name>` 到下一个顶格
+  // 声明为止。这仍然是一条文本结构判据（本仓同类守卫的既定口径），
+  // 但作用域是**整个函数**，比原来更严，而且不依赖任何一个魔数。
   for (const name of ['userScheduleDelete', 'userSchedulePause', 'userScheduleEditPrompt']) {
-    const body = src.slice(src.indexOf(`export async function ${name}`));
-    assert.match(body.slice(0, 3500), /resolveActiveScheduleId/, `${name} 应调用 resolveActiveScheduleId`);
+    const decl = `export async function ${name}`;
+    const declAt = src.indexOf(decl);
+    assert.ok(declAt >= 0, `找不到 ${decl}`);
+    const rest = src.slice(declAt + decl.length);
+    // 下一个顶格声明（`export ` / `async function` / `function` / `const `）即函数体结束
+    const nextDecl = rest.search(/\n(?:export |async function |function |const )/);
+    const body = nextDecl === -1 ? rest : rest.slice(0, nextDecl);
+    assert.match(body, /resolveActiveScheduleId/, `${name} 应调用 resolveActiveScheduleId`);
   }
 });
