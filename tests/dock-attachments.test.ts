@@ -118,7 +118,7 @@ test('缩略图与文件 chip 的取值逐条照抄宿主，不许自己发明',
     ['width: 24px; height: 24px', '宿主 .thumb 尺寸'],
     ['object-fit: cover', '宿主 .thumb'],
     ['.5px solid var(--dsw-alias-border-l1)', '宿主 .thumb 的亚像素描边（不是 1px）'],
-    ['border-radius: var(--dsw-radius-xs)', '宿主 .thumb 圆角档'],
+    ['border-radius: var(--dsw-radius-xs, 4px)', '宿主 .thumb 圆角档（带官方 base.css 的 4px 兜底）'],
   ] as const)) {
     assert.ok(thumbBody.includes(needle), `${why} 应为 ${needle}`);
   }
@@ -128,7 +128,7 @@ test('缩略图与文件 chip 的取值逐条照抄宿主，不许自己发明',
     ['flex: 0 180px', '宿主 .file 原值——初稿曾自作主张收紧到 120px，已撤回'],
     ['min-width: 74px', '宿主 .file'],
     ['height: 24px', '宿主 .file'],
-    ['border-radius: var(--dsw-radius-sm)', '宿主 .file'],
+    ['border-radius: var(--dsw-radius-sm, 8px)', '宿主 .file（带官方 base.css 的 8px 兜底）'],
     ['gap: 4px', '宿主 .file'],
   ] as const)) {
     assert.ok(fileBody.includes(needle), `${why} 应为 ${needle}`);

@@ -34,7 +34,7 @@ test('面板抬升面用官方 elevation token，而非旧代次的 shadow-lv3 /
   assert.match(rule, /--dsw-menu-surface-fill/, '背景应对齐官方菜单面');
   assert.match(rule, /--dsw-elevation-prominent/, '阴影应对齐官方 prominent elevation');
   assert.match(rule, /--dsw-menu-backdrop-filter/, '毛玻璃应对齐官方菜单模糊');
-  assert.match(rule, /border-radius: var\(--dsw-radius-lg\)/, '圆角应对齐官方 16px 档');
+  assert.match(rule, /border-radius: var\(--dsw-radius-lg, 16px\)/, '圆角应对齐官方 16px 档（兜底 16px，低代次无 token 时不至于变直角）');
 
   // 回归锁：这两个旧代次 token 不得再出现在面板抬升面上。
   assert.doesNotMatch(rule, /--dsw-shadow-lv3/, '面板不得回退到旧代次阴影');
@@ -136,7 +136,7 @@ test('Enter 保存挡住输入法组合态与 Shift 换行，Esc 取消，且不
 test('编辑框描边圆角走官方 token，高度交给 min/max clamp', () => {
   const rule = editInputRule(styles);
   assert.match(rule, /border: \.5px solid var\(--dsw-alias-border-l4\)/, '官方 .5px 细描边 + l4');
-  assert.match(rule, /border-radius: var\(--dsw-radius-sm\)/, '圆角走 token，不写字面 6px');
+  assert.match(rule, /border-radius: var\(--dsw-radius-sm, 8px\)/, '圆角走 token，不写字面 6px；兜底 8px 与官方 base.css 同值');
   assert.match(rule, /min-height: 28px/);
   assert.match(rule, /max-height: 127px/, '上限交 CSS clamp，到顶后 textarea 自己滚动');
   assert.match(rule, /resize: none/);

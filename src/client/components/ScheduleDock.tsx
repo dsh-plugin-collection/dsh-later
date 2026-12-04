@@ -16,6 +16,7 @@ import {
   FileTypeIconCompat,
   IconCheck,
   IconChevronDown,
+  IconChevronUp,
   IconClock,
   IconClose,
   IconEdit,
@@ -993,8 +994,14 @@ export function ScheduleDock({ callCommand, loadImage, peekImage, localMediaUrl,
             {!expanded && steerUnconfirmed.size === 0 && busy && (
               <span className="ss-dock-status" role="status">{t('sending')}</span>
             )}
-            <span className={expanded ? 'ss-dock-chevron ss-open' : 'ss-dock-chevron'} aria-hidden="true">
-              <IconChevronDown size={14} />
+            {/*
+              折叠箭头方向对齐宿主 QueueDock（`QueueDock.tsx:185-187`）：折叠=向上、展开=向下。
+              issue #223 之前这里恒用 `IconChevronDown` + `.ss-dock-chevron.ss-open` 的
+              `rotate(180deg)`，方向与宿主在两个状态上**都相反**（旧注释把它误判成「上下对称、
+              视觉一致」）。改用条件图标后不再需要 rotate，`ss-open` 这个类也一并去掉。
+            */}
+            <span className="ss-dock-chevron" aria-hidden="true">
+              {expanded ? <IconChevronDown size={14} /> : <IconChevronUp size={14} />}
             </span>
           </button>
         )}
@@ -1177,7 +1184,7 @@ function MultiBar({
  *
  * 两个影响布局与状态的行为值得记下：
  *  - Tooltip 用 `cloneElement` 把 ref 与 hover/focus handler 注到**子元素自身**，不额外插
- *    包装节点。因此 `.ss-dock-actions` 的 flex 子元素仍是这四个按钮、`gap: 10px` 不变
+ *    包装节点。因此 `.ss-dock-actions` 的 flex 子元素仍是这四个按钮、`gap: 8px` 不变
  *    （原先为自研气泡加的包装 span 连同其 CSS 一起删除）。
  *  - `portal` 把气泡挂到 `document.body`，隐藏时也不会变成 dock 的 flex 子项。
  *  - `focusDelayMs` 与 `maxWidth` 都留默认，与宿主 dock 一致（宿主两处都没传）。

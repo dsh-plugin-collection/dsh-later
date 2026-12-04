@@ -22,13 +22,15 @@
 
 | 组件 | 从 primitives 导入 |
 |---|---|
-| `ScheduleDock` | `IconClockOutlineRegular`（折叠头 lead）、`IconChevronDownOutlineRegular`（展开/收起）、`IconEditOutlineRegular`、`IconTrashOutlineRegular`、`IconPauseOutlineRegular` / `IconPlayOutlineRegular`（暂停·恢复）、`IconSendOutlineRegular`（插话发送）、`IconCloseOutlineRegular`（取消编辑） |
+| `ScheduleDock` | `IconClockOutlineRegular`（折叠头 lead）、`IconChevronUpOutlineRegular`（折叠态，经兼容层 `IconChevronUp`）/ `IconChevronDownOutlineRegular`（展开态，经 `IconChevronDown`）、`IconEditOutlineRegular`、`IconTrashOutlineRegular`、`IconPauseOutlineRegular` / `IconPlayOutlineRegular`（暂停·恢复）、`IconSendOutlineRegular`（插话发送）、`IconCloseOutlineRegular`（取消编辑） |
 | `SchedButton` | `IconClockOutlineRegular` |
 | `SchedPanel` | `IconCloseOutlineRegular` |
 | `TaskList` | `IconCloseOutlineRegular` |
 | `SchedulerSettingsCard` | `IconInfoOutlineRegular` |
 
 尺寸：dock 的编辑/删除/取消用 `size={14}`，暂停/恢复/插话用 `size={16}`，折叠头 lead 为 `IconClockOutlineRegular size={16}`，chevron 为 `size={14}`（图标尺寸与宿主 `.chevron` 的 14×14 一致）。
+
+chevron 的方向逐项对齐宿主 `QueueDock`（`QueueDock.tsx:185-187`）：**折叠 = `IconChevronUp`、展开 = `IconChevronDown`**。issue #223 之前是恒用 `IconChevronDown` + `transform: rotate(180deg)`，方向与宿主在两个状态上**都相反**——那段「chevron 上下对称、视觉一致」的旧判断已作废，`styles.ts` 里同段注释也已改写。
 
 > 曾经抄录在本文的 `QueueClockIcon` / `QueueChevronIcon` / `QueueEditIcon` / `QueueDeleteIcon` / `QueueSendIcon` 五个内联组件已随 #19 删除，故不再保留其 path 副本。
 
