@@ -128,8 +128,8 @@ test('图标兼容层：每个别名都有"新名优先、老名兜底"两条候
   const aliases = [...compatSource.matchAll(/export const (Icon[A-Za-z]+) = firstIcon\(([\s\S]*?)\);/g)];
   assert.equal(
     aliases.length,
-    11,
-    '应导出 11 个别名图标（时钟/叉/下箭头/编辑/暂停/播放/发送/删除/信息 + 复制/对勾）',
+    12,
+    '应导出 12 个别名图标（时钟/叉/上箭头/下箭头/编辑/暂停/播放/发送/删除/信息 + 复制/对勾）',
   );
   for (const [, alias, body] of aliases) {
     const picked = [...(body ?? '').matchAll(/pick<IconComponent>\('([A-Za-z0-9]+)'\)/g)].map((m) => m[1] ?? '');
@@ -142,12 +142,37 @@ test('图标兼容层：每个别名都有"新名优先、老名兜底"两条候
 });
 
 test('图标清单：老代次的尺寸后缀名必须在（删了就退化成 EmptyIcon，老内核上图标消失）', () => {
-  for (const legacy of ['IconClockOutline16', 'IconChevronDownOutline14', 'IconQuestionOutline14', 'IconPaperclipOutline16']) {
+  for (const legacy of [
+    'IconClockOutline16',
+    'IconChevronDownOutline14',
+    'IconChevronUpOutline14',
+    'IconQuestionOutline14',
+    'IconPaperclipOutline16',
+  ]) {
     assert.ok(iconExportNames.includes(legacy), `${legacy} 是老代次的兜底名，不得删除`);
   }
   // 0.1.2 缺 FileTypeIcon/fileSizeText：这两个也要在清单里（测试桩按清单声明可枚举属性）
   assert.ok(iconExportNames.includes('FileTypeIcon'));
   assert.ok(iconExportNames.includes('fileSizeText'));
+});
+
+test('图标别名与 resolvedIconNames() 对照表逐项一致（新增别名别忘了登记诊断表）', () => {
+  // 每导出 `Icon<X>` 别名，`resolvedIconNames()` 的 key 就应是首字母小写的 `<x>`。
+  // 漏登记不报错的代价：诊断输出会少一行，「这一代到底用了哪套名字」就查不全——
+  // issue #223 加 `IconChevronUp` 时正是靠这条一致性检查提醒了 chevronUp 也要补。
+  const tableBlock = /export function resolvedIconNames\(\)[\s\S]*?\n\}/.exec(compatSource);
+  assert.ok(tableBlock !== null, 'primitives-compat.ts 必须有 resolvedIconNames()');
+  const tableKeys = [...tableBlock[0].matchAll(/\n    ([a-zA-Z]+): \[\[/g)].map((m) => m[1] ?? '');
+  const aliasNames = [...compatSource.matchAll(/export const (Icon[A-Za-z]+) = firstIcon\(/g)]
+    .map((m) => (m[1] ?? '').replace('Icon', ''));
+  assert.equal(aliasNames.length, 12, '前置：12 个图标别名（与上一条同口径）');
+  for (const alias of aliasNames) {
+    const key = alias.charAt(0).toLowerCase() + alias.slice(1);
+    assert.ok(tableKeys.includes(key), `${key} 必须在 resolvedIconNames() 的对照表里（缺了诊断就查不到这一项）`);
+  }
+  // 反方向：表里不得有别名对不上的死项（例如删了别名却留着诊断行）。
+  assert.equal(tableKeys.length, aliasNames.length,
+    `对照表 ${tableKeys.length} 项 vs 别名 ${aliasNames.length} 个：两边必须一一对应`);
 });
 
 test('Tooltip 的 portal 经 spread 传（老代次没有这个 prop，直接写会编译失败）', () => {

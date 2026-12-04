@@ -16,6 +16,7 @@ import {
   FileTypeIconCompat,
   IconCheck,
   IconChevronDown,
+  IconChevronUp,
   IconClock,
   IconClose,
   IconEdit,
@@ -993,8 +994,14 @@ export function ScheduleDock({ callCommand, loadImage, peekImage, localMediaUrl,
             {!expanded && steerUnconfirmed.size === 0 && busy && (
               <span className="ss-dock-status" role="status">{t('sending')}</span>
             )}
-            <span className={expanded ? 'ss-dock-chevron ss-open' : 'ss-dock-chevron'} aria-hidden="true">
-              <IconChevronDown size={14} />
+            {/*
+              折叠箭头方向对齐宿主 QueueDock（`QueueDock.tsx:185-187`）：折叠=向上、展开=向下。
+              issue #223 之前这里恒用 `IconChevronDown` + `.ss-dock-chevron.ss-open` 的
+              `rotate(180deg)`，方向与宿主在两个状态上**都相反**（旧注释把它误判成「上下对称、
+              视觉一致」）。改用条件图标后不再需要 rotate，`ss-open` 这个类也一并去掉。
+            */}
+            <span className="ss-dock-chevron" aria-hidden="true">
+              {expanded ? <IconChevronDown size={14} /> : <IconChevronUp size={14} />}
             </span>
           </button>
         )}
