@@ -405,6 +405,7 @@ export const ICON_EXPORT_NAMES: readonly string[] = [
   'IconCheckOutlineRegular', 'IconCheckOutline16',
   'IconCloseOutlineRegular', 'IconCloseOutline16',
   'IconChevronDownOutlineRegular', 'IconChevronDownOutline14',
+  'IconChevronUpOutlineRegular', 'IconChevronUpOutline14',
   'IconEditOutlineRegular', 'IconEditOutline16',
   'IconPauseOutlineRegular', 'IconPauseOutline16',
   'IconPlayOutlineRegular', 'IconPlayOutline16',
@@ -440,6 +441,19 @@ export const IconClose = firstIcon(
 export const IconChevronDown = firstIcon(
   pick<IconComponent>('IconChevronDownOutlineRegular'),
   pick<IconComponent>('IconChevronDownOutline14'),
+);
+/**
+ * 向上箭头：dock 折叠头的**折叠态**图标（issue #223）。
+ *
+ * 宿主 `QueueDock` 按展开态换图标：折叠显示 Up、展开显示 Down
+ * （`QueueDock.tsx:185-187`）。插件此前恒用 Down + `rotate(180deg)` 翻出 Up 的**视觉**，
+ * 但两个状态的方向与宿主恰好相反（折叠态画的是 Down、展开态画的是 Up）。
+ * 逐代 `npm pack` 核对：`IconChevronUpOutlineRegular`（0.1.7+）与
+ * `IconChevronUpOutline14`（老代次）都存在，故与 Down 同款走双候选兜底。
+ */
+export const IconChevronUp = firstIcon(
+  pick<IconComponent>('IconChevronUpOutlineRegular'),
+  pick<IconComponent>('IconChevronUpOutline14'),
 );
 export const IconEdit = firstIcon(
   pick<IconComponent>('IconEditOutlineRegular'),
@@ -574,6 +588,7 @@ export function resolvedIconNames(): Record<string, string | undefined> {
     check: [['IconCheckOutlineRegular', pick<IconComponent>('IconCheckOutlineRegular')], ['IconCheckOutline16', pick<IconComponent>('IconCheckOutline16')]],
     close: [['IconCloseOutlineRegular', pick<IconComponent>('IconCloseOutlineRegular')], ['IconCloseOutline16', pick<IconComponent>('IconCloseOutline16')]],
     chevronDown: [['IconChevronDownOutlineRegular', pick<IconComponent>('IconChevronDownOutlineRegular')], ['IconChevronDownOutline14', pick<IconComponent>('IconChevronDownOutline14')]],
+    chevronUp: [['IconChevronUpOutlineRegular', pick<IconComponent>('IconChevronUpOutlineRegular')], ['IconChevronUpOutline14', pick<IconComponent>('IconChevronUpOutline14')]],
     edit: [['IconEditOutlineRegular', pick<IconComponent>('IconEditOutlineRegular')], ['IconEditOutline16', pick<IconComponent>('IconEditOutline16')]],
     pause: [['IconPauseOutlineRegular', pick<IconComponent>('IconPauseOutlineRegular')], ['IconPauseOutline16', pick<IconComponent>('IconPauseOutline16')]],
     play: [['IconPlayOutlineRegular', pick<IconComponent>('IconPlayOutlineRegular')], ['IconPlayOutline16', pick<IconComponent>('IconPlayOutline16')]],

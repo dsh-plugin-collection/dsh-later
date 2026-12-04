@@ -16,7 +16,7 @@
 | P2 | 背景与描边分层 | 两个伪元素：`:before` 只画背景（`--dsw-specific-menu` + `backdrop-filter: --dsw-menu-backdrop-filter`、`z-index: -1`），`:after` 只画描边 | 单个 `::before` 同时承担背景与描边 | 拆两层 | Lead | ✅ 同 P1 两条 grep |
 | P3 | 行圆角 | `.row` `border-radius: var(--dsw-radius-md)` | `.ss-dock-row` 字面 `border-radius: 8px` | 换 token | Lead | ✅ styles.ts grep `ss-dock-row {` |
 | P4 | 动作按钮圆角形状 | `.action` 带 `corner-shape: round`（另有 `border-radius: 999px`） | `.ss-dock-action` 无 `corner-shape` | 补上；若目标浏览器不支持则在本行登记「有意省略」 | Lead | ✅ `_action{` 子串 + styles.ts |
-| P5 | 折叠箭头表达 | `.chevron` 14×14；组件按展开态**换图标** `IconChevronUpOutlineRegular` / `IconChevronDownOutlineRegular` | 固定 `IconChevronDownOutlineRegular size={14}` + `.ss-dock-chevron.ss-open{transform: rotate(180deg)}` | 二者取一并登记结论；保留 rotate 要写明差异，免得下轮走查重复报 | Lead | ✅ bundle grep `IconChevronUpOutlineRegular` 命中；styles.ts grep `ss-dock-chevron` |
+| P5 | 折叠箭头表达 | `.chevron` 14×14；组件按展开态**换图标** `IconChevronUpOutlineRegular` / `IconChevronDownOutlineRegular`（折叠 = Up、展开 = Down） | 固定 `IconChevronDownOutlineRegular size={14}` + `.ss-dock-chevron.ss-open{transform: rotate(180deg)}` | **#223 已追平**：改条件图标（折叠 `<IconChevronUp size={14}/>` / 展开 `<IconChevronDown size={14}/>`），删除 `rotate` 规则与 `ss-open` 类；兼容层新增 `IconChevronUp` 双候选别名 | chevron-223 | ✅ 真渲染断言（`tests/dock-chevron-direction.test.mjs` 读渲染树里的图标名）；bundle grep `IconChevronUpOutlineRegular` 命中 |
 | P6 | 折叠态归一条件 | effect：`rowCount === 0 && !collapsed` → `setCollapsed(true)` | effect：`schedules.length <= 1` → `setCollapsed(true)` | **不是冗余**：两边都有归一；插件空态整块不渲染，它的 `<= 1` 实质是「退回单条直出」。若要追平，改 `length === 0` 的同时要保住「单条恒可见」（宿主 `listVisible = rowCount === 1 \|\| expanded`） | Lead（先判语义再动代码） | ✅ bundle grep `if (rowCount === 0`；ScheduleDock.tsx grep `setCollapsed` |
 | P7 | 编辑框描边/圆角/高度 | `.editor`：`border: .5px solid var(--dsw-alias-border-l4)`、`border-radius: var(--dsw-radius-sm)`、`min-height: 28px`、`max-height: 127px`、`resize: none`、`padding: 3px 8px`、`background: --dsw-alias-bg-base` | `.ss-dock-edit-input`：固定 `height: 28px`、`border: 1px solid var(--dsw-alias-border-l2)`、`border-radius: 6px`、`padding: 0 8px` | **归 #30**，与 textarea 改造同做，别拆两处 | dock-editor | ✅ `_editor{box-sizing` 子串；styles.ts grep `ss-dock-edit-input {` |
 
@@ -28,7 +28,7 @@
 > | P2 背景/描边分层 | ✅ 已拆 `::before`(背景) + `::after`(描边) | 同上 |
 > | P3 行圆角 | ✅ 已换 `var(--dsw-radius-md)`（原字面 `8px`） | `styles.ts` `.ss-dock-row` |
 > | P4 `corner-shape` | ✅ 已补（并注明 `round` 本就是初始值） | `styles.ts` `.ss-dock-action` |
-> | P5 折叠箭头 | ⚠️ **有意不追平**：保留 rotate，差异理由已就地登记 | `styles.ts` `.ss-dock-chevron.ss-open` 上方注释 |
+> | P5 折叠箭头 | ✅ **已追平**（#223）：改成条件图标——折叠 `IconChevronUp`、展开 `IconChevronDown`，`.ss-dock-chevron.ss-open{transform: rotate(180deg)}` 已删除。此前登记的「chevron 上下对称、两种做法视觉一致，故保留 rotate」**是错的**：宿主折叠画 Up、展开画 Down，而旧实现恒用 Down + rotate，两个状态**都与宿主相反**。落点：`ScheduleDock.tsx` 的 chevron 容器、`primitives-compat.ts` 的 `IconChevronUp`、`styles.ts` P5 注释、`tests/dock-chevron-direction.test.mjs` | `ScheduleDock.tsx` chevron 容器 + `primitives-compat.ts` |
 > | P6 折叠归一条件 | ✅ 已按语义判定移除该 effect（单条由 `expanded` 强制直出，宿主空态本组件整体不渲染），推理写在代码注释里 | `ScheduleDock.tsx` 折叠态复位口径注释 |
 > | P7 编辑框 | ✅ 已随 #30 的 textarea 改造一并对齐（`.5px`/`--dsw-radius-sm`/`min-height 28`/`max-height 127`/`resize:none`） | `styles.ts` `.ss-dock-edit-input` |
 > | P7 之后的补充 | ⚠️ **P7 只覆盖了输入框本身**。整行的骨架（lead 是否保留、保存/取消的形态与容器、在途禁用语义）当时没有任何一行登记，于是「P7 ✅」是真的、整行却不是一族。现补 S11–S14 四行，落点见 `ScheduleDock.tsx` 的 `renderRow` 编辑分支与 `primitives-compat.ts` 的 `InlineEditorCompat` |
