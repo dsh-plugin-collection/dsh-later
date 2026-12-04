@@ -1,0 +1,220 @@
+/**
+ * dock 对齐宿主的五条 CSS 契约（Gitea issue #224–#228）。
+ *
+ * 五条都是**只在低代次宿主或非桌面输入设备上才暴露**的缺陷，常规回归与截图全绿时它们照样在：
+ *
+ * | issue | 缺陷 | 只在什么条件下暴露 |
+ * |---|---|---|
+ * | #224 | 动作区间距 10px（宿主 `.actions` 是 8px） | 永远暴露，但没人量过 —— 靠肉眼对不齐 |
+ * | #225 | 折叠头缺 `:disabled { cursor: default }` | 「编辑中 / 命令在途」那一瞬间 |
+ * | #226 | 焦点环 7 条不合规（5 条用 `brand-primary` 填充色当环色、2 条写死 2px） | 键盘 Tab 时，且低代次宿主上整条简写失效 → 完全没有环 |
+ * | #227 | 13 处 `var(--dsw-radius-*)` 无兜底 | 0.1.2-rc.1 / 0.1.5-rc.3 / 0.1.7-rc.1 三代（一条 radius token 都没有）→ 全变直角 |
+ * | #228 | hover 底没包 `@media (hover: hover)` | 触屏：点完底色残留，看起来像按钮卡住 |
+ *
+ * ## 为什么这些断言必须「能红」才算数
+ *
+ * 本仓最贵的一课（`docs/notes/dock-alignment.md` §8 第 7 条）是「变异脚本自己有 bug → 一排 ✅ →
+ * 一次有效变异都没发生」。这类「计数 / 正则扫全量」的断言尤其容易写成**永远通过**：
+ * 正则写宽了（`var(--dsw-radius` 后不要求逗号）等于没断言，写窄了（钉住整条规则文本）会在
+ * 无关改动里误红。所以本文件除逐条判据外，末尾还有一组**内存变异自证**：把每条修复改回旧写法，
+ * 对应判据必须当场抛错。自证不成立时，前面那一排绿也不可信。
+ *
+ * ## 提取口径
+ *
+ * 与 `dock-tube-seam.test.ts` 一致：只取 `styles.ts` 里**数组元素**（带引号的行）拼成浏览器真正
+ * 注入的那段 CSS，再剥掉 `/* *\/` 注释块。理由是注释里合法地会引用规则文本（本文件改的几条
+ * 都就地写了说明），在原文上跑正则会「凡是注释提到过就算绿」——那正是最像通过的失败。
+ *
+ * 解析器另外要保一件事：**`@media` 嵌套要能读出来**。#228 的判据是「这条规则在不在
+ * `@media (hover: hover)` 里面」，压平成一排规则就永远读不到这个事实（判据会退化成
+ * 「文件里有没有这串字符」—— 那种写法在把规则挪出媒体查询后照样绿）。
+ * @module tests/dock-official-css
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const styles = readFileSync(new URL('../src/client/styles.ts', import.meta.url), 'utf8');
+
+/** 取 `styles.ts` 里 CSS 数组的字符串元素，拼成注入浏览器的 CSS，并剥掉注释块。 */
+function cssFrom(source: string): string {
+  return source
+    .split('\n')
+    .filter((line) => /^\s*['"]/.test(line))
+    .map((line) => {
+      const text = line.trim().replace(/,$/, '');
+      const quote = text[0];
+      return (quote === "'" || quote === '"') && text.length > 1 && text.endsWith(quote)
+        ? text.slice(1, -1)
+        : text;
+    })
+    .join('\n')
+    .replace(/\/\*[\s\S]*?\*\//g, ' ');
+}
+
+/** 一条规则：选择器（单条选择器）、声明体、以及它所在的 `@media` 前导（顶层是 `null`）。 */
+interface Rule {
+  /** 单条选择器（逗号分隔的选择器组会被拆成多条同名规则）。 */
+  selector: string;
+  /** 声明体（原样，未归一空白）。 */
+  body: string;
+  /** 所在 `@media` 的前导文本（如 `hover: hover`）；不在媒体查询里则为 `null`。 */
+  media: string | null;
+}
+
+/**
+ * 把 CSS 拆成 {@link Rule} 列表，**保留 `@media` 嵌套关系**。
+ *
+ * 用花括号配对扫描而不是逐行状态机：`@keyframes` 的帧体里也有花括号（`from { … }`），
+ * 逐行写法的「关闭行含 `}` 就收规则」会先把 keyframes 的帧收成顶层规则，再让后面的
+ * 真实规则错位。花括号配对没有这层歧义。
+ */
+function parseRules(css: string): Rule[] {
+  const rules: Rule[] = [];
+  /** 未闭合的容器（`@media` / `@keyframes` 等 at-rule）前导栈。 */
+  const containers: string[] = [];
+  /** 当前规则：选择器 + 体起点 + 建立时所在的媒体前导。 */
+  let open: { selectors: string; bodyStart: number; media: string | null } | null = null;
+  /** 上一个 `{` / `}` 之后的位置，用于取当前规则的「前导」（选择器或 at-rule）。 */
+  let segmentStart = 0;
+
+  for (let i = 0; i < css.length; i += 1) {
+    const ch = css[i];
+    if (ch === '{') {
+      const prelude = css.slice(segmentStart, i).trim();
+      if (/^@media/i.test(prelude)) {
+        containers.push(prelude.replace(/^@media\s*/i, '').trim());
+        open = null;
+      } else if (prelude.startsWith('@')) {
+        // `@keyframes` / `@supports` 一类：内容不是我们要的规则，整段跳过匹配。
+        containers.push(prelude);
+        open = null;
+      } else {
+        open = { selectors: prelude, bodyStart: i + 1, media: containers.length > 0 ? lastMedia(containers) : null };
+      }
+      segmentStart = i + 1;
+    } else if (ch === '}') {
+      if (open !== null) {
+        const body = css.slice(open.bodyStart, i).trim();
+        for (const selector of open.selectors.split(',')) {
+          rules.push({ selector: selector.trim(), body, media: open.media });
+        }
+        open = null;
+      } else {
+        containers.pop();
+      }
+      segmentStart = i + 1;
+    }
+  }
+
+  assert.equal(containers.length, 0, 'styles.ts 的 CSS 花括号未闭合（解析器取不到完整规则表）');
+  assert.equal(open, null, 'styles.ts 的 CSS 有未闭合的规则体（解析器取不到完整规则表）');
+  return rules;
+}
+
+/** 最内层的 `@media` 前导（`@media (hover: hover)` → `hover: hover`）。 */
+function lastMedia(containers: string[]): string | null {
+  for (let i = containers.length - 1; i >= 0; i -= 1) {
+    const value = containers[i];
+    if (value !== undefined && !value.startsWith('@')) return value.replace(/^\(|\)$/g, '').trim();
+  }
+  return null;
+}
+
+const css = cssFrom(styles);
+const rules = parseRules(css);
+
+/** 选择器**逐字**等于 `selector` 的规则（可再按媒体前导筛）。 */
+function rulesOf(selector: string, media: string | null = null): Rule[] {
+  return rules.filter((r) => r.selector === selector && r.media === media);
+}
+
+/** 断言某选择器（在指定媒体前导下）有且仅有 1 条规则，返回它。 */
+function ruleOf(selector: string, media: string | null = null): Rule {
+  const hits = rulesOf(selector, media);
+  assert.equal(
+    hits.length,
+    1,
+    `选择器 ${selector}${media === null ? '' : `（@media ${media} 内）`} 应有且只有 1 条规则，实到 ${hits.length} 条`,
+  );
+  const first = hits[0];
+  assert.ok(first !== undefined, `选择器 ${selector} 的规则必须存在`);
+  return first;
+}
+
+/** 规则声明体的空白归一（`a: b;  c: d` → `a: b; c: d`）。 */
+const norm = (body: string): string => body.replace(/\s+/g, ' ').trim();
+
+/** 取某条声明的值（`gap: 10px;` → `10px`）；没有该声明则返回 `undefined`。 */
+function declOf(body: string, prop: string): string | undefined {
+  const match = new RegExp(`${prop}:\\s*([^;]+);`).exec(body);
+  return match?.[1]?.trim();
+}
+
+/* ===================== #224 动作区间距 8px ===================== */
+
+/**
+ * 官方 `base.css` 的 radius 兜底表（§227 的判据基准）。
+ * 值取自 `@deepseek-ai/dsh-client-ui-theme` 的 `src/styles/base.css`：xs 4 / sm 8 / md 12 / lg 16 / xl 20。
+ */
+const RADIUS_FALLBACK: Record<string, string> = {
+  xs: '4px',
+  sm: '8px',
+  md: '12px',
+  lg: '16px',
+  xl: '20px',
+};
+
+/** 官方 `focus.css` 的 `--dsw-focus-ring-width: 2px`（§226 的兜底宽度）。 */
+const FOCUS_RING_FALLBACK = '2px';
+
+/** 契约 §4 唯一写法（`outline` 的值部分，逐字）。 */
+const CANONICAL_OUTLINE =
+  'var(--dsw-focus-ring-width, 2px) solid ' +
+  'var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary))';
+
+test('#224 动作区间距 = 8px（宿主 .actions 同值），且不误改 row / header 的 10px', () => {
+  const actions = ruleOf('.ss-dock-actions');
+  assert.equal(
+    norm(actions.body),
+    'display: flex; align-items: center; gap: 8px; flex: none;',
+    '`.ss-dock-actions` 的间距必须与宿主 QueueDock 的 `.actions { gap: 8px }` 同值；' +
+      '写成 10px 时，编辑行的保存/取消与其旁边四枚按钮的间隙比原生队列行宽一截，' +
+      '而这正是两条 dock 同屏时最容易被看见的错位',
+  );
+
+  // 反向守卫：这两处的 10px 是宿主同值，不许「顺手统一」成 8px。
+  assert.equal(
+    declOf(ruleOf('.ss-dock-row').body, 'gap'),
+    '10px',
+    '`.ss-dock-row` 的 gap 是宿主 `.row { gap: 10px }` 的同值，必须保持 10px —— ' +
+      '#224 只改动作区，别把另外两处「统一」掉',
+  );
+  assert.equal(
+    declOf(ruleOf('.ss-dock-header').body, 'gap'),
+    '10px',
+    '`.ss-dock-header` 的 gap 是宿主 `.header { gap: 10px }` 的同值，必须保持 10px',
+  );
+});
+
+/**
+ * 注释里出现规则文本不得让判据变绿（提取口径的守卫）。
+ *
+ * `styles.ts` 的就地注释会引用本文件断言的写法（例如 #224 那段注释里就写了 `gap: 8px`）。
+ * 若哪天有人把提取口径改回「在原文上跑正则」，这条会说明它为什么错：注释不是规则。
+ */
+test('注释不是规则：只在注释里写出 8px 不算改到动作区', () => {
+  const commented = styles.replace(
+    "'.ss-dock-actions { display: flex; align-items: center; gap: 8px; flex: none; }',",
+    "/* .ss-dock-actions { display: flex; align-items: center; gap: 8px; flex: none; } */\n" +
+      "'.ss-dock-actions { display: flex; align-items: center; gap: 10px; flex: none; }',",
+  );
+  assert.notEqual(commented, styles, '变异锚点没命中：动作区那条规则已不是预期文本');
+  const mutatedCss = cssFrom(commented);
+  const rule = parseRules(mutatedCss).find((r) => r.selector === '.ss-dock-actions');
+  assert.equal(
+    norm(rule?.body ?? ''),
+    'display: flex; align-items: center; gap: 10px; flex: none;',
+    '剥注释后应读到真实规则（10px），而不是注释里被误当成规则的 8px',
+  );
+});

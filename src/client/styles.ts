@@ -239,7 +239,10 @@ const COMPONENTS = [
 '  position: absolute; inset: 0; pointer-events: none;',
 '  background-repeat: no-repeat;',
 '}',
-'.ss-dock-actions { display: flex; align-items: center; gap: 10px; flex: none; }',
+/* 动作区间距 = 宿主 `.actions` 的 `gap: 8px`（issue #224）。曾写成 10px，与同一行的
+   `.ss-dock-row`/`.ss-dock-header` 的 10px 混为一谈 —— 那两处宿主也是 10px，只有动作区是 8px。
+   真机量值：插件 `getComputedStyle(actions).gap` 曾为 `10px`，宿主 `QueueDock.module.css` 为 8px。 */
+'.ss-dock-actions { display: flex; align-items: center; gap: 8px; flex: none; }',
 /* 动作按钮的 tooltip 用 primitives 的 Tooltip（issue #29）：气泡样式与层级由它自带，
    这里不再定义——原先自研气泡的类名、包装层与淡入 keyframes 一并删除。 */
 '.ss-dock-action {',
