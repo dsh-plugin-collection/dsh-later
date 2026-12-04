@@ -4,6 +4,32 @@
 
 ## 未发布
 
+- **refactor** **四件架构债清理：两个最大文件按职责拆开、脆弱测试守卫改行为判据、补上「同进程多次 apply」防线**。
+  用户侧行为零变化——126 个文件、1177 条断言全绿，导出面 8 个符号与 `lib/` 可达面逐项不变。
+
+  这一轮处理的不是功能，而是**以后每改一次的成本**。三处热点文件的 90 天改动次数与行数对照：
+  `ScheduleDock.tsx` 43 次 / 1550 行、`index.ts` 40 次 / 1440 行、`user-tools.ts` 38 次 / 1670 行
+  —— 而 `schedule-parser.ts` 1242 行只改了 2 次。行数不是问题，**改得勤又长得大的文件**才是。
+
+  1. **`src/user-tools.ts` 1670 → 874 行**，按职责拆成四个模块：错误面（`user-errors.ts`）、
+     入参校验（`prompt-limits.ts`）、折叠层（`user-folds.ts`）、持久化与 wire 视图
+     （`user-persistence.ts`）。`user-tools.ts` 保留入口与对外再导出面，既有 import 路径一条未改。
+     三条「符号必须同处一文件」的护栏（`foldScheduleEventsCompat` 与 `…LikeUpstream` 的相邻约束、
+     `UserScheduleErrorCode` 与错误渲染、`ScheduleRecordView` 与 `serializeScheduleView`）
+     跟着符号搬走，判据一条没有放宽。
+  2. **测试守卫**：`tests/` 里真正从 `src/` 读源码文本的文件 **27 → 25**。改掉的 5 个
+     （`client-command-outcome` 的 admission 形状、`long-prompt-settings` 的 11 条正则、
+     `day-offset-dst` 的 `addLocalDays` 存在性、`panel-prompt-limit-copy` 的跨 160 字符窗口、
+     `steer-delivery-settings` 的 `s.union` 字面写法）全部换成真渲染 / 真装配 / schema 值判据。
+     其中「`ctx.get('locale')` 后必须紧跟 `?.`」那条经实测确认是**钉语法不钉行为**——入口拿掉
+     可选链仍然能激活——改成「完全不提供 locale 的宿主装配里 9 条命令仍注册」（事故现场是 0 条）。
+  3. **`apply()` 的跨 apply 防线**：新增 7 条装配用例（真 cordis `Context` + 真 `lib/`，零读源码），
+     覆盖连续两次 apply、apply → dispose → apply，以及 `readLive` / `activeSweeper` 两个闭包
+     被误提升成模块级时的串味。后两条是给拆分任务用的守卫：谁把闭包提成模块级，用例立刻红。
+  4. **两处「假绿」被挖出来并修掉**：`readLive` 那条原断言是 `describeCalls() 差 >= 0`——恒真下界，
+     守不住任何串味；`agent/created` 委托那条原用固定 400 字符窗口，注释多十行就红、代码一行没错。
+     后者改成按语法边界切片，注释长度不再影响判据。
+
 - **fix** **解析时间的六处缺陷：跨夏令时会错一天、`am`/`pm` 在中文界面下错 12 小时、`以后` 漏进正文、
   坏时区把解析抛崩、不存在的日期报成「已过去」，以及解析与面板里最热的那层 `Intl` 开销**。
 
