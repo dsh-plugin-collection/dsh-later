@@ -26,7 +26,7 @@
 > |---|---|---|
 > | P1 描边粗细 | ✅ 已改 `.5px` | `styles.ts` `.ss-dock-body::after` |
 > | P2 背景/描边分层 | ✅ 已拆 `::before`(背景) + `::after`(描边) | 同上 |
-> | P3 行圆角 | ✅ 已换 `var(--dsw-radius-md)`（原字面 `8px`） | `styles.ts` `.ss-dock-row` |
+> | P3 行圆角 | ✅ 已换 `var(--dsw-radius-md)`（原字面 `8px`）；**兜底是后来补的**：#227 之前全仓 13 处 `var(--dsw-radius-*)` 都裸着用（低代次宿主上整条声明失效 → 直角），现为 `var(--dsw-radius-md, 12px)` | `styles.ts` `.ss-dock-row`（全仓 13 处见 #227） |
 > | P4 `corner-shape` | ✅ 已补（并注明 `round` 本就是初始值） | `styles.ts` `.ss-dock-action` |
 > | P5 折叠箭头 | ⚠️ **有意不追平**：保留 rotate，差异理由已就地登记 | `styles.ts` `.ss-dock-chevron.ss-open` 上方注释 |
 > | P6 折叠归一条件 | ✅ 已按语义判定移除该 effect（单条由 `expanded` 强制直出，宿主空态本组件整体不渲染），推理写在代码注释里 | `ScheduleDock.tsx` 折叠态复位口径注释 |
@@ -34,17 +34,30 @@
 > | P7 之后的补充 | ⚠️ **P7 只覆盖了输入框本身**。整行的骨架（lead 是否保留、保存/取消的形态与容器、在途禁用语义）当时没有任何一行登记，于是「P7 ✅」是真的、整行却不是一族。现补 S11–S14 四行，落点见 `ScheduleDock.tsx` 的 `renderRow` 编辑分支与 `primitives-compat.ts` 的 `InlineEditorCompat` |
 
 
+> **#224–#228 的归属（2026-12，dock 与宿主 CSS 的最后一轮逐条比对）**：这五条此前**不在这两张表里** —— 不是判断为「不用追平」，是**从来没被量过**。各自的落点见 §2 对应行（S3 / S7 / S7a）与 `docs/ui/37-official-style-contract.md` §2/§4/§7：
+>
+> | issue | 缺陷 | 落点 |
+> |---|---|---|
+> | #224 | 动作区间距 `10px`（宿主 8px） | §2 S7a |
+> | #225 | 折叠头缺 `:disabled { cursor: default }` | §2 S3 |
+> | #226 | 7 条 `:focus-visible` 不合契约 §4（5 条用填充色当环色、2 条写死 2px） | 契约 §4 |
+> | #227 | 13 处 `var(--dsw-radius-*)` 无兜底（契约 §2 旧记 12 处） | 契约 §2 |
+> | #228 | `.ss-dock-action:hover` 未包 `@media (hover: hover)` | §2 S7 |
+>
+> 断言全部落在 `tests/dock-official-css.test.ts`（含一组内存变异自证）。
+
 ## §2 一致项（已对齐，集成时勿改坏）
 
 | # | 项 | 宿主值 | 插件值 | 已验证？ |
 |---|---|---|---|---|
 | S1 | 外壳几何 | `.dock`：`--dsh-composer-side-clearance` / `--dsh-composer-dock-inset` / `--dsh-composer-card-max-width` 的 calc、`flex: none`、负下边距 `calc(0px - var(--dsh-composer-stack-gap) - 3px)` | `.ss-dock-root` 同 calc 同负 margin | ✅ |
 | S2 | 面板 | `.panel`：顶部 `--dsw-radius-lg`、`padding: 2px 0`、`isolation: isolate`、`--dsh-scrollbar-thumb{,-hover}` 用滚动条别名 | `.ss-dock-body` 同 | ✅ |
-| S3 | 折叠头 | `.header`：高 36px、`gap: 10px`、`padding: 4px 12px`、`border-radius: var(--dsw-radius-md)`、`:focus-visible` focus ring、`:disabled{cursor:default}` | `.ss-dock-header` 同（radius 实测为 token） | ✅ |
+| S3 | 折叠头 | `.header`：高 36px、`gap: 10px`、`padding: 4px 12px`、`border-radius: var(--dsw-radius-md)`、`:focus-visible` → `var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, …)` + `outline-offset: -2px`、`:disabled{cursor:default}` | `.ss-dock-header` 同（radius 走 `var(--dsw-radius-md, 12px)`）；`:disabled { cursor: default; }` 于 #225 补齐，此前缺失 → 真机 `getComputedStyle(header).cursor === 'pointer'`，编辑态 / 命令在途时游标不变形，用户以为没点上而再点一次 | ✅ `tests/dock-official-css.test.ts`（#225 两条：禁用态逐字 + 基础态仍 pointer） |
 | S4 | 计数排版 | `.count`：13px / 500 / line-height 24px、`Inter, var(--dsw-font-family)` | `.ss-dock-count` 同 | ✅ |
 | S5 | 列表滚动 | `.list`：`max-height: 180px; overflow-y: auto` | `.ss-dock-list` 同 | ✅ |
 | S6 | 行几何与分隔 | `.row`：`min-height: 36px`、`gap: 10px`、`padding: 4px 5px 4px 12px`；相邻行 `box-shadow: inset 0 1px 0 var(--dsw-alias-border-l1)` | `.ss-dock-row` / `.ss-dock-row + .ss-dock-row` 同 | ✅ |
-| S7 | 动作按钮交互态 | `.action`：28×28、`radius 999px`、`--dsw-alias-label-tertiary`、`:hover` → `--dsw-alias-interactive-bg-hover`、`:focus-visible` focus ring、`:disabled{cursor:default;opacity:.45}` | `.ss-dock-action` 全套同值（含 `.45`） | ✅ |
+| S7 | 动作按钮交互态 | `.action`：28×28、`radius 999px`、`--dsw-alias-label-tertiary`、`:focus-visible` → 官方环（offset `-2px`）、`:disabled{cursor:default;opacity:.45}`；`:hover:not(:disabled)` **包在 `@media (hover: hover)` 里** | `.ss-dock-action` 全套同值（含 `.45`）；hover 底与焦点环按 #226/#228 对齐：hover 一度裸写在顶层（触屏点按即命中 `:hover`，底色残留到下次点击别处，像按钮卡住），焦点环一度缺 `, 2px` 兜底（0.1.7-rc.2 之前整条 `outline` 简写失效 → 没有环） | ✅ `tests/dock-official-css.test.ts`（#228 媒体查询 + #226 环写法） |
+| S7a | 动作区间距 | `.actions { display: flex; flex: none; align-items: center; gap: 8px; }` | `.ss-dock-actions { display: flex; align-items: center; gap: 8px; flex: none; }` —— #224 前为 `10px`（真机 `getComputedStyle(actions).gap === "10px"`），比宿主宽，编辑行的保存/取消与旁边四枚按钮的间隙与原生队列行对不齐。**注意只有动作区是 8px**：`.ss-dock-row` 与 `.ss-dock-header` 的 10px 是宿主同值，不许「顺手统一」 | ✅ `tests/dock-official-css.test.ts`（含 row/header 的 10px 反向守卫） |
 | S8 | 空态 | 条目为 0 不渲染 | 同 | ✅ |
 | S9 | 单条直出 | `listVisible = rowCount === 1 \|\| expanded` | `expanded = schedules.length === 1 \|\| !collapsed` | ✅ 语义等价 |
 | S10 | 管子接缝 | attach 壳隐含"自己是最后一条 dock"（宿主 todo/goal 浮卡式、queue attach 式垫底，见 design-decisions §8.6） | 插件 order 30 排在 queue 之下 → 读**自己在栈里的位置**：`:not(:first-child)` 管子化顶边、`:not(:last-child)` 让出末位负边距，不再嗅探邻居身份（规则文本唯一事实来源 `dock-stack-contract.md` §2） | ⚠️ 判据文本已定稿并落进 `styles.ts`（design-decisions §8.7）；**未新增抄宿主的几何值**，只换了判据来源 —— §2 S1 那套 calc 与 `-9px` 原样；命中前提「`.ss-dock-root` 是 `[data-slot]` 的直接子元素」静态测不到 → 真机项见 §5 G3 |

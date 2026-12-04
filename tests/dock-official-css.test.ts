@@ -396,6 +396,82 @@ test('#228 动作按钮 hover 底包进 @media (hover: hover)，其余状态不�
   checkHoverMediaQuery(css);
 });
 
+/* ===================== 变异自证：这五条判据不是永真 ===================== */
+
+/**
+ * 内存变异自证（`docs/notes/dock-alignment.md` §8 第 7 条）。
+ *
+ * 只断言「现在全绿」证明不了什么：正则写宽了（例如 `var(--dsw-radius-sm` 后不要求逗号）时，
+ * 无论实现怎么改都绿。这里把每条修复**改回旧写法**，跑同一个判据函数，要求它当场抛错。
+ * 抛出即算通过 —— 若某次改动让判据变成永真，这一组会先红，而不是等到线上才发现。
+ *
+ * 每条变异都断言 `mutated !== css`：变异锚点没命中时（等于什么都没改）也要报出来，
+ * 否则「变异后仍然绿」会被误读成「判据有洞」。
+ */
+test('变异自证：把 #224/#226/#227/#228 的修复改回去，对应判据必须变红', () => {
+  /** 做一次替换并要求真的改到了东西。 */
+  const mutate = (from: string, to: string): string => {
+    assert.ok(
+      css.includes(from),
+      `变异锚点没命中：${from}\n（styles.ts 的写法变了，本组变异等于没做，别当成判据有洞）`,
+    );
+    const mutated = css.replace(from, to);
+    assert.notEqual(mutated, css, `变异未生效：${from} → ${to}（替换前后相同）`);
+    return mutated;
+  };
+
+  // #224：动作区改回 10px
+  const gapBack = mutate('gap: 8px; flex: none;', 'gap: 10px; flex: none;');
+  assert.throws(
+    () => {
+      const rule = parseRules(gapBack).find((r) => r.selector === '.ss-dock-actions');
+      assert.equal(norm(rule?.body ?? ''), 'display: flex; align-items: center; gap: 8px; flex: none;');
+    },
+    '#224 的判据抓不到「动作区改回 10px」',
+  );
+
+  // #225：删掉折叠头的 :disabled 规则（refresh，即「折叠头 :disabled 有且仅有 1 条且游标为 default」）
+  const disabledBack = mutate(".ss-dock-header:disabled { cursor: default; }", '');
+  assert.throws(
+    () => {
+      const hits = parseRules(disabledBack).filter((r) => r.selector === '.ss-dock-header:disabled');
+      assert.equal(hits.length, 1);
+      assert.equal(norm(hits[0]?.body ?? ''), 'cursor: default;');
+    },
+    '#225 的判据抓不到「折叠头 :disabled 被删」',
+  );
+
+  // #226：环色改回 brand-primary（填充色当焦点色）
+  const brandBack = mutate(
+    '.ss-sched-btn:focus-visible {\n  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: -2px;',
+    '.ss-sched-btn:focus-visible {\n  outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: -2px;',
+  );
+  assert.throws(() => checkFocusRings(brandBack), '#226 的判据抓不到「环色改回 brand-primary」');
+
+  // #226：宽度兜底被去掉（低代次上整条简写失效 → 没有环）
+  const widthBack = mutate('var(--dsw-focus-ring-width, 2px)', 'var(--dsw-focus-ring-width)');
+  assert.throws(() => checkFocusRings(widthBack), '#226 的判据抓不到「宽度兜底被去掉」');
+
+  // #226：offset 被统一
+  const offsetBack = mutate('outline-offset: 1px;', 'outline-offset: -2px;');
+  assert.throws(() => checkFocusRings(offsetBack), '#226 的判据抓不到「offset 被统一」');
+
+  // #227：兜底被删掉（一处）
+  const radiusBack = mutate('border-radius: var(--dsw-radius-xs, 4px);', 'border-radius: var(--dsw-radius-xs);');
+  assert.throws(() => checkRadiusFallbacks(radiusBack), '#227 的判据抓不到「兜底被删」');
+
+  // #227：兜底值写错（12px → 8px）—— 只查「有没有逗号」的断言在这里会漏
+  const wrongValue = mutate('border-radius: var(--dsw-radius-md, 12px);', 'border-radius: var(--dsw-radius-md, 8px);');
+  assert.throws(() => checkRadiusFallbacks(wrongValue), '#227 的判据抓不到「兜底值与官方 base.css 不一致」');
+
+  // #228：hover 规则挪出媒体查询
+  const hoverBack = mutate(
+    "@media (hover: hover) {\n  .ss-dock-action:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }\n}",
+    ".ss-dock-action:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }",
+  );
+  assert.throws(() => checkHoverMediaQuery(hoverBack), '#228 的判据抓不到「hover 挪出媒体查询」');
+});
+
 /**
  * 注释里出现规则文本不得让判据变绿（提取口径的守卫）。
  *
