@@ -46,7 +46,7 @@ import { DEFAULT_SMART_WINDOW } from './smart-window.js';
 import { checkKernelIdentityAtStartup } from './kernel-identity.js';
 import { createRuntimeRegistry } from './runtime-registry.js';
 import { createExpirySweeper, resolveScheduledAtFromLog } from './expiry-sweeper.js';
-import { allOwnership, listOwnershipSnapshots } from './ownership-store.js';
+import { allOwnership, getOwnership, listOwnershipSnapshots } from './ownership-store.js';
 import type { OwnedEntry } from './ownership-store.js';
 import { isDueIndex } from './due.js';
 import { isRootAgent, liveRootAgents, readDelegationDepth, readOwnEvents } from './upstream-compat.js';
@@ -914,8 +914,11 @@ export function apply(ctx: Context, config?: { maxSchedules?: number }): void {
 
   // 2. 注册 settings namespace（设置 - 插件 配置 UI）。
   // 拿住 owner scope：`applies: 'live'` 声明改动即时生效。工具/命令 handler
-  // 每次调用通过 getSettings() 按需读取——避免主动 watch 引入的一致性边界与
-  // 误同步（对齐 dsh-smooth-stream / dsh-auto-collapse 的写法）。
+  // 每次调用通过 getSettings() 按需读取。**读的是快照、不是每次现算**：0.2.0 轨道上
+  // 宿主 `describe()` 一次要遍历全部插件条目（本机实测 5.09ms/次），而一次投递要读
+  // 它 2~4 次；缓存挂在 `ctx.inject(['settings'])` 的子 fiber 闭包里，失效判据是宿主的
+  // `settings/document-updated` 事件（只认 `ENTRY_ID`），不是时间也不是主动 watch
+  // （取舍与生命周期见下面轨道 1 那段注释）。
   const startSettings: SchedulerSettings = {
     maxSchedules: startMaxSchedules,
     allowLongPrompts: false,
@@ -1010,15 +1013,24 @@ export function apply(ctx: Context, config?: { maxSchedules?: number }): void {
     //
     // 因此这一代**无需注册**：字段已在 `Config` 上声明，宿主自会渲染设置页。
     // 插件侧只需读取「当前生效配置」。但 `Config` 的默认值由 cordis 在构造时
-    // 填充，运行中热改需从 describe() 快照取——故这里订阅 document 更新事件，
-    // 把最新值同步进 `readLive`（`getSettings` 的稳定入口每次读取都走它），实现与
-    // 0.1.5 相同的 `applies: 'live'` 语义。
+    // 填充，运行中热改需从 describe() 快照取——故这里订阅 document 更新事件做**失效**，
+    // 实现与 0.1.5 相同的 `applies: 'live'` 语义。
     const forms = settingsCtx.settings as unknown as {
       describe?: (options?: { redactSecrets?: boolean }) => readonly SettingsDescriptorLike[];
       register?: unknown;
+      // 写入口只用来**探测**「这一代有没有事件源」，不调用它（见下面 canInvalidate）。
+      update?: unknown;
     };
     if (typeof provider.register !== 'function' && typeof forms.describe === 'function') {
-      const describeValue = (): SettingsRawValue | undefined => {
+      /**
+       * 未缓存时现取一次：从 describe() 快照里挑本插件那一行。
+       *
+       * 成本：宿主 `SettingsForms.describe()` 是 `configuration().flatMap(...)`，遍历
+       * 全部插件条目、每条再 `JSON.stringify([uid, schema.toJSON(), config])` 加两次
+       * `projectForm`（`dsh-settings/lib/index.js`）。本机真内核实测（0.2.2-rc.5、最小
+       * profile、13 个可配置条目）**5.09ms/次**，且随插件条目数线性增长。
+       */
+      const readDescribe = (): SettingsRawValue | undefined => {
         try {
           // entry id = profile 条目 id（`cordis.patch.yml` 的 `id: later`），
           // **不是** settings namespace（'dsh-later'）——见 dsh-settings
@@ -1031,13 +1043,73 @@ export function apply(ctx: Context, config?: { maxSchedules?: number }): void {
           return undefined;
         }
       };
-      readLive = () => readSettings(describeValue());
 
-      // 文档更新 → 重新取值（宿主在 describe 检测到变化时发该事件）。
-      settingsCtx.on('settings/document-updated', (ns: unknown) => {
-        if (ns !== ENTRY_ID && ns !== SETTINGS_NAMESPACE) return;
-        readLive = () => readSettings(describeValue());
-      });
+      /**
+       * 快照缓存（架构评审 A-2）：**失效判据是事件，不是时间**。
+       *
+       * 为什么不"每次现算"：`getSettings()` 是热路径读点。`src/runtime.ts` 一次投递读
+       * 它 2~4 次（`deliver` 读投递方式、`verifyDelivery` 读确认开关、未确认分支再读一次
+       * `onUnconfirmed`），`src/index.ts` 的工具执行也读。按上面的 5.09ms/次算，单次投递
+       * 白烧十几到二十毫秒在**同步**的 describe 上，而那些值在一次投递内不可能变。
+       * 真机上量过（同一份最小 profile、5 次命令调用）：改前 describe 5 次，缓存后 1 次。
+       *
+       * 为什么不是"主动 watch"（`:917` 旧注释担心的那条）：这里不轮询、不比较值，只挂
+       * 一个**宿主已经在发**的事件；一致性不靠猜，靠事件。旧注释的告警本身没有错，错的是
+       * 它推出的结论——「因此每次都得现算」。那个结论的真实代价就是上面 5.09ms × 3~4 次。
+       *
+       * **生命周期挂在这里**（`ctx.inject(['settings'], cb)` 的子 fiber 闭包里），不是
+       * 模块级：模块级的缓存会跨 `apply()` 存活，插件热重载/重配置之后拿到的就是上一代
+       * 实例的快照——又一个"看起来生效了"。子 fiber 随父 fiber 一起拆，缓存跟着实例一起
+       * 消失，这是要的语义。
+       */
+
+      /**
+       * 有事件源才敢缓存。
+       *
+       * `settings/document-updated` 由宿主 `describe()` 自己 emit（`dsh-settings/lib/index.js`
+       * 的 describe() 尾部：上一轮与这一轮的 raw 不同就发）。而进 describe 的入口正是
+       * `update()/mutate()/replace()`（`write()` 末尾有一句 `this.describe()`）与
+       * `app-boot/config-reload`（`invalidate()` → 微任务 describe）。所以只要这一代有写入口，
+       * 值变化就一定会带着事件到达。
+       *
+       * 探测 `update` 的存在，而不是探测事件总线：一个只给 `describe()` 的服务没有任何东西
+       * 会发那个事件，在它上面缓存 = 永久陈旧（比现状更坏）。真实宿主两代都带写入口，这条
+       * 门在真机上恒开；它挡的是"半代/测试服务只实现 describe"的形状
+       * （`tests/settings-live-binding` 的假件正是如此——它靠"改 raw 再读"立刻生效来断言热改，
+       * 而它那份服务根本不发事件）。判据是「有没有人能在值变化时通知我」，没有就退回每次
+       * 现算：宁可慢，不可陈旧。
+       */
+      const canInvalidate = typeof forms.update === 'function';
+
+      let snapshot: SettingsRawValue | undefined;
+      let hasSnapshot = false;
+      const describeValue = (): SettingsRawValue | undefined => {
+        // 没有事件源：不缓存（见 canInvalidate 的判据）。
+        if (!canInvalidate) return readDescribe();
+        if (hasSnapshot) return snapshot;
+        snapshot = readDescribe();
+        hasSnapshot = true;
+        return snapshot;
+      };
+
+      if (canInvalidate) {
+        settingsCtx.on('settings/document-updated', (ns: unknown) => {
+          /**
+           * ⚠️ **只认 `ENTRY_ID`**，不认 `SETTINGS_NAMESPACE`。
+           *
+           * 宿主 emit 的第一个参数是 **profile 条目 id**（`entry.options.id`，即 'later'），
+           * 从来不是 settings namespace（'dsh-later'）——这个事件里两者不是同义词。
+           * 旧实现在这里同时接受两个名字，看起来只是"多认一个别名"，实际是把判据从
+           * 「本条目变了」放宽成「这个插件家族的某个名字出现了」。放宽后每次宿主为任何
+           * 相关名字发事件都会打掉快照，缓存退化成"偶尔命中一次"，等于没缓存；而更坏的是
+           * 它让人误以为失效是精准的。判据越窄越好：只有本条目的事件才失效。
+           */
+          if (ns !== ENTRY_ID) return;
+          hasSnapshot = false;
+          snapshot = undefined;
+        });
+      }
+      readLive = () => readSettings(describeValue());
       return;
     }
 
@@ -1279,7 +1351,26 @@ export function apply(ctx: Context, config?: { maxSchedules?: number }): void {
           }
         })();
         if (session === undefined) return undefined;
-        const entry = listOwnershipSnapshots().find((snapshot) => snapshot.sessionId === sessionId)?.entries[scheduleId];
+        /**
+         * **只读这一条**（架构评审 A-3）：`getOwnership(sessionId, scheduleId)` 是单键读，
+         * 别写回 `listOwnershipSnapshots().find(...)`。
+         *
+         * 旧写法为回答「这一条条目的 `createdAt` 是多少」付了整个 sidecar 目录的代价
+         * （readdir + 逐文件 stat）。本机实测（261 个 sidecar 文件）：全目录扫 2.02ms/次，
+         * 单键读 0.003ms/次，约 670 倍——这是 issue #199 的同一条曲线（当年 172 倍，那时
+         * 目录里文件更少），`hasOverdueEntry` 已按那条教训改成单会话读，本处是漏掉的第二份。
+         * 代价按历史会话数线性增长，而这个函数是扫描器每轮为**每一条**缺 `scheduledAt`
+         * 的老条目调的（`earliestOf` 遍历该会话全部条目，`reschedule()` 再遍历一遍）。
+         *
+         * 为什么单读是**安全**的（口径不会分叉）：两个读法拿到的是同一份 entries——
+         * `getOwnership` 与 `listOwnershipSnapshots` 都走 `ownership-store.ts` 的
+         * `readFresh(sessionId)`（后者只是"先枚举文件名、再逐个走同一个 readFresh"）。
+         * 缓存键、损坏改名、附件收窄全在 readFresh 那一处，所以单键读不会看到一份
+         * 与全目录扫不同的 sidecar 内容，也不会漏掉"文件刚被改名/重建"这类变化。
+         * 唯一真正需要全目录的消费者是扫描器自己（它不知道有哪些会话，`snapshots()` 是
+         * 它的数据源）——那是正当的全目录读，与本处无关。
+         */
+        const entry = getOwnership(sessionId, scheduleId);
         if (entry === undefined) return undefined;
         return resolveScheduledAtFromLog(readOwnEvents(session) as never, scheduleId, entry.createdAt);
       },

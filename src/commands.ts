@@ -44,6 +44,7 @@ import {
   tr,
   tf,
 } from './schedule-parser.js';
+import { withLocaleScope } from './locale-scope.js';
 
 /**
  * 对外导出面的**保持**（拆分不动契约，只动文件）。
@@ -205,23 +206,31 @@ export function userScheduleCommands(
    */
   const t = hostDictFor(getLocale?.());
   /**
-   * 包一层 handler：进入语言作用域执行，`finally` 退出。
+   * 包一层 handler：在本次调用的语言作用域里执行。
    *
-   * 为什么在**入口**进入而不是让每个 handler 自己进：解析器（`parseScheduleInput`
-   * 及其下游 `expandOccurrences` / `resolveTarget` / `resolveChain`）也是文案来源，
-   * 它们都在 handler 内部被调用。入口进一次，整条调用链自动覆盖；逐个函数进入
-   * 则会漏掉「某条解析失败路径」，那类漏法在测试里看不出来（默认回退 zh 永远是通顺中文）。
+   * ## 为什么在**入口**进入而不是让每个 handler 自己进
+   *
+   * 解析器（`parseScheduleInput` 及其下游 `expandOccurrences` / `resolveTarget` /
+   * `resolveChain`）也是文案来源，它们都在 handler 内部被调用。入口进一次，整条调用链
+   * 自动覆盖；逐个函数进入则会漏掉「某条解析失败路径」，那类漏法在测试里看不出来
+   * （默认回退 zh 永远是通顺中文）。
+   *
+   * ## 为什么这里**不能**再写成 `try { await handler } finally { exit() }`
+   *
+   * 那是上一版的写法，也是架构评审 A-1 的那条缺陷。宿主的 `CommandService.execute`
+   * 逐调用独立 `await`，两个标签页同时发 `/later` 就是真并发：A 压 en → 挂在某个
+   * `await` 上 → B 压 zh → A 恢复后读到 B 的 zh。回执语言随机跳、不报错。
+   *
+   * `withLocaleScope` 用 `AsyncLocalStorage.run`，作用域边界与 body 的**调用边界**
+   * 重合，而不是与 promise 的落定边界重合：这里 `return` 出去之后作用域已退出，但
+   * 那条异步链上仍在跑的代码各自带着自己的语言。所以下面**没有** try/finally，
+   * 也不许有人把它「补」回来——补回来就退回串味。
    */
   const withLocale = (
     handler: (invocation: CommandInvocation) => Promise<CommandResult>,
-  ) => async (invocation: CommandInvocation): Promise<CommandResult> => {
-    const exit = enterCommandLocale(getLocale?.());
-    try {
-      return await handler(invocation);
-    } finally {
-      exit();
-    }
-  };
+  ): ((invocation: CommandInvocation) => Promise<CommandResult>) =>
+    (invocation) => withLocaleScope(getLocale?.(), () => handler(invocation));
+
   const resolveSettings = (): { maxSchedules: number; limits: PromptLimits; advancedSyntax: boolean } => {
     if (typeof getSettings === 'function') {
       const value = getSettings();

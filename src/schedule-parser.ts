@@ -20,9 +20,9 @@
  * import 解析器，这条边就成了真环，届时该把那两个符号挪到 `time-utils` / `domain`。
  *
  * **不** import `commands.ts` —— 那个方向必然成环（命令层要 import 解析器）。语言作用域
- * 栈因此也住在这一侧：它是解析器与回执共用的同步状态，见下方 `localeStack` 的注释。
- * 命令层从本模块 import `tr` / `tf` / `activeLocale` 渲染自己的回执，于是
- * 「文案从哪张字典取」只有一份实现。
+ * 也不是本模块私有的状态：实现住在 `locale-scope.ts`，与 `user-tools.ts` 共用同一份，
+ * 见下方那段注释。命令层从本模块 import `tr` / `tf` / `activeLocale` 渲染自己的回执，
+ * 于是「文案从哪张字典取」只有一份实现。
  *
  * @module dsh-later/schedule-parser
  */
@@ -36,58 +36,43 @@ import type { TimeWords } from './time-words.js';
 import { MAX_AFTER_SECONDS } from './due.js';
 import type { HostUIKey } from './locales/host.js';
 import { isLocaleId } from './locales/locale-id.js';
+import {
+  currentLocale,
+  enterLocale,
+  resetLocaleScopeForTest,
+} from './locale-scope.js';
 
 /**
- * 命令面的活动语言作用域。
+ * 本模块读语言的入口：实现住在 `locale-scope.ts`，与 `user-tools.ts` **同一份**。
  *
- * ## 为什么与 `user-tools.ts` 用同一套「栈 + 活动作用域」而不是加形参
+ * ## 为什么曾有两套栈，以及为什么那样是错的
  *
- * 命令面的中文散在三层：命令工厂（handler 回执）、解析器（`parseScheduleInput` 等
- * 同步纯函数）、以及它们调用到的 `expandOccurrences` / `resolveTarget` / `resolveChain`。
- * 给每层加一个 locale 形参意味着改十几个签名，且**可选形参会静默失效**——某个层忘了
- * 透传就悄悄退回中文，正是本轮要修的缺陷。作用域是压栈的，一次进入覆盖整条调用链，
- * 不需要逐层透传。
+ * 这里原先有一个私有 `localeStack`，`user-tools.ts` 另有一个 `hostLocaleStack`，
+ * 两个模块各持一份「活动语言」。当时的理由是「避免反向 import / 各持一份责任边界清楚」，
+ * 那个理由只说对了一半：**责任边界清楚 ≠ 状态可以有两份**。同一个进程里，「命令面读到
+ * 的 en」与「工具面读到的 zh」可以并存，而两边的回执都按各自那份渲染——用户看到的是
+ * 一段英文里夹一句中文，且没有任何断言会红。
  *
- * ## 为什么这里不复用 `user-tools.ts` 的 `enterHostLocale`
+ * 更贵的是它掩盖了并发缺陷：栈只能回答「此刻谁在最上面」，回答不了「这次调用属于哪种
+ * 语言」。两个标签页同时发 `/later` 时，A 压 en、挂起、B 压 zh、A 恢复后读到 B 的 zh，
+ * 回执语言随机跳。现在语言由 `AsyncLocalStorage` 按**异步调用链**保存，这两个问题在
+ * 实现层面一起消失。
  *
- * 那个栈是 `user-tools.ts` 的私有状态，而本模块的**解析函数是导出的**，被
- * `tests/occurrences.test.mjs` 等直接以 `(raw, now, tz)` 调用（不进入任何作用域）。
- * 两模块各持一个栈，语义都是「无作用域 ⇒ zh」，互不干扰；反过来把 commands 的
- * 作用域压到 user-tools 的栈上，会让「命令层包工具层」时内层读到的是外层强加的
- * 语言，遮蔽 user-tools 自己按 locale 服务取值的路径。各自持有、各自由入口进入，
- * 责任边界清楚。
+ * ## 为什么解析器这边不需要自己「进入作用域」
  *
- * ⚠️ 所有路径都是**同步**的（不 await 跨作用域），所以裸栈就够，不需要
- * AsyncLocalStorage。handler 里 `await` 之前的解析与之后的回执都在同一个
- * `try/finally` 内，`finally` 弹出的是自己压的那一层。
+ * `parseScheduleInput` 的 `options.locale` 仍然会进入作用域（它可以从工具/测试直接调用，
+ * 那里没有外层作用域），这个入口保留原样。而 `parseScheduleSpec` 依赖**调用方**已经
+ * 进好作用域：它是旧调用方的兼容面，自己没有任何 locale 形参，凭空选一门语言反而会
+ * 遮蔽外层（旧实现正是踩了这个：词表回退 zh、回执读外层，于是 de 作用域下 `morgen 9 Uhr`
+ * 被中文词表拒掉，再回一句举着德语示例的「格式不认识」）。
+ *
+ * ⚠️ `tr()` / `tf()` / `activeLocale()` 只在**同步**段里读：作用域随异步链走，跨 `await`
+ * 不会串味，但把「此刻语言」存进变量再跨 await 使用，读到的是那次调用自己的语言——
+ * 正确，只是没有额外收益。回执要跨异步边界时，走 `withLocaleScope` 钉住的字典。
  */
-let localeStack: string[] = [];
-
-/** 当前活动作用域的语言 id；无作用域返回 undefined（调用方据此回退 zh）。 */
-export function currentCommandLocale(): string | undefined {
-  return localeStack.length > 0 ? localeStack[localeStack.length - 1] : undefined;
-}
-
-/**
- * 进入一个语言作用域，返回退出函数（幂等）。
- *
- * 用法：`const exit = enterCommandLocale(getLocale()); try { … } finally { exit(); }`
- * @param locale - 宿主 locale 服务的 active id；未收录或 `undefined` 一律按 zh。
- */
-export function enterCommandLocale(locale: string | undefined): () => void {
-  localeStack.push(locale ?? 'zh');
-  let popped = false;
-  return () => {
-    if (popped) return;
-    popped = true;
-    localeStack.pop();
-  };
-}
-
-/** 清空作用域栈（仅供测试在用例之间复位，避免异常用例把语言泄漏给下一条）。 */
-export function resetCommandLocaleForTest(): void {
-  localeStack = [];
-}
+export const currentCommandLocale = currentLocale;
+export const enterCommandLocale = enterLocale;
+export const resetCommandLocaleForTest = resetLocaleScopeForTest;
 
 /**
  * 当前作用域下**已校验**的语言 id。
@@ -1071,13 +1056,13 @@ export function parseScheduleInput(
   /**
    * 传了 `options.locale` 就**进入语言作用域**，让函数体里所有 `tr()` / `tf()` 用对语言。
    *
-   * 为什么需要这一步：本函数里几十处错误回执都走 `tr()`，而 `tr()` 读的是作用域栈，
-   * 不是 `options.locale`。命令 handler 那侧有 `withLocale` 包着所以没问题，但
-   * **从工具或测试直接调本函数**时栈是空的 ⇒ 回退中文，于是传了 `locale: 'de'`
+   * 为什么需要这一步：本函数里几十处错误回执都走 `tr()`，而 `tr()` 读的是**当前作用域**，
+   * 不是 `options.locale` 这个形参。命令 handler 那侧有 `withLocale` 包着所以没问题，但
+   * **从工具或测试直接调本函数**时作用域是空的 ⇒ 回退中文，于是传了 `locale: 'de'`
    * 仍然吐中文提示。这里补上，作用域与 `options.locale` 就一致了。
    *
    * 用 `try/finally` 还原：本函数可重入（`parseScheduleSpec` 也会调解析逻辑），
-   * 漏弹栈会让后续调用带着上一个语言的残留。
+   * 漏退出会让后续调用带着上一次的语言。
    */
   const exitLocale = options.locale === undefined ? undefined : enterCommandLocale(options.locale);
   try {
@@ -1216,7 +1201,7 @@ export function parseScheduleSpec(spec: string, now: number, timeZone: string): 
   const s = normalizeInput(spec);
   // ⚠️ 词表必须与回执走同一个语言作用域。
   //
-  // 旧实现这里是 `matchTimeExpr(s)`，词表回退 zh，而错误回执 `tr()` 读作用域栈 ——
+  // 旧实现这里是 `matchTimeExpr(s)`，词表回退 zh，而错误回执 `tr()` 读当前作用域 ——
   // 于是 de 作用域下 `morgen 9 Uhr` 被 zh 词表拒掉，再回一句**德语**的
   // `parseUnrecognizedSpec`。那句德语提示里列的示例（`in 30 Minuten`、`morgen 9 Uhr`）
   // 恰恰是解析器自己在那个作用域下不认的：提示承诺了做不到的写法。

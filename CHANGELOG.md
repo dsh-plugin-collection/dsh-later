@@ -201,6 +201,46 @@
   每发一版不再固定红一条。
 - **chore** 抽 `scripts/lib/playwright-loader.mjs` 统一 playwright 解析；删掉全仓零引用的
   `verify-clock-progress.mjs`；`build-artifact-shape` 去掉被共享夹具替掉的未用导入。
+- **fix** **两个标签页同时发 `/later` 时，回执可能变成对方那种语言**（架构评审 A-1）。命令面与工具面
+  各自维护一份语言栈，而判据是「此刻栈顶是什么」——宿主的 `CommandService.execute` 逐调用独立
+  `await`，于是 A 压 en → 挂起 → B 压 zh → A 恢复后读到 B 的 zh。回执语言随机跳、不报错。
+  根因是用**进程级栈**表达「这次调用属于哪种语言」：栈只能回答「此刻谁在最上面」，回答不了
+  「哪一次调用」。现在合并成一份作用域（`src/locale-scope.ts`），改用 `AsyncLocalStorage` 按异步
+  调用链保存，链与链之间互不可见；顺带消掉同进程里「命令面英文、工具面中文」的分叉。
+  导出面逐项不变（`enterCommandLocale` / `currentHostLocale` 等旧名字原样再导出）。
+
+- **perf** **settings 读取从「每次现算」改成「快照 + 事件失效」**（架构评审 A-2）。`getSettings()` 是
+  热路径读点，一次投递读 2~4 次，而每次读都要走宿主的 `settings.describe()` —— 它遍历**全部**插件
+  条目、每条再序列化一次 schema 并投影两次表单。真内核实测（0.2.2-rc.5、13 个可配置条目）
+  **5.09 ms/次**，等于单次投递白烧 10~24 ms 的同步 IO。缓存后同场景 describe 调用从 5 次降到 1 次。
+  失效判据是**事件**（`settings/document-updated` 命中本插件条目 id），不是时间；没有写入口、
+  因而不会发这个事件的服务上**不缓存**（宁可慢，不可陈旧）。缓存挂在 settings 子 fiber 闭包里，
+  热重载后不会拿到上一代实例的快照。
+
+- **perf** **回算老条目的到期时刻不再枚举整个 sidecar 目录**（架构评审 A-3，`#199` 的同一条曲线漏掉的
+  第二份实现）。`resolveScheduledAt` 只为读**一条**条目的 `createdAt` 就调 `listOwnershipSnapshots()`；
+  实测（261 个 sidecar 文件）全目录扫 **2.02 ms/次** vs 单键读 **0.003 ms/次**，约 670 倍，而扫描器
+  每轮为每一条缺时刻的老条目都会调它。现在走 `getOwnership` 单键读，两个读法共用同一个
+  `readFresh` 缓存，口径不会分叉。
+
+- **fix** **本地暂存的「已同步」判据把 prompt 文本当身份，会静默删掉还在等重投的提醒**。用户建了两条
+  同名的「喝水」（+30m 与 +2h），前者被投影看见后，后者也被判已同步而从 localStorage 删除。
+  理想判据是创建回执里的 schedule id，但宿主没有这条通道（`normalizeResult` 只保留
+  `{kind, text, sourceEventSeq}`，更上游的 session-controller 还把整个结果压成 `{matched}`），
+  所以改成从载荷反推：`at` 类按 `epochFromLocal` 算出与宿主逐位相同的瞬时做精确比对，`after` 类
+  给单边下界 + 10 秒容差（吸收浏览器与宿主进程的时钟偏差），并加一对一配对防止一条投影项批量清掉
+  多条暂存。错判方向刻意偏向「保留」：误留不丢数据，误清才静默丢失。残留失效面（同 prompt +
+  同 `after_seconds`）写在源码注释里，没有假装解决。
+
+- **docs** **三份「改代码前先看」的入口文档与代码对齐**（架构评审 B-8）。`architecture.md` 的目录树
+  当时只列了 30 个模块而 `src/` 已有 89 个源文件；`03-api-reference.md` 里 `nextCustomTarget` /
+  `toUtcString` 两个函数**从未落地**、`nextSmartTarget` 的签名少了 `timeZone`、ID 分配还写着旧版的
+  递增序号；`02-data-model.md` 把持久化路径写成 `events.jsonl`（真实布局是
+  `session.v<N>.jsonl.zstd`，当前格式版本 4），而所有权/暂停留档走 sidecar
+  `plugin-state/later/<sessionId>.json`、投影 `stateVersion` 已到 5 —— 这三件事一个字都没写。
+  现在按源码取证逐条改正，并新增 `tests/docs-architecture-tree.test.ts`：树里每个路径都必须真实存在，
+  `src/` 下每个源文件也必须在树里被提到，六个职责分组标题缺一不可。这条守卫在四条分支合并时
+  立刻抓到了本次新增的 `src/locale-scope.ts` 没补树 —— 它挡的正是「漂移本身」。
 
 
 ## 1.15.1-beta.0 — 2026-11-26
