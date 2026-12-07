@@ -52,15 +52,26 @@ function literalsOf(declaration: any, label: any) {
   return new Set(codes);
 }
 
-/** 本插件源码里的 UserScheduleErrorCode 联合（源码是事实来源，不读 lib/）。 */
+/**
+ * 本插件源码里的 UserScheduleErrorCode 联合（源码是事实来源，不读 lib/）。
+ *
+ * 读取路径跟着**定义**走：2026-12 拆分把错误面整体搬进 `src/user-errors.ts`，
+ * 联合现在声明在那里。**导出面没有变**——`src/user-tools.ts` 仍以
+ * `export type { UserScheduleErrorCode } from './user-errors.js'` 再导出，
+ * `lib/types/user-tools.d.ts` 的名字与既有 import 路径逐字不变；
+ * 变的只是这条源码护栏去哪儿读字面量。
+ *
+ * 不去读 `user-tools.ts` 的那行再导出：那里没有一个码的字面量，
+ * 判据会退化成「名字出现过就算超集」——比原来更松，那才是真丢护栏。
+ */
 function pluginCodes() {
-  const file = resolve(root, 'src/user-tools.ts');
+  const file = resolve(root, 'src/user-errors.ts');
   const source = readFileSync(file, 'utf8');
   const start = source.indexOf('export type UserScheduleErrorCode =');
-  assert.notEqual(start, -1, 'src/user-tools.ts 里找不到 `export type UserScheduleErrorCode =`');
+  assert.notEqual(start, -1, 'src/user-errors.ts 里找不到 `export type UserScheduleErrorCode =`');
   const end = source.indexOf(';', start);
   assert.notEqual(end, -1, '`UserScheduleErrorCode` 联合未以 `;` 收尾');
-  return literalsOf(source.slice(start, end), 'src/user-tools.ts 的 UserScheduleErrorCode');
+  return literalsOf(source.slice(start, end), 'src/user-errors.ts 的 UserScheduleErrorCode');
 }
 
 /** 定位实际安装的 dsh-schedule 里承载 ScheduleInputError 的类型声明文件。 */
@@ -288,7 +299,7 @@ test('UserScheduleErrorCode 是上游 ScheduleInputError.code 的超集（#54）
     missing,
     [],
     `本插件 UserScheduleErrorCode 缺少上游 code：${missing.join(', ')}。` +
-      '请在 src/user-tools.ts 的联合里追加，并在 src/locales/host.ts 的 zh/en 字典补 err* 文案。',
+      '请在 src/user-errors.ts 的联合里追加，并在 src/locales/host.ts 的 zh/en 字典补 err* 文案。',
   );
 });
 

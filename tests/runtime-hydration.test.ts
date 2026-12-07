@@ -21,6 +21,34 @@ const dock = readFileSync(new URL('../src/client/components/ScheduleDock.tsx', i
 const readDict = readFileSync(new URL('../src/locales/host.ts', import.meta.url), 'utf8');
 
 /** 取锚点后的源码片段。 */
+/**
+ * 从 `marker` 切到**下一处顶格声明**为止（按缩进层次判定，不看字符数）。
+ *
+ * @param source - 源码全文。
+ * @param marker - 起始锚点（必须唯一且出现在真实代码里，不要写进注释）。
+ * @returns 从锚点到下一个同层声明之前的片段。
+ */
+function sliceToNextStatement(source: string, marker: string): string {
+  const index = source.indexOf(marker);
+  assert.notEqual(index, -1, `源码里找不到锚点：${marker}`);
+  const indent = (source.slice(source.lastIndexOf('\n', index) + 1).match(/^\s*/) ?? [''])[0].length;
+  let cursor = source.indexOf('\n', index);
+  while (cursor !== -1) {
+    const lineStart = cursor + 1;
+    const line = source.slice(lineStart, source.indexOf('\n', lineStart) === -1
+      ? source.length
+      : source.indexOf('\n', lineStart));
+    // 顶格（缩进 ≤ 锚点所在行）且不是纯注释/空行 ⇒ 视为下一条语句的开始
+    const lineIndent = (line.match(/^\s*/) ?? [''])[0].length;
+    const trimmed = line.trim();
+    if (trimmed.length > 0 && lineIndent <= indent && !trimmed.startsWith('//') && !trimmed.startsWith('*')) {
+      return source.slice(index, lineStart);
+    }
+    cursor = source.indexOf('\n', lineStart);
+  }
+  return source.slice(index);
+}
+
 function sliceAround(source: string, marker: string, span = 1200): string {
   const index = source.indexOf(marker);
   assert.notEqual(index, -1, `源码里找不到锚点：${marker}`);
@@ -35,7 +63,18 @@ test('apply 末尾必须水合既有 root agent（重载后唯一的补挂机会
 });
 
 test('agent/created 只做委托，不得在入口里内联构造 runtime', () => {
-  const handler = sliceAround(host, "ctx.on('agent/created'", 400);
+  /**
+   * 判据原先是 `sliceAround(host, "ctx.on('agent/created'", 400)`：固定 400 字符窗口。
+   *
+   * 那是**距离启发式**，与它要守的东西没有语义关系。实测代价：运维给 `apply()` 开头补了
+   * 十行注释（讲 `stopping` 复位的真实作用点），窗口当场被注释吃掉，`runtimeRegistry.mount`
+   * 落到第 401 个字符之外 —— 用例变红，而代码一行都没错。这类红只能靠"把注释压短"来消，
+   * 等于让文档给测试让路，方向反了。
+   *
+   * 换成**按语法边界切片**：从这个 `on` 订阅的起点，切到下一处顶格声明（`const` /
+   * `function` / `let` / `ctx.` 等）为止。切片范围因此由代码结构决定，注释多几行不影响判据。
+   */
+  const handler = sliceToNextStatement(host, "ctx.on('agent/created'");
   assert.match(handler, /runtimeRegistry\.mount\(agent\)/, 'created 必须委托 runtimeRegistry.mount');
 
   // 唯一构造点应在注册表的 create 回调里；入口其他地方不得再 new。

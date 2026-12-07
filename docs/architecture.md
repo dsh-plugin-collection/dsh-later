@@ -68,7 +68,11 @@ dsh-later/
 │   ├── ── 宿主入口 ──
 │   │   ├── src/index.ts                            # 装配：投影 / 命令 / 用户工具 / skill / 调度器 / 扫描器
 │   │   ├── src/domain.ts                           # 领域类型、事件荷载、投影键与 settings 命名空间的扩展声明
-│   │   ├── src/user-tools.ts                       # 用户工具的校验、串行事务、fold 与回执渲染
+│   │   ├── src/user-tools.ts                       # 用户工具入口层：六个工具实现 + 语言作用域 + 对外再导出面
+│   │   ├── src/user-errors.ts                      # 闭包错误面：错误码联合、稳定错误值、id 判据、上游错误本地化
+│   │   ├── src/prompt-limits.ts                    # 入参校验层：字符上限策略与 create 的三选一/时区/at 归一化
+│   │   ├── src/user-folds.ts                       # 折叠层：schedule/change 与所有权/投递的 fold、fold 缓存
+│   │   ├── src/user-persistence.ts                 # 持久化层：per-agent 串行事务、append/flush/补偿、wire 视图序列化
 │   │   ├── src/strings.ts                          # 宿主文案的对外符号面（字典本体在 src/locales/host.ts）
 │   │   ├── src/skill.ts                            # 随包 SKILL.md 的 skill provider（读盘失败只降级不抛）
 │   │   └── src/later-message-source.ts             # /later 代发消息的来源标记（host 写、client 读）

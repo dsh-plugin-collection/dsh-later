@@ -42,7 +42,18 @@ const read = (rel) => readFileSync(new URL(`../src/${rel}`, import.meta.url), 'u
 
 const component = read('client/components/ScheduleDock.tsx');
 const styles = read('client/styles.ts');
-const userTools = read('user-tools.ts');
+/**
+ * `ScheduleRecordView` 与 `serializeScheduleView` 的**源码落点**。
+ *
+ * 原本两者都在 `src/user-tools.ts`，判据直接读那一个文件。2026-12 拆分把
+ * 「wire 视图序列化」整块搬进 `src/user-persistence.ts`，于是读取路径跟着符号走：
+ * 断言（"类型声明的每个成员都必须被序列化器输出"）**一个字没改**，
+ * 它守的仍是「两个手写形状不许各改各的」——只是现在从新模块里对比。
+ *
+ * 为什么不去 `user-tools.ts` 里读那两条 `export … from` 再门面比对：那里只有转发，
+ * 拿不到类型体与函数体，判据会退化成「名字出现了就算过」——比原来更松。
+ */
+const userPersistence = read('user-persistence.ts');
 const runtime = read('runtime.ts');
 const projection = read('projection.ts');
 const domain = read('domain.ts');
@@ -292,12 +303,12 @@ test('wire 的附件与 sidecar 经 sanitize 后的结果逐块一致（#39-7 ·
 });
 
 test('ScheduleRecordView 的每个成员都必须被 serializeScheduleView 输出（#39-7 · 分叉的机制根因）', () => {
-  const typeBody = /export type ScheduleRecordView = \{([\s\S]*?)\n\};/.exec(userTools);
+  const typeBody = /export type ScheduleRecordView = \{([\s\S]*?)\n\};/.exec(userPersistence);
   assert.ok(typeBody, '找不到 ScheduleRecordView');
   const declared = [...typeBody[1].matchAll(/^\s*readonly ([a-z_]+)\??:/gm)].map((m) => m[1]);
   assert.ok(declared.length >= 5, `夹具解析到的成员数异常：${declared.join(',')}`);
 
-  const fn = sliceFrom(userTools, 'export function serializeScheduleView(', 'serializeScheduleView');
+  const fn = sliceFrom(userPersistence, 'export function serializeScheduleView(', 'serializeScheduleView');
   // **必须先剥注释**：`delivery_mode` 前面压着一段三行 `//` 注释，直接按「逗号后接键名」
   // 匹配会被注释切断，把已输出的字段误报成漂移（我第一版就是这么假红了一次）。
   const code = fn.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
@@ -319,7 +330,8 @@ test('两个手写类型互不同步：list 面当前不输出附件，wire 面�
   // ScheduleRecordView（agent 面）与 UserScheduleWireItem（GUI 面）是**两个独立手写
   // 类型**，一侧加字段不会传导到另一侧。本仓 host↔client 一直是这个惯例，但正因为
   // 如此，"agent 侧早就有附件"这类直觉推断会错——#39 的初版前提就是这么错的。
-  assert.doesNotMatch(userTools, /import[^;]*UserScheduleWireItem[^;]*from/, '两面刻意不共用类型');
+  // 读取点跟着符号走：`ScheduleRecordView` 现在住在 `src/user-persistence.ts`。
+  assert.doesNotMatch(userPersistence, /import[^;]*UserScheduleWireItem[^;]*from/, '两面刻意不共用类型');
 
   const row = serializeScheduleView({
     id: 's-1', kind: 'after', prompt: 'p', afterSeconds: 60,

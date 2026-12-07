@@ -22,12 +22,16 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { parseScheduleInput } from '../lib/commands.js';
+import { existsSync } from 'node:fs';
+import { compileClientModule, findNode, makeHostRequire } from './helpers/settings-render-harness.ts';
 
 const LA = 'America/Los_Angeles';
+
+/** esbuild 不在时跳过真渲染那一条（本机与 CI 装了 devDependencies 就跑）。 */
+const skip = existsSync(new URL('../node_modules/esbuild', import.meta.url).pathname)
+  ? false
+  : 'node_modules/esbuild 不在';
 
 /** 某时区某 epoch 的本地日期（`YYYY-MM-DD`），用于断言「用户看到的是哪一天」。 */
 function localDate(epoch: any, timeZone: any) {
@@ -104,16 +108,91 @@ test('回归：秋季回拨日（25 小时）也不偏移', () => {
  * `now + n*24h`。解析器改对了、面板没改，用户会看到两个入口给出不同的日期——而这种
  * 不一致比两边都错更难发现（各自都"看起来对"）。
  *
- * 判据是结构性的且**只看行为面**：面板那份函数不导出，所以这里断言的是源码里
- * 不再出现 `dayOffset * 24 * 3600 * 1000` 这种毫秒乘法，且确实调用了共享的日历工具。
+ * ## 判据为什么从「读源码找 `addLocalDays`」改成「真的点一次芯片」
+ *
+ * 原判据是 `readFileSync('SchedPanel.tsx')` + 两条正则：不许出现
+ * `dayOffset * 24 * 3600`，必须出现 `addLocalDays(`。它钉住的是**实现选用了哪个工具**，
+ * 而不是**用户拿到的日期**：换成 `new Date(date + n*86400000)` 这种同样错误但正则认不出的
+ * 写法，或者把 `addLocalDays` 改名成 `shiftLocalDate`，断言立刻红（前者该红、后者不该）。
+ * 更根本的是——它证明不了「面板算出来的日期对不对」，只证明「源码里有没有某个词」。
+ *
+ * 现在起一份真渲染：esbuild 现场编译 `SchedPanel.tsx`，mini React 渲染，把时钟冻在春令时
+ * 前夜，点「明天 09:00」芯片再点确认，读 `onCreate` 收到的 `at.date`。判据与上面解析器那
+ * 几条完全同口径：**用户最终被排到哪一天**。这样 DST 边界的两侧（春令时 23 小时、秋季
+ * 回拨 25 小时）都在同一个判据下，不再需要一份「源码里出现过什么函数名」的代理指标。
  */
-test('面板：日期由共享的日历加法来算，不再用 now + n*24h', () => {
-  const panel = readFileSync(
-    path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'src/client/components/SchedPanel.tsx'),
-    'utf8',
-  );
-  // 剥注释后看代码体：注释里提到旧写法是合理的（甚至是有价值的），不该判红。
-  const code = panel.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
-  assert.ok(!/dayOffset\s*\*\s*24\s*\*\s*3600/.test(code), '面板不得再用 dayOffset * 24 * 3600s 求日期');
-  assert.match(code, /addLocalDays\(/, '面板的「第 N 天」必须走 addLocalDays');
+test('面板的「明天」芯片落在次日本地日期（真渲染，不是读源码）', { skip }, async () => {
+  const hostRequire = makeHostRequire();
+  const panelMod = await compileClientModule('client/components/SchedPanel.tsx', hostRequire);
+  const react = hostRequire('react');
+
+  /**
+   * 在指定时刻渲染面板、点「明天」芯片、点确认，返回它交给宿主的目标。
+   *
+   * `SchedPanel` 里有一枚每秒 tick 的 `useNow`，mini React 的 effect 会真的把
+   * `setInterval` 挂到进程上——本测只关心日期，换掉定时器免得进程退不出去。
+   */
+  async function tomorrowTargetAt(nowEpoch: number) {
+    const realNow = Date.now;
+    const realSetInterval = globalThis.setInterval;
+    const realClearInterval = globalThis.clearInterval;
+    Date.now = () => nowEpoch;
+    globalThis.setInterval = (() => 0) as unknown as typeof setInterval;
+    globalThis.clearInterval = (() => undefined) as unknown as typeof clearInterval;
+    try {
+      const created: Array<{ at?: { date?: string; time?: string; time_zone?: string } }> = [];
+      const t = new Proxy({}, { get: (_target, key) => String(key) });
+      const view = (react as any).__mount(
+        (react as any).createElement((panelMod as any).SchedPanel, {
+          defaultPrompt: '开会',
+          schedules: [],
+          timeZone: LA,
+          busy: false,
+          t,
+          lang: 'zh',
+          onClose: () => undefined,
+          onCreate: async (payload: { at?: { date?: string } }) => {
+            created.push(payload);
+          },
+          onDelete: () => undefined,
+          bottom: 40,
+          smartWindow: { workStart: '09:00', workEnd: '18:00', lunchStart: '12:00', lunchEnd: '14:00', eveningEnd: '22:00' },
+        }),
+      );
+      // 芯片文案的前缀是字典里的 `tomorrow`；本测把 t 换成「键名即文案」，
+      // 所以直接找那一枚标签以 tomorrow 开头的芯片。
+      const chips: any[] = [];
+      const walk = (node: any): void => {
+        if (node === null || typeof node !== 'object') return;
+        if (String(node.props?.className ?? '').includes('ss-quick-chip')) chips.push(node);
+        for (const child of node.children ?? []) walk(child);
+      };
+      walk(view.tree);
+      const chip = chips.find((node) => String(node.children?.[0] ?? '').startsWith('tomorrow'));
+      assert.ok(chip !== undefined, '面板应渲染「明天」芯片');
+      chip.props.onClick();
+      const confirm = findNode(view.tree, (node: any) => node.props?.className === 'ss-confirm');
+      assert.ok(confirm !== null, '面板应渲染确认按钮');
+      (confirm as any).props.onClick();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      return created[0]?.at;
+    } finally {
+      Date.now = realNow;
+      globalThis.setInterval = realSetInterval;
+      globalThis.clearInterval = realClearInterval;
+    }
+  }
+
+  // 春令时前夜（本地 2026-03-07 23:30 PST）：那天只有 23 小时，
+  // `now + 24h` 会把「明天」算成 3/9。
+  const springEve = Date.parse('2026-03-08T07:30:00.000Z');
+  const spring = await tomorrowTargetAt(springEve);
+  assert.equal(spring?.date, '2026-03-08', `春令时前夜点「明天」应排到 3/8，实际 ${spring?.date}（= 又算成后天了）`);
+  assert.equal(spring?.time, '09:00:00', '时刻应是 workStart 且已补齐秒（面板与守门人共用同一份文法）');
+  assert.equal(spring?.time_zone, LA);
+
+  // 秋季回拨日（25 小时）同理：前夜写「明天」必须落在 11/1，不是 11/2。
+  const fallEve = Date.parse('2026-11-01T06:30:00.000Z');
+  const fall = await tomorrowTargetAt(fallEve);
+  assert.equal(fall?.date, '2026-11-01', `回拨日前夜点「明天」应排到 11/1，实际 ${fall?.date}`);
 });

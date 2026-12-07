@@ -24,7 +24,13 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { compileClientModule, findNode, makeHostRequire } from './helpers/settings-render-harness.ts';
+
+/** esbuild 不在时跳过真渲染那一条。 */
+const skip = existsSync(new URL('../node_modules/esbuild', import.meta.url).pathname)
+  ? false
+  : 'node_modules/esbuild 不在';
 
 // 字典搬家后读真实落点：客户端 UI 文案在 `src/client/locales/ui.ts`
 // （`src/client/strings.ts` 现在只剩 CLIENT_ERR 令牌，没有字典字面量可抓）。
@@ -77,16 +83,63 @@ for (const [locale, dict] of Object.entries(dicts)) {
   });
 }
 
-test('#141 面板把「校验当场」的 maxChars 同时用于比较与文案，接线不可拆', () => {
-  // 校验行与文案行读同一个变量——这条正则同时锁住两点：maxChars 的取值式
-  // （实时 prop ?? 兜底 1000）没有漂移、format 传的就是这个变量而不是别的常数。
-  assert.match(
-    panelSrc,
-    /const maxChars = promptLimits\?\.maxChars \?\? 1000;[\s\S]{0,160}?if \(text\.length > maxChars\)[\s\S]{0,160}?setError\(format\(t\.errPromptTooLong, \{ maxChars \}\)\)/,
-    '超长分支必须是 setError(format(t.errPromptTooLong, { maxChars }))，且 maxChars 与比较用的是同一个',
-  );
-  // 回归锁：不允许退回「直接取模板」（会把 {maxChars} 原样渲染给用户）或写死数字。
-  assert.doesNotMatch(panelSrc, /setError\(t\.errPromptTooLong\)/, '不得把未插值的模板直接 setError');
+test('#141 面板的校验与文案共用同一个实时上限（真渲染出错误文案）', { skip }, async () => {
+  // 判据从「源码里有一行形如 `const maxChars = …; if (> maxChars) setError(format(…, { maxChars }))`」
+  // 改成「真点一次确认，看错误文案报的是哪个数」。前者钉住的是写法：把 maxChars 改名、
+  // 把 `?? 1000` 抽成常量、把 setError 拆成两行都会让正则红，而文案行为一点没变。
+  // 后者只看用户读到的那句话——这正是 issue #141 缺陷的现场（比较用实时值、文案写死 1000）。
+  const realNow = Date.now;
+  const realSetInterval = globalThis.setInterval;
+  const realClearInterval = globalThis.clearInterval;
+  // 冻在 2026-10-13 14:00（上海）：确认后目标时刻落在未来，不会先撞上「时刻已过」分支。
+  Date.now = () => Date.parse('2026-10-13T06:00:00.000Z');
+  globalThis.setInterval = (() => 0) as unknown as typeof setInterval;
+  globalThis.clearInterval = (() => undefined) as unknown as typeof clearInterval;
+  try {
+    /**
+     * 渲染面板、输入一段超过上限的正文、点确认，返回它弹出的错误文案。
+     * `promptLimits` 缺省时面板按 1000 兜底——那一档也要如实报 1000。
+     */
+    const errorFor = async (maxChars: number | undefined): Promise<string | null> => {
+      const hostRequire = makeHostRequire();
+      const panelMod = await compileClientModule('client/components/SchedPanel.tsx', hostRequire);
+      const react = hostRequire('react');
+      const limits = maxChars === undefined ? undefined : { maxChars, allowLong: true };
+      const view = (react as any).__mount(
+        (react as any).createElement((panelMod as any).SchedPanel, {
+          // 正文长度大于任何一档上限：无论传 10000、1000 还是 250，都会走进超长分支。
+          defaultPrompt: 'x'.repeat(12000),
+          schedules: [],
+          timeZone: 'Asia/Shanghai',
+          busy: false,
+          t: (dicts as any).zh,
+          lang: 'zh',
+          onClose: () => undefined,
+          onCreate: async () => undefined,
+          onDelete: () => undefined,
+          bottom: 40,
+          promptLimits: limits,
+        }),
+      );
+      const confirm = findNode(view.tree, (node: any) => node.props?.className === 'ss-confirm');
+      assert.ok(confirm !== null, '面板应渲染确认按钮');
+      (confirm as any).props.onClick();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const alert = findNode(view.tree, (node: any) => node.props?.role === 'alert');
+      return alert === null ? null : String((alert as any).children?.[0] ?? '');
+    };
+
+    // issue 场景：上限设成 10000、输入 12000 字符 → 文案必须报 10000，而不是写死的 1000。
+    assert.match((await errorFor(10000)) ?? '', /10000/, '面板必须报出校验当场的实际上限 10000');
+    // 兜底档：promptLimits 缺席时校验用 1000，文案也就说 1000，两边一致。
+    assert.match((await errorFor(undefined)) ?? '', /1000/, 'promptLimits 缺席时文案应与兜底上限 1000 一致');
+    // 第三个数排除「只对了 1000/10000」的巧合。
+    assert.match((await errorFor(250)) ?? '', /250/, '换一个上限值，文案仍须跟随');
+  } finally {
+    Date.now = realNow;
+    globalThis.setInterval = realSetInterval;
+    globalThis.clearInterval = realClearInterval;
+  }
 });
 
 test('#141 与 #125 的取舍说明必须留在 ui.ts（防止下一个人把数字插回工具描述）', () => {
