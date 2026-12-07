@@ -38,18 +38,60 @@
 | 文本反色 | `--dsw-static-neutral-bluish-00` | tooltip 文字 |
 | 滚动条 | `--dsh-scrollbar-thumb` / `-hover` ← `--dsw-alias-scrollbar-bg-l2` / `-hover-l2` | dock 列表滚动 |
 
-### 2.1 色值字面量（issue #239 之后只剩 3 处，且都有理由）
+### 2.1 色值字面量（issue #241 之后：**任何**颜色字面量只许做兜底值，两条登记豁免除外）
 
-| 值 | 所在类 | 状态 |
+**规则（全量）**：`styles.ts` 里任何颜色字面量（`#hex` / `rgba()` / `rgb()` / `hsl()`）只允许
+出现在 `var(--token, …)` 的兜底位，或落在契约 §6 逐条登记的豁免里。守护断言：
+`tests/styles-ghost-tokens.test.ts` 的「全量：任何颜色字面量只许出现在兜底位」（豁免按
+「值 + 选择器」粒度判定，同一色值被复制到别的规则照样判红）。
+
+| 形态 | 所在处 | 状态 |
 |---|---|---|
+| `var(--token, #hex)` / `var(--token, rgba(…))` | 状态行、状态点、开关轨道与 thumb、tooltip 文字、面板底、`--ss-bar-divider` | ✅ 一律是**兜底位**，不是裸值（#239 / #241） |
 | `#8b5cf6` | `.ss-presence` | 侧栏状态点默认色（scheduled）。**插件自有语义，保留**：契约 §6 已登记，宿主无对应 token |
-| `var(--token, #adb2b8)` 等 4 处 | `.ss-hover-status` ×2 / urgent / overdue | ✅ 已于 #239 换成官方 token，色值只作为 `var()` 的**兜底值**保留 |
-| `#fff` | `.ss-toggle-switch::after` | 开关滑块（官方 `Switch` 的 thumb 也是纯白，属该类控件自有形状） |
+| `rgba(0, 0, 0, .22)` | `.ss-later-mark[data-tip]:hover::after` 的 `box-shadow` | 自研气泡投影。官方 elevation 三档的投影透明度只有 .03–.05（差一个数量级），换过去气泡会贴在深色气泡底上几乎看不见。契约 §6 已登记保留 |
 
 主题适配靠的都是 alias token 本身（宿主切主题即变）。#239 之前那 4 处硬编码在换主题时
 不会跟随（`#f25a5a` 只等于深色主题的 red-400）；现在四处都走 token，其中 overdue 在**浅色**
 主题下会从 `#f25a5a` 变深成 `#ec1313`，与官方 `state-error` 语义对齐（实测见契约 §3.1）。
-守护断言：`tests/styles-ghost-tokens.test.ts`（色值只许做兜底值 + `#8b5cf6` 必须存在）。旧文档里「每个 token 给浅色/深色两列值」的写法已废弃——**插件不再自己维护双套色值**。
+
+**开关 thumb 曾经是这张表里最大的一个洞**（#241）。旧版此处写「官方 `Switch` 的 thumb 也是
+纯白，属该类控件自有形状」——**那句是错的，只看了浅色主题**。官方实现是两态各取一个 token：
+
+```css
+/* 官方 dsh-client-ui-primitives/lib/Switch.module.css */
+.thumb { background: var(--dsw-alias-label-primary-foreground); }        /* 默认 = 勾选态 */
+.switch[aria-checked='false'] .thumb { background: var(--dsw-alias-switch-thumb); }
+```
+
+| token | 浅色主题 | 深色主题 |
+|---|---|---|
+| `--dsw-alias-label-primary-foreground` | `neutral-bluish-00` = `#fff` | `neutral-bluish-1000` = **`#0f1115`（近黑）** |
+| `--dsw-alias-switch-thumb` | `neutral-bluish-00` = `#fff` | `neutral-bluish-400` = **`#adb2b8`（灰）** |
+
+所以写死 `#fff` 只与**浅色主题**等价；深色主题下勾选态 thumb 明显偏亮、未勾选态也偏白，
+两态还与轨道一起丢了「凹槽 vs 实心模块面」的区别。现在插件按官方取值：
+
+```css
+/* 轨道：官方用 border-l3（半透明凹槽），不是模块底色 */
+.ss-toggle-switch { background: var(--dsw-alias-border-l3, rgba(0, 0, 0, .12)); }
+.ss-toggle-switch[aria-checked="true"] { background: var(--dsw-alias-state-business-primary); }
+
+/* thumb：默认规则给勾选态，[aria-checked="false"] 覆盖未勾选态（顺序与官方一致） */
+.ss-toggle-switch::after { background: var(--dsw-alias-label-primary-foreground, #fff); }
+.ss-toggle-switch[aria-checked="false"]::after { background: var(--dsw-alias-switch-thumb, #fff); }
+```
+
+真机实测（0.2.2-rc.5，隔离实例 + 真 Chromium，量的是插件详情页里**真实存在**的
+`.ss-toggle-switch`，不是合成的探针元素，见契约 §3.2）：
+
+| 主题 | 勾选态 thumb | 未勾选态 thumb | 轨道（勾选 / 未勾选） |
+|---|---|---|---|
+| 浅色 | `rgb(255, 255, 255)`（与改前一致，零回归） | `rgb(255, 255, 255)`（同上） | `rgb(65,118,230)` / `rgba(0,0,0,.12)` |
+| 深色 | **`rgb(15, 17, 21)`** | **`rgb(173, 178, 184)`** | `rgb(122,170,255)` / `rgba(255,255,255,.16)` |
+
+旧文档里「每个 token 给浅色/深色两列值」的写法已废弃——**插件不再自己维护双套色值**，
+上表两列只是宿主 token 的解析结果，不是插件自己的取值。
 
 ## 3. 字体与字号
 
