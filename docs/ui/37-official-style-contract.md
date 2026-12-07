@@ -107,6 +107,74 @@ color: var(--dsw-alias-tooltip-label, var(--dsw-static-neutral-bluish-00, #fff))
 注意这条**不要**顺手加进 `tests/styles-ghost-tokens.test.ts` 的禁名单 —— 它不属于「宿主从未定义」那一类，
 加进去会让断言在本就是正确的代码上报红。
 
+## 3.1 硬编码色值：4 处换上官方 token，第 5 处登记保留（**已修**，#241）
+
+§3 管的是「宿主从来没定义过」的名字；这一节管的是**反过来的同一类缺陷**：写死的**色值字面量**。
+写死色值不会让声明失效（所以不像 §3 那样整条被丢弃），但宿主换主题时它**不跟着变**——
+浅色主题下那些点仍是按深色主题实测出来的颜色。
+
+| 行 | 选择器 | 原字面量 | 换成 | 等价性 |
+|---|---|---|---|---|
+| 582 | `.ss-hover-status`（状态行文字） | `#adb2b8` | `var(--dsw-static-neutral-bluish-400, #adb2b8)` | **完全等价**：两主题下该 static 都是 `#adb2b8` |
+| 590 | `.ss-hover-status-dot`（状态点基础色） | `#adb2b8` | 同上 | **完全等价** |
+| 602 | `.ss-hover-status[data-state="urgent"] .ss-hover-status-dot` | `#f59e0b` | `var(--dsw-alias-state-warn-primary, #f59e0b)` | **完全等价**：两主题都是 `amber-500` = `#f59e0b` |
+| 603 | `.ss-hover-status[data-state="overdue"] .ss-hover-status-dot` | `#f25a5a` | `var(--dsw-alias-state-error-primary, #f25a5a)` | **不等价，且是预期变化**：见下 |
+| 523 | `.ss-presence` | `#8b5cf6` | **不换** | 插件自有语义色，已登记进 §6 |
+
+### `#f25a5a` 是唯一会真的变色的那一条
+
+`#f25a5a` 恰好等于**深色主题**下 `--dsw-static-red-400` 的值，所以它只对得上深色：
+
+| 主题 | `--dsw-alias-state-error-primary` 解析到 | 值 |
+|---|---|---|
+| 浅色 | `var(--dsw-static-red-600)` | `#ec1313` |
+| 深色 | `var(--dsw-static-red-400)` | `#f25a5a` |
+
+于是换 token 之后：**深色主题视觉完全不变**；**浅色主题下 overdue 点从 `#f25a5a`（亮红）变深成
+`#ec1313`（红 600）**。这是「与官方对齐」的本意 —— 插件的 overdue 点从此与宿主 error 语义同色，
+而不是固定在红 400 —— **不是回归**。真机实测见下。
+
+### 兜底值必须带（§2/§7 的「无裸 token」规则的延伸）
+
+四处都写成 `var(--token, #原值)`，不写成 `var(--token)`。理由与 §2 的圆角兜底同源：
+`--dsw-alias-state-error-primary` 这类 alias token 在最早几代宿主里可能不存在，
+缺失时 **整条声明被丢弃、颜色回落到继承正文色** —— 那比「浅色下红色深一档」严重得多。
+`--dsw-static-neutral-bluish-400` 与 `--dsw-alias-state-warn-primary` 同理（低代次不保证有）。
+
+### 真机实测（Chromium + 真 GUI，两个主题各一次）
+
+被测元素 `.ss-hover-status[data-state="overdue"] .ss-hover-status-dot` 的 `getComputedStyle().color`。
+样本怎么造：隔离实例（0.2.2-rc.5）+ 真 Chromium，先在浏览器**假时钟**下把页面加载起来
+（宿主 30s tick 与插件倒计时都挂在它上面），建一条 `+150s` 提醒，让会话跑一个长回合
+（宿主状态行变「进行中」⇒ 插件**追加**自己的行，`data-state` tone 才生效），悬停后把浏览器时钟
+快进 180s —— 客户端认为已过点（`overdue`），服务端真时钟只走了几十秒、还没派发，
+于是这一档可持续量到。改前/改后各跑一遍，除插件目录外参数完全一致。
+
+| 主题 | 替换前（裸 `#f25a5a`） | 替换后（token） | 结论 |
+|---|---|---|---|
+| 深色 | `rgb(242, 90, 90)` = `#f25a5a` | `rgb(242, 90, 90)` = `#f25a5a` | **完全一致** |
+| 浅色 | `rgb(242, 90, 90)` = `#f25a5a` | `rgb(236, 19, 19)` = `#ec1313` | **不同（预期变化）** |
+
+同一次实测里，另外两处（`#adb2b8` 与 `#f59e0b`）在**两个主题下都**量到替换前的同一个值
+（`rgb(173, 178, 184)` / `rgb(245, 158, 11)`）—— 与表里「完全等价」那一列对得上，
+说明这两处换 token 不该产生任何观感变化。
+
+⚠️ 被测行必须是插件**追加**的那条（`.ss-hover-status`，带 `data-state`）。宿主行处于
+空闲档时插件走的是「接管宿主那条行」的分支：点节点是宿主的（带宿主的 `data-state="idle"`），
+`[data-state=…] .ss-hover-status-dot` 这几条规则**根本不参与**，那条路径上量到的既不是
+token 也不是原硬编码值。所以样本必须是「宿主进行中 + 插件追加行」。
+
+### 守护落点
+
+`tests/styles-ghost-tokens.test.ts`（§7 的「无色值硬编码」）：
+
+- **判据**：先把合法兜底形态 `var\([^()]*,\s*#hex(?![0-9a-fA-F])\s*\)` 整段抹掉，再看该色值还在不在
+  —— 所以 `color: var(--x, #adb2b8)` 放行、`color: #adb2b8` 判红，且**不分属性名**（`background: #hex`、
+  `border: 1px solid #hex` 同样判红，堵住「换个属性名继续硬编码」）；
+- **落点**：四处规则体必须逐字含对应 `var(--token, #hex)` —— 只查禁令的话，把整条声明删掉也可绿；
+- **正向**：`#8b5cf6` 必须存在（防止「顺手清掉」自有语义色）；
+- **变异自证**：四处各改回裸值 + 删掉一处兜底 + 清掉 `#8b5cf6`，对应判据必须当场抛错。
+
 ## 4. 焦点环：统一成一条写法
 
 **现状（2026-12，issue #226 已修）：全仓 `outline:` 只剩契约这一种写法**（外加两处有意的 `outline: none`，
@@ -171,13 +239,14 @@ outline: var(--dsw-focus-ring-width, 2px) solid
 
 ## 6. 可以且应该保留的偏离
 
-不是所有偏离都要追平。以下三条是**有理由的**，登记在此，走查时不要重复上报：
+不是所有偏离都要追平。以下四条是**有理由的**，登记在此，走查时不要重复上报：
 
 | 项 | 插件做法 | 为什么不追平 |
 |---|---|---|
 | 面板字号 12px | `.ss-panel` 内正文 12px，而官方任务页是 14px | 面板是**贴着输入框的弹层**，官方同类弹层（`PopupSelectView .row`）就是 12px。对的是弹层这一档，不是任务页那一档 |
 | 快捷芯片 30px | 比 `Pill` 的 24px 高一档 | 它是**按钮**（点了会换目标时间并展开区域），不是标签。若要保留，必须在此登记；若换成 `Pill`，本行删除 |
 | 拖拽滑杆 | 官方 62 个 `client-ui-*` 包里 `type="range"` 出现 0 次 | 控件形状可以全部指到官方出处（轨道 10px 取 `TrajectoryToolbar .controlTrack`、把手 16px 取 `Switch .thumb`、热区 36px 取规则行），但"可拖"这个手势是插件独有。**只能当可选实验、默认关闭**，不能进默认界面 |
+| 定时紫 `#8b5cf6` | `.ss-presence` 的基础色是**字面量**色值，不是宿主 token（#241 核对） | 它不是「忘了换 token」，是**插件自有语义**：紫=「这条会话排了定时任务」，宿主色板里没有任何 token 表达这件事。官方四态（done / ongoing / warning / error）里没有第五档可用，硬塞进某一档会让「定时」与「进行中/告警」撞色。另外两处也同源：`.ss-presence` 的 `urgent`/`overdue` 取宿主 warn/error 别名，只有基础色自持，`src/client/schedule-facet.ts` 的 `FACET_TONE_COLOR.info` 用的是同一个字面量，两者必须保持一致。**有守护断言（正向）**：`tests/styles-ghost-tokens.test.ts` 要求这个字面量必须存在——否则「顺手清掉」会让基础态回落到继承正文色，看上去和别的插件图标一样 |
 
 ## 7. 验收：一条命令能查的，别靠肉眼
 
@@ -187,6 +256,7 @@ outline: var(--dsw-focus-ring-width, 2px) solid
 |---|---|---|
 | 无裸 token | `styles.ts` 里每个 `var(--dsw-…` 必须要么带 `,` 兜底，要么对应 token 在**最老代次**也定义 | ✅ 部分落地：`tests/dock-official-css.test.ts` 已覆盖 `--dsw-radius-*`（13 处，§2）与 `--dsw-focus-ring-width`（§4）两类 |
 | 无幽灵 token | `--dsw-alias-line-secondary` / `--dsw-alias-label-error` 出现即失败 | ✅ 已落地：`tests/styles-ghost-tokens.test.ts`（#229 修掉两处引用，4 条判据 + 精确到单行的变异自证） |
+| 无色值硬编码 | `#adb2b8` / `#f59e0b` / `#f25a5a` 只许出现在 `var(--token, #hex)` 的兜底位 | ✅ 已落地：`tests/styles-ghost-tokens.test.ts`（#241 换上 4 处官方 token，判据 + 正则自检 + 四处变异自证 + `#8b5cf6` 必须存在的正向断言） |
 | 胶囊成对 | 每块含 `border-radius: 999px` 或 `50%` 的规则必须同时含 `corner-shape: round` | ❌ **未落地**：§5 记的 12 条缺 `corner-shape: round` 的规则还在 |
 | 焦点环同构 | 全仓 `outline:` 只有一种写法（§4 那条） | ✅ 已落地：`tests/dock-official-css.test.ts`（5 条判据 + 内存变异自证） |
 
@@ -207,4 +277,4 @@ token ✅ 已修（#229）、§4 焦点环 ✅ 已修（#226）、§5 胶囊 `co
 
 ## 8. 一句话总结
 
-追官方风格，**形（控件、几何、层级）照着抄是容易的那一半**；难的是另一半：**每一个 token 引用都要能在 13 个代次里缺失时自己站住**。**现状（2026-12）**：原先点名的三类缺陷里，圆角无兜底（#227）与焦点环整条失效（#226）已修并各自带断言；**剩下 2 个不存在的颜色 token 仍在**（§3 的 `--dsw-alias-line-secondary` / `--dsw-alias-label-error`，另单处理），外加 §5 那 12 条缺 `corner-shape: round` 的胶囊。它们都不会在最新代次上暴露，只在低代次宿主（或支持 `corner-shape` 的引擎）上暴露，而低代次正是这个插件声称支持的。
+追官方风格，**形（控件、几何、层级）照着抄是容易的那一半**；难的是另一半：**每一个 token 引用都要能在 13 个代次里缺失时自己站住**。**现状（2026-12）**：原先点名的三类缺陷里，圆角无兜底（#227）、焦点环整条失效（#226）与两个不存在的颜色 token（#229）均已修并各自带断言；#241 又把 4 处**硬编码色值**换成官方 token（并钉住「只许做兜底值」）。**剩下 §5 那 12 条缺 `corner-shape: round` 的胶囊未修**（另单）。它们都不会在最新代次上暴露，只在低代次宿主（或支持 `corner-shape` 的引擎）上暴露，而低代次正是这个插件声称支持的。
