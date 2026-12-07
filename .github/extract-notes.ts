@@ -676,10 +676,22 @@ const repoUrl = (() => {
  */
 function previousTag(version: string): string | null {
   const candidates = [...gitTags().filter((t) => t !== `v${version}`), ...ghReleaseTags(version)];
-  for (const t of candidates) {
-    if (/^v?[0-9]/.test(t) && !t.includes(version)) return t.startsWith('v') ? t : `v${t}`;
-  }
-  return null;
+  // **按 semver 排序，不能用 git 的 `-v:refname`**：git 把 `1.15.1-beta.0` 排在
+  // `1.15.1` 之前（预发布后缀被当成更高），于是发 1.16.0-beta.0 时 compare 的左端
+  // 会错成 v1.15.1-beta.0。semver 的语义相反：1.15.1 > 1.15.1-beta.0。
+  const ok = candidates.filter((t) => /^v?[0-9]/.test(t) && !t.includes(version));
+  if (!ok.length) return null;
+  const key = (t: string): Array<number | string> =>
+    t.replace(/^v/, '').split(/[.-]/).map((x) => (x === '' ? 0 : Number.isNaN(Number(x)) ? x : Number(x)));
+  const cmp = (a: string, b: string): number => {
+    const A = key(a), B = key(b);
+    for (let i = 0; i < 3; i++) if (A[i] !== B[i]) return (A[i] as number) - (B[i] as number);
+    const ap = A.length > 3, bp = B.length > 3;
+    if (ap !== bp) return ap ? -1 : 1;
+    return 0;
+  };
+  const best = ok.sort(cmp).at(-1)!;
+  return best.startsWith('v') ? best : `v${best}`;
 }
 
 function gitTags(): string[] {
