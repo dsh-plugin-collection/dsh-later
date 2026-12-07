@@ -38,16 +38,18 @@
 | 文本反色 | `--dsw-static-neutral-bluish-00` | tooltip 文字 |
 | 滚动条 | `--dsh-scrollbar-thumb` / `-hover` ← `--dsw-alias-scrollbar-bg-l2` / `-hover-l2` | dock 列表滚动 |
 
-### 2.1 仍在代码里硬编码的色值（4 处）
+### 2.1 色值字面量（issue #239 之后只剩 3 处，且都有理由）
 
 | 值 | 所在类 | 状态 |
 |---|---|---|
-| `#8b5cf6` | `.ss-presence` | 侧栏状态点默认色（scheduled） |
-| `#f59e0b` / `#f25a5a` | `.ss-hover-status[data-state="urgent"]` / `="overdue"` | 悬浮卡状态点 |
-| `#adb2b8` | `.ss-hover-status`、`.ss-hover-status-dot` | **代码注释已挂待办**：实测浅色主题该卡片实际底色后换 token |
-| `#fff` | `.ss-toggle-switch::after` | 开关滑块 |
+| `#8b5cf6` | `.ss-presence` | 侧栏状态点默认色（scheduled）。**插件自有语义，保留**：契约 §6 已登记，宿主无对应 token |
+| `var(--token, #adb2b8)` 等 4 处 | `.ss-hover-status` ×2 / urgent / overdue | ✅ 已于 #239 换成官方 token，色值只作为 `var()` 的**兜底值**保留 |
+| `#fff` | `.ss-toggle-switch::after` | 开关滑块（官方 `Switch` 的 thumb 也是纯白，属该类控件自有形状） |
 
-主题适配靠的都是 alias token 本身（宿主切主题即变）；上面 4 处是已知缺口，不是设计选择。旧文档里「每个 token 给浅色/深色两列值」的写法已废弃——**插件不再自己维护双套色值**。
+主题适配靠的都是 alias token 本身（宿主切主题即变）。#239 之前那 4 处硬编码在换主题时
+不会跟随（`#f25a5a` 只等于深色主题的 red-400）；现在四处都走 token，其中 overdue 在**浅色**
+主题下会从 `#f25a5a` 变深成 `#ec1313`，与官方 `state-error` 语义对齐（实测见契约 §3.1）。
+守护断言：`tests/styles-ghost-tokens.test.ts`（色值只许做兜底值 + `#8b5cf6` 必须存在）。旧文档里「每个 token 给浅色/深色两列值」的写法已废弃——**插件不再自己维护双套色值**。
 
 ## 3. 字体与字号
 
@@ -55,7 +57,7 @@
 |---|---|
 | 字族 | `--dsw-font-family`；dock 的计数与正文写 `Inter, var(--dsw-font-family)`，与宿主 `.count` / `.preview` 逐字一致 |
 | 组合 token | `--dsw-font-xs-13`（dock 正文与状态文本） |
-| 实测散用字号 | `12px` ×18、`13px` ×10、`11px` ×2、`10px` ×1（`10px` 属于 `.ss-task-status` 状态角标） |
+| 实测散用字号 | `12px` ×18、`13px` ×10、`11px` ×2、`10px` ×2（`.ss-dock-file-size` 的字节数、`.ss-dock-more` 的「+N」尾巴）。注：旧版写「`10px` ×1 属于 `.ss-task-status` 状态角标」——类名与计数都已过时（#238） |
 | 字重 | 一律字面数值（`500` 用于计数与角标等），没有 `--ss-font-*` 变量 |
 | 等宽数字 | 时间与倒计时用 `font-variant-numeric: tabular-nums`，避免每秒 tick 抖动 |
 
@@ -64,7 +66,7 @@
 | 项 | 值 |
 |---|---|
 | 圆角 token | 只用三档：`--dsw-radius-lg`（面板顶部 ×4）、`--dsw-radius-md`（折叠头、行 ×4）、`--dsw-radius-sm`（chip、tooltip ×1）；圆形按钮与进度条用字面 `border-radius: 999px` |
-| 已知漂移 | 面板描边现值 `1px`（宿主 `.panel:after` 是 `.5px`）；行圆角现值字面 `8px`（宿主 `var(--dsw-radius-md)`）；`.action` 缺 `corner-shape: round` → 见核对表 **P1/P3/P4** |
+| 已知漂移 | 面板描边现值 `1px`（宿主 `.panel:after` 是 `.5px`）；行圆角现值字面 `8px`（宿主 `var(--dsw-radius-md)`）。注：旧版还写着「`.action` 缺 `corner-shape: round`」——该条已由 #32 补上，且 #238 已把全部 12 条胶囊规则成对补齐（契约 §5），核对表 P4 只剩这一处 |
 | 间距 | 一律字面 px（`gap: 10px`、`padding: 4px 12px`、`padding: 4px 5px 4px 12px`、`max-height: 180px` 等）。**这些值与宿主同名部件逐条相同，属对齐要求**，不要顺手改成「间距 token」 |
 
 ## 5. 动效与层级
