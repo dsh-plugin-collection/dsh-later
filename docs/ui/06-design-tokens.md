@@ -38,16 +38,18 @@
 | 文本反色 | `--dsw-static-neutral-bluish-00` | tooltip 文字 |
 | 滚动条 | `--dsh-scrollbar-thumb` / `-hover` ← `--dsw-alias-scrollbar-bg-l2` / `-hover-l2` | dock 列表滚动 |
 
-### 2.1 仍在代码里硬编码的色值（4 处）
+### 2.1 色值字面量（issue #239 之后只剩 3 处，且都有理由）
 
 | 值 | 所在类 | 状态 |
 |---|---|---|
-| `#8b5cf6` | `.ss-presence` | 侧栏状态点默认色（scheduled） |
-| `#f59e0b` / `#f25a5a` | `.ss-hover-status[data-state="urgent"]` / `="overdue"` | 悬浮卡状态点 |
-| `#adb2b8` | `.ss-hover-status`、`.ss-hover-status-dot` | **代码注释已挂待办**：实测浅色主题该卡片实际底色后换 token |
-| `#fff` | `.ss-toggle-switch::after` | 开关滑块 |
+| `#8b5cf6` | `.ss-presence` | 侧栏状态点默认色（scheduled）。**插件自有语义，保留**：契约 §6 已登记，宿主无对应 token |
+| `var(--token, #adb2b8)` 等 4 处 | `.ss-hover-status` ×2 / urgent / overdue | ✅ 已于 #239 换成官方 token，色值只作为 `var()` 的**兜底值**保留 |
+| `#fff` | `.ss-toggle-switch::after` | 开关滑块（官方 `Switch` 的 thumb 也是纯白，属该类控件自有形状） |
 
-主题适配靠的都是 alias token 本身（宿主切主题即变）；上面 4 处是已知缺口，不是设计选择。旧文档里「每个 token 给浅色/深色两列值」的写法已废弃——**插件不再自己维护双套色值**。
+主题适配靠的都是 alias token 本身（宿主切主题即变）。#239 之前那 4 处硬编码在换主题时
+不会跟随（`#f25a5a` 只等于深色主题的 red-400）；现在四处都走 token，其中 overdue 在**浅色**
+主题下会从 `#f25a5a` 变深成 `#ec1313`，与官方 `state-error` 语义对齐（实测见契约 §3.1）。
+守护断言：`tests/styles-ghost-tokens.test.ts`（色值只许做兜底值 + `#8b5cf6` 必须存在）。旧文档里「每个 token 给浅色/深色两列值」的写法已废弃——**插件不再自己维护双套色值**。
 
 ## 3. 字体与字号
 
