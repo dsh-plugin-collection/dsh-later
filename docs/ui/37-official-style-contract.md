@@ -165,9 +165,39 @@ outline: var(--dsw-focus-ring-width, 2px) solid
 
 `corner-shape` 不继承，所以 `*` 把**所有**圆角都改成 1.5 的超椭圆；官方要求凡是"有效半径无上限"的形状（`50%`、`100%`、远大于盒子尺寸的胶囊半径）必须在自己的样式表里显式写 `corner-shape: round` 成对声明。
 
-插件现状：用 `999px` / `50%` 的规则共 **14 条，只有 2 条**写了 `corner-shape: round`（`.ss-dock-action`、`.ss-section-beta`）。剩下 12 条（`.ss-sched-btn`、`.ss-dock-bar`、`.ss-dock-bar-fill`、`.ss-panel-close`、`.ss-dot`、`.ss-task-status`、`.ss-task-del`、`.ss-hover-status-dot::after`、`.ss-toggle-switch`、`.ss-toggle-switch::after`、`.ss-card-badge`、`.ss-later-mark[data-tip]:hover::after`）在支持该属性的浏览器上，**胶囊两端会被压成方角**。
+插件现状（**2026-12 按代码实测重建**，issue #238 已修）：按声明块解析 `styles.ts`，含
+`border-radius: 999px|50%|100%` 的规则共 **12 条**，修前只有 **2 条**成对（`.ss-dock-action`、`.ss-section-beta`），
+**缺 10 条**；#238 把 10 条全部补齐，现在 12 / 12 成对。
 
-**规则：每一条 `border-radius: 999px`（或 `50%`）都必须同一块里带 `corner-shape: round`。** 这条可以写成守护测试，比肉眼走查可靠。
+| 状态 | 规则块（12 条胶囊 = 13 个选择器，伪元素与前一条共用声明块） |
+|---|---|
+| ✅ 原已成对（2） | `.ss-dock-action`、`.ss-section-beta` |
+| ✅ #238 补齐（10） | `.ss-sched-btn`、`.ss-dock-bar`、`.ss-dock-bar-fill`、`.ss-panel-close`、`.ss-dot`、`.ss-task-del`、`.ss-hover-status-dot::before` / `::after`（同一个声明块，`border-radius: 50%`）、`.ss-toggle-switch`、`.ss-toggle-switch::after`、`.ss-card-badge` |
+
+**这份清单之前与代码不符，已按实测重建。** 原 §5 写「共 14 条、缺 12 条」，三处都错：
+
+| 原 §5 原文 | 实测 |
+|---|---|
+| 共 **14 条**、缺 **12 条** | 共 **12 条**、缺 **10 条**（多算 2 条） |
+| 清单含 `.ss-task-status` | **该类名在仓库里已不存在**（与 §4 的 `.ss-clear` 同一类过时清单问题）；`docs/ui/06-design-tokens.md` §3 的「`10px` 属于 `.ss-task-status`」也一并过时 |
+| 清单无 `.ss-later-mark[data-tip]:hover::after` | 它确实有气泡圆角，但值是 **`border-radius: 8px`**，不是 `999px` / `50%` —— 半径有上限，**不属于本规则这一类**，登记进来本身就是误登记 |
+| —（漏登记） | `.ss-hover-status-dot::before` 与 `::after` **共用一个声明块**（`.ss-hover-status-dot::before,\n.ss-hover-status-dot::after { … border-radius: 50% }`），按选择器数会得 13、按声明块数得 12。清单按**声明块**计数，建议断言也按块算 |
+
+计数口径固定为「声明块」而不是「选择器」：伪元素与前一条共享一份声明体，成对与否是**块**的属性。
+新增/删除胶囊规则时必须同步本节的数字与清单 —— 契约原先那版正是没跟着代码走才错的。
+
+**规则：每一条 `border-radius: 999px`（或 `50%` / `100%`）都必须**在同一个规则块内**带 `corner-shape: round`。**
+
+「同一块内」不是措辞讲究：`corner-shape` **不继承**，写成下面这样等于没写 ——
+
+```css
+.ss-dot { width: 6px; height: 6px; border-radius: 999px; }
+corner-shape: round;          /* 块外：匹配不到 .ss-dot，零作用 */
+```
+
+用 `@supports (corner-shape: round) { corner-shape: round; }` 包一层也一样没用（包裹不改变「没有作用到该选择器」这个事实）。所以守护断言必须**按规则块**取声明，只查「文件里有没有这串字符」会把上面两种写法误判成已修。
+
+断言落点：`tests/styles-pill-corner-shape.test.ts`（§7 第 3 条「胶囊成对」，已落地），带 5 个内存变异自证：删掉一条 / 挪出块外 / 用 `@supports` 包住块外声明 / 只写进块内注释 / 新增一条未配对胶囊，每一种都必须转红。
 
 ## 6. 可以且应该保留的偏离
 
@@ -187,12 +217,12 @@ outline: var(--dsw-focus-ring-width, 2px) solid
 |---|---|---|
 | 无裸 token | `styles.ts` 里每个 `var(--dsw-…` 必须要么带 `,` 兜底，要么对应 token 在**最老代次**也定义 | ✅ 部分落地：`tests/dock-official-css.test.ts` 已覆盖 `--dsw-radius-*`（13 处，§2）与 `--dsw-focus-ring-width`（§4）两类 |
 | 无幽灵 token | `--dsw-alias-line-secondary` / `--dsw-alias-label-error` 出现即失败 | ✅ 已落地：`tests/styles-ghost-tokens.test.ts`（#229 修掉两处引用，4 条判据 + 精确到单行的变异自证） |
-| 胶囊成对 | 每块含 `border-radius: 999px` 或 `50%` 的规则必须同时含 `corner-shape: round` | ❌ **未落地**：§5 记的 12 条缺 `corner-shape: round` 的规则还在 |
+| 胶囊成对 | 每块含 `border-radius: 999px` / `50%` / `100%` 的规则必须**同块**含 `corner-shape: round`（含伪元素规则块） | ✅ 已落地：`tests/styles-pill-corner-shape.test.ts`（12 条胶囊逐块核对 + 5 个内存变异自证，含「声明挪出块外」） |
 | 焦点环同构 | 全仓 `outline:` 只有一种写法（§4 那条） | ✅ 已落地：`tests/dock-official-css.test.ts`（5 条判据 + 内存变异自证） |
 
-**这批之后，§1 的「组件选型」与 §5 的「胶囊成对」仍未落地** —— 本文件是全仓唯一的官方风格
-规范，别把「§2/§3/§4 绿了」读成全仓合规。四类缺陷的现状是：§2 圆角兜底 ✅ 已修（#227）、§3 两个幽灵
-token ✅ 已修（#229）、§4 焦点环 ✅ 已修（#226）、§5 胶囊 `corner-shape` ❌ 未修（另单）。
+**这批之后，§1 的「组件选型」仍未落地** —— 本文件是全仓唯一的官方风格
+规范，别把「§2/§3/§4/§5 绿了」读成全仓合规。四类缺陷的现状是：§2 圆角兜底 ✅ 已修（#227）、§3 两个幽灵
+token ✅ 已修（#229）、§4 焦点环 ✅ 已修（#226）、§5 胶囊 `corner-shape` ✅ 已修（#238，12 / 12 成对）。
 
 另外三条不在这张表里、但属同一批的 dock 对齐（#224 / #225 / #228，落点在
 `docs/notes/dock-alignment.md` §2 的 S7a / S3 / S7）已在同一批修完并各自带断言：
@@ -207,4 +237,4 @@ token ✅ 已修（#229）、§4 焦点环 ✅ 已修（#226）、§5 胶囊 `co
 
 ## 8. 一句话总结
 
-追官方风格，**形（控件、几何、层级）照着抄是容易的那一半**；难的是另一半：**每一个 token 引用都要能在 13 个代次里缺失时自己站住**。**现状（2026-12）**：原先点名的三类缺陷里，圆角无兜底（#227）与焦点环整条失效（#226）已修并各自带断言；**剩下 2 个不存在的颜色 token 仍在**（§3 的 `--dsw-alias-line-secondary` / `--dsw-alias-label-error`，另单处理），外加 §5 那 12 条缺 `corner-shape: round` 的胶囊。它们都不会在最新代次上暴露，只在低代次宿主（或支持 `corner-shape` 的引擎）上暴露，而低代次正是这个插件声称支持的。
+追官方风格，**形（控件、几何、层级）照着抄是容易的那一半**；难的是另一半：**每一个 token 引用都要能在 13 个代次里缺失时自己站住**。**现状（2026-12）**：原先点名的三类缺陷里，圆角无兜底（#227）与焦点环整条失效（#226）已修并各自带断言；**剩下 2 个不存在的颜色 token 仍在**（§3 的 `--dsw-alias-line-secondary` / `--dsw-alias-label-error`，另单处理），原先 §5 那 10 条缺 `corner-shape: round` 的胶囊已于 #238 补齐（12 / 12 成对，断言见 `tests/styles-pill-corner-shape.test.ts`）。它们都不会在最新代次上暴露，只在低代次宿主（或支持 `corner-shape` 的引擎）上暴露，而低代次正是这个插件声称支持的。
