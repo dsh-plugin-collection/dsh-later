@@ -67,6 +67,26 @@ const CHANGELOG_HEADING: Record<string, string> = {
   i18n: '多语言',
 };
 
+/** 类型 → 英文小节标题（对齐 @deepseek-ai/dsh 的英文半）。 */
+const CHANGELOG_HEADING_EN: Record<string, string> = {
+  breaking: 'Breaking',
+  feat: 'Added',
+  fix: 'Fixed',
+  perf: 'Performance',
+  refactor: 'Refactored',
+  a11y: 'Accessibility',
+  docs: 'Docs',
+  test: 'Tests',
+  chore: 'Other',
+  build: 'Build',
+  ci: 'CI',
+  style: 'Style',
+  i18n: 'i18n',
+};
+
+/** 本版小节里手写的英文半：`### English` 之后的内容原样保留。 */
+const ENGLISH_HEADINGS = ['English', 'EN', 'english'];
+
 const [rawVer, ...flags] = process.argv.slice(2);
 const ver = String(rawVer || '').replace(/^v/, '');
 if (!ver) {
@@ -447,6 +467,27 @@ function readmeFeatures() {
  * 从本版小节里抽出 `### 致谢` 那一段（内容原样保留，含 bullet/散文）。
  * 它不进变更分类：署名不是"改了什么"，压成一条 ``- **@xxx**`` 就只剩链接。
  */
+/**
+ * 本版小节里手写的英文半（`### English` 之后、下一个小节标题之前），原样保留。
+ *
+ * 对齐 @deepseek-ai/dsh 的双语骨架：中文半由条目标题机械生成，英文半是人手写的
+ * —— 机翻的技术论证没人审，宁可不写。没写 English 小节时正文只出中文半，
+ * 顶部也不出语言切换行（免得点了跳到一片空白）。
+ */
+function englishBlock(lines: readonly string[]): string {
+  const start = lines.findIndex((l) => {
+    const h = /^###[ \t]+(.*)$/.exec(l);
+    return h && ENGLISH_HEADINGS.includes(h[1].trim());
+  });
+  if (start < 0) return '';
+  const out: string[] = [];
+  for (let i = start + 1; i < lines.length; i++) {
+    if (/^#{2,4}\s/.test(lines[i])) break;
+    out.push(lines[i]);
+  }
+  return out.join('\n').trim();
+}
+
 function thanksBlock(lines: readonly string[]): string {
   const start = lines.findIndex((l) => {
     const h = /^###[ \t]+(.*)$/.exec(l);
@@ -465,10 +506,15 @@ function thanksBlock(lines: readonly string[]): string {
 }
 
 const thanks = thanksBlock(sectionLines);
+const english = englishBlock(sectionLines);
 let changeItems = items(sectionLines).filter((t) => /^-\s/.test(t));
-// `### 致谢` 里的条目不是变更，从分类素材里剔掉
-if (thanks) {
-  changeItems = changeItems.filter((t) => !thanks.split('\n\n').some((p) => p.includes(t.slice(0, 24).trim())));
+// `### 致谢` 与 `### English` 里的条目都不是变更，从分类素材里剔掉
+// （否则英文半会被当成条目压成 shortLine，然后挂进 `## other` 底下 —— 实测过）
+for (const side of [thanks, english]) {
+  if (!side) continue;
+  changeItems = changeItems.filter(
+    (t) => !side.split('\n').some((l) => l.trim() && l.trim().startsWith(t.trim().slice(0, 18))),
+  );
 }
 
 const subheadOfEntry = subheadMap(sectionLines);
@@ -724,21 +770,36 @@ const pkgDescription = typeof pkgInfo.description === 'string' ? pkgInfo.descrip
 if (pkgDescription) block.push(pkgDescription, '');
 
 if (MODE === 'dsh') {
-  // 只写这一版改了什么。CHANGELOG 的 40 字标题已经是"面向使用者的一句话"，
-  // 不再搬运，也不再附功能清单 —— 想看全量 diff 就点 compare。
+  const prevForLinks = previousTag(ver);
+  const cnId = `cn-v${ver}`;
+  const enId = `en-v${ver}`;
+  const hasEnglish = english.length > 0;
+
+  // 顶部语言切换行：只在确实有英文半时才出（否则点了跳到空白）
+  if (hasEnglish) block.push(`[中文](#${cnId}) | [English](#${enId})`, '');
+
+  let cnHeadingDone = false;
   for (const t of orderedTypes) {
-    // DSH 的正文每条都是「一句话就够」。CHANGELOG 条目的 `标题：解释` 结构里，
-    // 标题已经说清了改了什么，解释是论证 —— 正文不再搬（要看就点 compare）。
-    const lines = (groups.get(t) ?? []).map(shortLine);
-    block.push(`## ${CHANGELOG_HEADING[t] ?? t}`, '', ...lines, '');
+    const sectionLinesOut = (groups.get(t) ?? []).map(shortLine);
+    const heading = CHANGELOG_HEADING[t] ?? t;
+    // 中文半的第一个小节用 <h3 id> 带锚点，之后用常规 ## —— 照 DSH 的做法，
+    // 这样 [中文](#cn-<ver>) 落在正确的位置。
+    if (hasEnglish && !cnHeadingDone) {
+      cnHeadingDone = true;
+      block.push(`<h3 id="${cnId}">${heading}</h3>`, '', ...sectionLinesOut, '');
+      continue;
+    }
+    block.push(`## ${heading}`, '', ...sectionLinesOut, '');
   }
   if (!orderedTypes.length && !missingSection) block.push('_(本版无条目)_', '');
 
   if (thanks) block.push('## 致谢', '', thanks, '');
 
-  const prev = previousTag(ver);
-  if (prev && repoUrl) {
-    block.push(`Full Changelog: ${repoUrl}/compare/${prev}...v${ver}`, '');
+  // 英文半：手写内容原样搬；小节标题带上 en 锚点
+  if (hasEnglish) block.push(`<h3 id="${enId}">English</h3>`, '', english, '');
+
+  if (prevForLinks && repoUrl) {
+    block.push(`Full Changelog: ${repoUrl}/compare/${prevForLinks}...v${ver}`, '');
   } else if (repoUrl) {
     block.push(`完整更新日志：${repoUrl}/blob/main/CHANGELOG.md`, '');
   }

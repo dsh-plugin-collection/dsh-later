@@ -234,6 +234,28 @@
 
   刻意**不**做的两件事写在注释里：不折算正文里的全角字母（`注意Ａ股` 要原样保留），
   也不把中文逗号 `，` 折成半角（正文里太常见）。
+### English
+
+- **The sidebar status decoration can now be turned off** with `presence: off` (applies on save).
+  With `off` there is no badge, no hover card, no `MutationObserver` and no 30s timer —
+  the host DOM is not touched at all. Reminders still fire; the pending dock and the
+  scheduling panel are unaffected.
+- **Three more ways of writing a time are now accepted**: full-width characters
+  (`＋30m`, `２０２７－０８－２１ １５：３０`, `2027—08—21`), any letter case in day words
+  (`Tomorrow`, `MORGEN`), and comma decimals (`+1,5h` alongside `+1.5h`). Only the
+  characters the grammar actually uses are normalised — body text keeps its full-width
+  letters and Chinese commas.
+- **Fixed: one "retry" could send the same reminder three times.** Delivery confirmation
+  judged "delivered" from the surface event only, so a reminder still sitting in the
+  durable queue (up to ~64s behind an automatic context compaction) was treated as lost
+  and re-queued. It now reads the queue's fate instead.
+- **Fixed: six time-parsing defects** — "tomorrow" was off by a day across DST changes,
+  `9:30pm` became 09:30 under a Chinese UI, an invalid time zone crashed the parser,
+  and a non-existent date was reported as "in the past".
+- **Fixed: the edit row in the reminder dock now aligns to the host's QueueDock row**,
+  not just to the input box.
+- **Performance: sidebar status scanning** went from ~16 times a second during streaming
+  to near zero when there is nothing to show.
 
 ## 1.15.1 — 2026-11-30
 
