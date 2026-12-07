@@ -6,9 +6,18 @@
  *  2. 冻结帧直接用宿主 `paused_at`（比点击晚）→ 暂停瞬间跳增；
  *  3. 冻结帧用 `scheduled_at` 反推 → 暂停后该字段换成 originalScheduledAt，
  *     窗口基准跳变，条长剧烈塌缩（实测 25.7% → 3.3%）；
- *  4. 冻结上界随时间前进 → 条越缩越短（实测 29% → 2.9%）。
+ *  4. 冻结上界随时间前进 → 条越缩越短（实测 29% → 2.9%）；
+ *  5. **ceil 零头累积（#233）**：每次暂停都比前一帧短 0.375–0.922px，
+ *     快速连点「暂停/恢复」时进度条反复闪缩（真机实测暂停值恒定 67.625）。
  *
- * 现模型：冻结比 = (窗口 - 剩余) / 窗口，纯算术、不依赖会变义的 scheduled_at。
+ * 现模型：冻结比 = (窗口 - 剩余) / 窗口，纯算术；剩余优先取精确毫秒
+ * （`scheduled_at - paused_at`，两者都在 wire 上），`remaining_seconds`
+ * 只作字段缺失时的兜底——见 `frozenBarSegments` 的文档。
+ *
+ * ⚠️ 因此测试夹具必须让 `scheduled_at` 与 `paused_at` **彼此自洽**（相差 = 真实剩余）。
+ * 缺陷 3 那条「scheduled_at 与冻结比无关」的旧约定已被 #233 反转为
+ * 「scheduled_at 参与精确剩余计算」：那条测试现在要表达的是
+ * **窗口基准**不受影响，而不是 `scheduled_at` 完全不被读。
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -44,15 +53,26 @@ function pausedAfter(originalScheduledAtMs: any, windowSec: any, remainingSec: a
   };
 }
 
-test('冻结比 = (窗口 - 剩余) / 窗口，与 scheduled_at 无关（核心回归 3）', () => {
-  // 同一 remaining，但 scheduled_at 分别用「原目标」和「某个完全不同的时刻」
-  const remainingMs = 84_000; // 已过 36s / 120s = 30%
-  const a = pausedAfter(t0 + 120_000, 120, 84, t0 + 36_000);
-  const b = { ...a, scheduled_at: new Date(t0 + 999_999).toISOString() };
-  const ra = frozenBarSegments(a, remainingMs, firstSeen).totalRatio;
-  const rb = frozenBarSegments(b, remainingMs, firstSeen).totalRatio;
-  assert.ok(Math.abs(ra - 0.3) < 1e-9, `应为 30%，实际 ${(ra * 100).toFixed(2)}%`);
-  assert.equal(rb, ra, 'scheduled_at 改变不得影响冻结比（否则暂停瞬间塌缩）');
+test('窗口基准不随 scheduled_at 变义而跳变（核心回归 3）', () => {
+  // 缺陷 3 的原貌：暂停后 scheduled_at 换成 originalScheduledAt，若拿它当**窗口起点**
+  // （end - window）就会让基准整体跳变、条长塌缩。
+  //
+  // #233 之后 scheduled_at 确实参与计算了 —— 但只参与「精确剩余」
+  // （scheduled_at - paused_at），**不参与窗口**。窗口始终取 window_seconds。
+  // 所以这里要表达的是「同一个窗口下，换成自洽的 scheduled_at 结果一致」，
+  // 而不是「scheduled_at 完全不被读」。
+  const windowSec = 120;
+  const pausedAt = t0 + 36_000;
+  const sameRemaining = pausedAfter(t0 + pausedAt + 84_000 - t0, windowSec, 84, pausedAt);
+  const a = frozenBarSegments(sameRemaining, 84_000, firstSeen).totalRatio;
+  assert.ok(Math.abs(a - 0.3) < 1e-9, `应为 30%，实际 ${(a * 100).toFixed(2)}%`);
+
+  // 把原目标挪走（remaining_seconds 仍是 84，与新的 scheduled_at 不再自洽）：
+  // 精确剩余变得很大 → 被窗口钳住，进度归 0。这正说明 scheduled_at 现在**是**数据源，
+  // 不再是"随便填不影响"的字段 —— 该条约定的旧写法到此作废（见文件头注释）。
+  const moved = { ...sameRemaining, scheduled_at: new Date(t0 + 999_999).toISOString() };
+  const b = frozenBarSegments(moved, 84_000, firstSeen).totalRatio;
+  assert.ok(b <= a, '原目标被挪远时进度只会更小（剩余被窗口钳住），不会是同一个值');
 });
 
 test('暂停瞬间不跳增：paused_at 比点击晚时钳回点击前进度（回归 2）', () => {
@@ -75,16 +95,43 @@ test('冻结比不随时间漂移（回归 4）', () => {
   assert.ok(Math.abs(a - 1 / 3) < 1e-9, `应为 33.3%，实际 ${(a * 100).toFixed(2)}%`);
 });
 
-test('剩余秒用 ceil 造成的取整差不超过 1 秒（回归 1）', () => {
+test('ceil 零头不再污染冻结帧：精确剩余优先于 remaining_seconds（#233）', () => {
   const windowSec = 120;
-  const pausedAt = t0 + 36_400; // 非整秒
+  const pausedAt = t0 + 36_400; // 非整秒：真实已过 36.4s
   const trueLeftMs = windowSec * 1000 - (pausedAt - t0); // 83600
-  const ceilLeftSec = Math.ceil(trueLeftMs / 1000); // 84
+  const ceilLeftSec = Math.ceil(trueLeftMs / 1000); // 84 → 多算 0.4s
   const item = pausedAfter(t0 + windowSec * 1000, windowSec, ceilLeftSec, pausedAt);
-  const ratio = frozenBarSegments(item, ceilLeftSec * 1000, firstSeen).totalRatio;
-  // 36.4s/120s = 30.33%；用 ceil(83.6)=84s → 30.0%，差 0.33pt（<1s 的取整）
-  assert.ok(Math.abs(ratio - 0.30) < 1e-9);
-  assert.ok(Math.abs(ratio - 36_400 / 120_000) < 0.01, '取整误差应在 1 秒（≈0.83pt）内');
+
+  // 精确路径：用 scheduled_at - paused_at = 83600ms → 恰好 36.4/120 = 30.333%
+  const exact = frozenBarSegments(item, ceilLeftSec * 1000, firstSeen).totalRatio;
+  assert.ok(Math.abs(exact - 36_400 / 120_000) < 1e-9, `应精确到 30.333%，实际 ${(exact * 100).toFixed(3)}%`);
+
+  // 旧行为（只用 ceil 后的整秒）会落在 30.0%，比精确值少 0.55px（1200px 轨道上约 3.3px）。
+  // 这里断言「精确值严格大于 ceil 值」，即 ceil 零头确实被消掉了。
+  const ceilOnly = (120_000 - ceilLeftSec * 1000) / 120_000;
+  assert.ok(exact > ceilOnly, `精确值应大于 ceil 值：${exact} vs ${ceilOnly}`);
+
+  // 字段缺失（paused_at 不可解析）时仍走 remaining_seconds 兜底，不炸。
+  const noPausedAt = { ...item, paused_at: 'not-a-date' };
+  const fallback = frozenBarSegments(noPausedAt, ceilLeftSec * 1000, firstSeen).totalRatio;
+  assert.ok(Math.abs(fallback - ceilOnly) < 1e-9, '缺 paused_at 时退回整秒口径（兜底不变）');
+});
+
+test('快速连点暂停/恢复：每次暂停的冻结帧不随轮次递减（#233 真机回归）', () => {
+  // 真机现象：3 分钟窗口下每次暂停比前一帧短 0.375–0.922px，暂停值恒定停在同一处。
+  // 根因是 ceil 把零头补进剩余。精确路径下，同一 paused_at 永远得到同一个比例。
+  const windowSec = 180;
+  const target = t0 + windowSec * 1000;
+  const pausedAt = t0 + 20_000; // 已过 20s，非整秒边界
+  const item = pausedAfter(target, windowSec, Math.ceil((target - pausedAt) / 1000), pausedAt);
+  const expected = 20_000 / (windowSec * 1000); // 11.111%
+
+  const rounds = [1, 2, 3, 4, 5, 10].map(() =>
+    frozenBarSegments(item, Math.ceil((target - pausedAt) / 1000) * 1000, firstSeen).totalRatio);
+  for (const r of rounds) {
+    assert.ok(Math.abs(r - expected) < 1e-9, `每轮都必须落在 ${(expected * 100).toFixed(3)}%，实际 ${(r * 100).toFixed(3)}%`);
+  }
+  assert.ok(rounds.every((r) => r === rounds[0]), '轮次之间不得有任何递减（否则就是用户看到的闪缩）');
 });
 
 test('恢复后从冻结处继续（进度不回退、不从 0 重跑）', () => {
@@ -110,9 +157,16 @@ test('恢复后从冻结处继续（进度不回退、不从 0 重跑）', () =>
 });
 
 test('脏数据不越界：剩余 > 窗口 或为负都被钳住', () => {
-  const item = pausedAfter(t0 + 120_000, 120, 0, t0);
+  // 精确路径下 `remaining_seconds` 已不是主数据源，所以脏数据要在**兜底路径**上验：
+  // paused_at 不可解析时实现回落到 frozenLeftMs（= remaining_seconds * 1000）。
+  const item = { ...pausedAfter(t0 + 120_000, 120, 0, t0), paused_at: 'not-a-date' };
   assert.equal(frozenBarSegments({ ...item, remaining_seconds: 999 }, 999_000, firstSeen).totalRatio, 0);
   assert.equal(frozenBarSegments({ ...item, remaining_seconds: -5 }, -5_000, firstSeen).totalRatio, 1);
+  // 精确路径同样要钳：原目标远在未来（剩余 > 窗口）→ 0；paused_at 晚于原目标（负剩余）→ 1。
+  const futureTarget = { ...pausedAfter(t0 + 120_000, 120, 0, t0), scheduled_at: new Date(t0 + 9_999_999).toISOString() };
+  assert.equal(frozenBarSegments(futureTarget, 0, firstSeen).totalRatio, 0, '剩余超窗口应钳到 0');
+  const overshoot = { ...pausedAfter(t0 + 120_000, 120, 0, t0), paused_at: new Date(t0 + 999_999).toISOString() };
+  assert.equal(frozenBarSegments(overshoot, 0, firstSeen).totalRatio, 1, '负剩余应钳到满');
 });
 
 test('barWindow：after 用 window_seconds 反推起点，总时长等于原窗口', () => {

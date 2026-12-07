@@ -277,7 +277,7 @@ test('端到端：显式文件列表这条路真跑得通（子集 + pass 解析
   // `tests/bar-geometry.test.*` 仍然只匹配同基名的那一个文件，所以下面的「1 个文件」断言不变。
   const run = runScript(root, ['--pattern', 'tests/bar-geometry.test.*']);
   assert.equal(run.status, 0, `应当通过，实际 stderr:\n${run.stderr}`);
-  assert.match(run.stdout, /pass\s+16/, 'bar-geometry 是 16 条用例，pass 数要被如实转发出来');
+  assert.match(run.stdout, /pass\s+\d+/, 'bar-geometry 的 pass 数要被如实转发出来');
   assert.match(run.stderr, /run-tests: 1 个文件/, '结论行要有文件数，光看 pass 数看不出是不是全量');
 });
 

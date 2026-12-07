@@ -105,13 +105,30 @@ export function barSegments(
  *
  * 因此冻结帧改成**自洽的纯算术**，不依赖任何可能变义的字段：
  *   ratio = (window - remaining) / window
- * 其中 window 取 `window_seconds ?? after_seconds`，remaining 取
- * `max(0, frozenLeftMs)`（即 `remaining_seconds * 1000`）。
+ * 其中 window 取 `window_seconds ?? after_seconds`，remaining 优先取精确毫秒
+ * （见下），再用 `max(0, frozenLeftMs)` 兜底。
  *
  * 这样冻结比例天然等于「暂停那一刻已经过掉的部分」，与暂停前后用的是同一个
  * 窗口；`paused_at` 只用于可选的上界钳制（见 `renderedAt`）。
  *
- * @param frozenLeftMs - 冻结剩余毫秒（`remaining_seconds * 1000`）。
+ * ## 为什么 remaining 必须优先取 `scheduled_at - paused_at`（issue #233）
+ *
+ * wire 上暂停项的 `remaining_seconds` 是**整秒**：宿主用
+ * `Math.ceil((target - now) / 1000)` 算出来（`user-tools.ts` 的 pause 分支）。
+ * ceil 向上取整，恒把不足 1 秒的零头**补进剩余**，于是冻结帧比暂停前最后一帧
+ * 短一点点。单次看不出来（0.3–0.9px），但快速连点「暂停/恢复」时每一轮都再短
+ * 一截，表现为进度条**反复闪缩**（真机实测：3 分钟窗口下每次暂停固定少
+ * 0.375–0.922px，暂停值恒定停在 67.625）。
+ *
+ * 精确值其实一直在 wire 上：暂停项 `scheduled_at` = 原目标（`originalScheduledAt`），
+ * `paused_at` = 宿主处理暂停的**毫秒级**时刻，两者相减就是无取整误差的剩余。
+ * 故优先用它，`remaining_seconds` 只作为字段缺失时的兜底。
+ *
+ * 注意这与上面「不能用 `scheduled_at` 反推」**不冲突**：那条禁止的是拿
+ * `end - window` 当起点（窗口基准会跳变），这里是 `end - pausedAt` 求剩余，
+ * 窗口仍取 `window_seconds`，两者各算各的。
+ *
+ * @param frozenLeftMs - 兜底用的冻结剩余毫秒（`remaining_seconds * 1000`，含 ceil 零头）。
  * @param renderedAt - 可选：客户端已渲染过的最新时刻上界；提供且早于暂停时刻时，
  *   按该上界折算，保证冻结帧不超过用户已看到的进度。
  */
@@ -121,11 +138,13 @@ export function frozenBarSegments(
   firstSeen: ReadonlyMap<string, number>,
   renderedAt?: number,
 ): { readonly totalRatio: number; readonly count: number } {
+  const end = Date.parse(item.scheduled_at);
+  const pausedAt = Date.parse(item.paused_at ?? '');
+  // 精确剩余：原目标 - 暂停时刻。两者都在 wire 上且是毫秒级，无取整误差。
+  const exactLeftMs = !Number.isNaN(end) && !Number.isNaN(pausedAt) ? end - pausedAt : undefined;
   const windowSec = item.window_seconds ?? item.after_seconds;
   if (windowSec === undefined || windowSec <= 0) {
     // 兜底：信息不足时退回按 scheduled_at 推算（旧行为）
-    const end = Date.parse(item.scheduled_at);
-    const pausedAt = Date.parse(item.paused_at ?? '');
     const exact = Number.isNaN(pausedAt)
       ? end - Math.floor(frozenLeftMs / 1000) * 1000
       : pausedAt;
@@ -133,11 +152,14 @@ export function frozenBarSegments(
   }
   const totalMs = Math.max(1000, windowSec * 1000);
   // 剩余时间不得为负；也不得超过窗口（避免脏数据把条拉爆）
-  let leftMs = Math.min(Math.max(frozenLeftMs, 0), totalMs);
+  let leftMs = Math.min(Math.max(exactLeftMs ?? frozenLeftMs, 0), totalMs);
   // 上界钳制：宿主 `paused_at` 是命令到达时刻，比用户点击晚（往返耗时 Δ）。
   // 若提供了「客户端已渲染时刻」且 paused_at 更晚，则把冻结剩余**补回** Δ，
   // 使冻结帧等于暂停前最后一帧，而不是凭空多走一截。
-  const pausedAt = Date.parse(item.paused_at ?? '');
+  //
+  // 用精确剩余时这条钳制的语义正好是「回到 end - renderedAt」：
+  //   (end - pausedAt) + (pausedAt - renderedAt) = end - renderedAt
+  // 即暂停前客户端最后一帧的进度，不多不少。
   if (renderedAt !== undefined && !Number.isNaN(pausedAt) && pausedAt > renderedAt) {
     leftMs = Math.min(leftMs + (pausedAt - renderedAt), totalMs);
   }
