@@ -236,26 +236,17 @@
   也不把中文逗号 `，` 折成半角（正文里太常见）。
 ### English
 
-- **The sidebar status decoration can now be turned off** with `presence: off` (applies on save).
-  With `off` there is no badge, no hover card, no `MutationObserver` and no 30s timer —
-  the host DOM is not touched at all. Reminders still fire; the pending dock and the
-  scheduling panel are unaffected.
-- **Three more ways of writing a time are now accepted**: full-width characters
-  (`＋30m`, `２０２７－０８－２１ １５：３０`, `2027—08—21`), any letter case in day words
-  (`Tomorrow`, `MORGEN`), and comma decimals (`+1,5h` alongside `+1.5h`). Only the
-  characters the grammar actually uses are normalised — body text keeps its full-width
-  letters and Chinese commas.
-- **Fixed: one "retry" could send the same reminder three times.** Delivery confirmation
-  judged "delivered" from the surface event only, so a reminder still sitting in the
-  durable queue (up to ~64s behind an automatic context compaction) was treated as lost
-  and re-queued. It now reads the queue's fate instead.
-- **Fixed: six time-parsing defects** — "tomorrow" was off by a day across DST changes,
-  `9:30pm` became 09:30 under a Chinese UI, an invalid time zone crashed the parser,
-  and a non-existent date was reported as "in the past".
-- **Fixed: the edit row in the reminder dock now aligns to the host's QueueDock row**,
-  not just to the input box.
-- **Performance: sidebar status scanning** went from ~16 times a second during streaming
-  to near zero when there is nothing to show.
+- **The sidebar status decoration can now be turned off** — `presence: off`, applies on save. Nothing is mounted then: no badge, no hover card, no observer, no timer. Reminders and the dock keep working.
+- **Three more spellings of a time are now accepted** — full-width characters (`＋30m`, `２０２７－０８－２１ １５：３０`, `2027—08—21`), any letter case in day words (`Tomorrow`, `MORGEN`), and comma decimals (`+1,5h`). Only characters the grammar uses are normalised; body text is untouched.
+- **A "retry" could send one reminder three times** — confirmation judged only the surface event, so a message still sitting in the durable queue (behind a context compaction, ~64s in the field) was taken as lost and re-queued. It now reads the queue's fate.
+- **Six time-parsing defects fixed** — "tomorrow" was off by a day across DST changes, `9:30pm` became 09:30 under a Chinese UI, `以后` leaked into the body, an invalid time zone crashed the parser, and a non-existent date was reported as "in the past".
+- **The edit row in the reminder dock now aligns to QueueDock** — the whole row, not just the input box; four offsets corrected against the host.
+- **Sidebar status scanning got cheaper** — ~16 full scans a second during streaming, almost all idle work; now scoped to the sidebar subtree and skips entirely when there is nothing to show.
+- **Four architecture debts cleared** — the two largest files split by responsibility, brittle source-text test guards replaced with behaviour assertions, and a cross-`apply` defence added.
+- **Housekeeping** — unreferenced dead code removed, three copies of the same helper merged, and the time parser lifted out of the command layer.
+- **Second round of housekeeping** — the compat layer split by reader, the sidebar presence split into three pieces, and three dictionaries' placeholder logic merged.
+- **Build, verify and most test scripts migrated from `.mjs` to `.ts`** — they now enter type checking for the first time.
+
 
 ## 1.15.1 — 2026-11-30
 

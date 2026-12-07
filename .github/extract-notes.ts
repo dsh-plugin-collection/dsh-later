@@ -480,11 +480,51 @@ function englishBlock(lines: readonly string[]): string {
     return h && ENGLISH_HEADINGS.includes(h[1].trim());
   });
   if (start < 0) return '';
-  const out: string[] = [];
+  const raw: string[] = [];
   for (let i = start + 1; i < lines.length; i++) {
     if (/^#{2,4}\s/.test(lines[i])) break;
-    out.push(lines[i]);
+    raw.push(lines[i]);
   }
+  return unwrapBullets(raw);
+}
+
+/**
+ * 把日志里手工折行的 bullet 合并成**一个长行**（续行不缩进、不插换行）。
+ *
+ * 为什么必须这样做：GitHub 把带缩进的续行渲染成 `<br>`（硬换行），而不是按容器宽度
+ * 自然折行 —— 结果一个条目被切成 3~5 行短句，和 @deepseek-ai/dsh 那种「一整段平滑
+ * 折行」差得很远。DSH 的做法就是不折（一条 135 字符写一行），交给渲染器自己折。
+ */
+function unwrapBullets(lines: readonly string[]): string {
+  const out: string[] = [];
+  let inFence = false;
+  let bulletOpen = false;
+
+  const kindOf = (l: string): string => {
+    const t = l.trim();
+    if (t === '') return 'blank';
+    if (/^```/.test(t)) return 'fence';
+    if (/^-\s/.test(l)) return 'bullet';
+    if (/^[>|]/.test(t) || /^#{1,6}\s/.test(t)) return 'block';
+    if (/^\s*[-*+]\s/.test(l)) return 'nested';
+    return 'text';
+  };
+
+  for (const line of lines) {
+    const kind = inFence ? 'text' : kindOf(line);
+    if (kind === 'fence') inFence = !inFence;
+
+    if (kind === 'text' && bulletOpen && !inFence) {
+      out[out.length - 1] =
+        out[out.length - 1].replace(/[ \t]+/g, ' ').trimEnd() + ' ' + line.trim();
+      continue;
+    }
+
+    out.push(line);
+    bulletOpen = !inFence && (kind === 'bullet' || (bulletOpen && kind === 'text'));
+    if (kind === 'blank' || kind === 'block' || kind === 'fence') bulletOpen = false;
+  }
+
   return out.join('\n').trim();
 }
 
@@ -796,7 +836,18 @@ if (MODE === 'dsh') {
   if (thanks) block.push('## 致谢', '', thanks, '');
 
   // 英文半：手写内容原样搬；小节标题带上 en 锚点
-  if (hasEnglish) block.push(`<h3 id="${enId}">English</h3>`, '', english, '');
+  if (hasEnglish) {
+    // 中英必须是同一批事的两个说法：条数不等说明有一边漏了。只告警不阻断。
+    const cnCount = orderedTypes.reduce((n, t) => n + (groups.get(t) ?? []).length, 0);
+    const enCount = (english.match(/^-\s/gm) ?? []).length;
+    if (cnCount && enCount && cnCount !== enCount) {
+      console.error(
+        `⚠ 中英条数不等：中文 ${cnCount} 条 / 英文 ${enCount} 条 —— ` +
+          `两边应当说的是同一批事，检查英文半有没有漏条。`,
+      );
+    }
+    block.push(`<h3 id="${enId}">English</h3>`, '', english, '');
+  }
 
   if (prevForLinks && repoUrl) {
     block.push(`Full Changelog: ${repoUrl}/compare/${prevForLinks}...v${ver}`, '');
