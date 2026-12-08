@@ -9,6 +9,21 @@
  *
  * 本文件两层都要钉住：纯策略（快、穷举）+ 端到端（真的用假 HOME 跑一次构建，
  * 证明默认路径碰不到 profile）。
+ *
+ * ## 端到端为什么跑在**暂存树**里（issue #243）
+ *
+ * 它原先在**真仓库根**跑 `node build.mjs`，于是 tsc 会就地重写本仓 `lib/index.js` 等
+ * 85 个被跟踪产物；而 `node --test` 默认按文件并行，另外 69 个测试文件同时
+ * `import '../lib/commands.js'`。读到写了一半的模块就是
+ * `SyntaxError: does not provide an export named ...` —— 看起来像「代码坏了」，
+ * 实际是两份测试在抢同一份目录。实测 20 轮全量套件有 2 轮因此假红。
+ *
+ * 换到暂存树不削弱任何判据：这里测的是「**默认 build 会不会碰 profile**」，而不是
+ * 「改的是哪棵树里的 lib/」。`build.mjs` 的产物路径与部署源都按 `process.cwd()` 解析
+ * （`build.ts:182` 的 `resolvePath(process.cwd(), 'lib')`），所以 `cwd` 是暂存树时
+ * 「构建产物 → 部署源」的指向与真仓库完全同构；profile 本来就由假 HOME 隔离。
+ * 判据反而更硬：额外钉住两条构建**必须真的成功**，否则「没改写 profile」可能只是
+ * 「压根没构建」（见下面两条 `status` 断言）。
  */
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -16,7 +31,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { shouldRelink, RELINK_SKIP_NOTICE } from '../scripts/relink-policy.mjs';
-import { canBuild, runBuildIn } from './helpers/staged-build.ts';
+import { canBuild, disposeAll, stageBuildableTree } from './helpers/staged-build.ts';
 
 const repoRoot = realpathSync(new URL('..', import.meta.url).pathname);
 const read = (rel: any) => readFileSync(join(repoRoot, rel), 'utf8');
@@ -105,40 +120,87 @@ function fakeProfile() {
 
 const buildable = canBuild(repoRoot);
 
-test('端到端：默认 npm run build 不改写 profile；--deploy 才改', { skip: !buildable }, () => {
-  // 这里要在**仓库根**跑真构建（它测的是「默认 build 会不会改写 profile」，
-  // 路径必须是真仓库那份），所以用 helper 的 `runBuildIn` 而不是暂存树：
-  // 环境清空的口径（HOME / DSH_LATER_RELINK / DSH_LATER_BUILD_FALLBACK / PATH）必须与
-  // 其余 build 门禁完全一致 —— 那种一致性只能有一处实现（issue #208 卫生第 5 条）。
-  //
-  // `DSH_LATER_RELINK: ''` 现在是 helper 的默认值；显式传 `--deploy` 只是改 argv。
-  const a = fakeProfile();
-  runBuildIn(repoRoot, repoRoot, { env: { HOME: a.home } });
+/** 本文件 stage 出来的树，文件级 `after()` 统一删（理由同假 HOME：失败路径上没有清理）。 */
+const stagedTrees: ReturnType<typeof stageBuildableTree>[] = [];
+
+/**
+ * 在**暂存树**里跑一次真构建，返回 `{ tree, profile, result }`。
+ *
+ * `tree` 的 `cwd` 就是构建的工作目录，所以 `build.mjs` 的产物路径与部署源
+ * （`process.cwd()/lib`）都落在暂存树里，真仓库的 `lib/` 完全不参与 —— 这正是 issue #243
+ * 要消掉的那份竞争。profile 仍由假 `HOME` 隔离，判定口径与原先逐字相同。
+ *
+ * @param argv - 追加给 `build.mjs` 的参数（如 `['--deploy']`）。
+ * @returns 暂存树、假 profile 与构建结果。
+ */
+function buildInStagedTree(argv: string[] = []) {
+  const tree = stageBuildableTree(repoRoot, 'silent-deploy');
+  stagedTrees.push(tree);
+  const profile = fakeProfile();
+  const result = tree.runBuild(argv, { HOME: profile.home });
+  return { tree, profile, result };
+}
+
+/** 一次真构建的代价（秒级），两个断言分支共用这一份判定，各自跑自己的构建。 */
+const defaultBuild = buildable ? buildInStagedTree() : null;
+const deployBuild = buildable ? buildInStagedTree(['--deploy']) : null;
+
+test('端到端：构建本身必须成功（否则「没改写 profile」可能只是没构建）', { skip: !buildable }, () => {
+  assert.ok(defaultBuild && deployBuild, '夹具应已就绪');
+  for (const [label, run] of [['默认', defaultBuild], ['--deploy', deployBuild]] as const) {
+    assert.equal(run.result.signal, null, `${label}构建被信号打断：${run.result.signal}`);
+    assert.equal(
+      run.result.status,
+      0,
+      `${label}构建退出码应为 0，实际 ${run.result.status}：${run.result.stderr}`,
+    );
+    // 构建真的写出了产物：否则下面两条 profile 断言在「构建啥也没产出」时也可能成立。
+    assert.equal(
+      run.tree.read('lib/index.js').length > 0,
+      true,
+      `${label}构建没有产出 lib/index.js`,
+    );
+  }
+});
+
+test('端到端：默认 npm run build 不改写 profile', { skip: !buildable }, () => {
+  assert.ok(defaultBuild, '夹具应已就绪');
   assert.equal(
-    readFileSync(join(a.lib, 'index.js'), 'utf8').includes('SENTINEL'),
+    readFileSync(join(defaultBuild.profile.lib, 'index.js'), 'utf8').includes('SENTINEL'),
     true,
     '默认构建不得改写 profile 产物',
   );
+});
 
-  // 显式 --deploy：哨兵应被替换
-  const b = fakeProfile();
-  runBuildIn(repoRoot, repoRoot, { argv: ['--deploy'], env: { HOME: b.home } });
+test('端到端：--deploy 才改写 profile（且写入的就是本次产物）', { skip: !buildable }, () => {
+  assert.ok(deployBuild, '夹具应已就绪');
+  const deployed = readFileSync(join(deployBuild.profile.lib, 'index.js'), 'utf8');
   assert.equal(
-    readFileSync(join(b.lib, 'index.js'), 'utf8').includes('SENTINEL'),
+    deployed.includes('SENTINEL'),
     false,
     '--deploy 应把产物同步进 profile',
+  );
+  // 「被替换」必须是被**本次构建的产物**替换：只断言哨兵消失，换成空文件或别的旧文件
+  // 也照样通过。
+  assert.equal(
+    deployed,
+    deployBuild.tree.read('lib/index.js'),
+    '--deploy 写进 profile 的必须就是这次构建产出的 lib/index.js',
   );
 });
 
 /**
- * 收尾：删掉本文件建出来的假 HOME。
+ * 收尾：删掉本文件建出来的假 HOME 与暂存树。
  *
- * 删之前有一道**自检**：路径必须在 `os.tmpdir()` 下、且 basename 以 `fake-dsh-home-` 开头。
+ * 删假 HOME 之前有一道**自检**：路径必须在 `os.tmpdir()` 下、且 basename 以 `fake-dsh-home-` 开头。
  * 少写这道判断的 `rmSync(..., {recursive:true})` 一旦收到被污染的路径就是不可逆的递归删除，
  * 而这个清理恰恰跑在"用例已经失败"的路上——那时最不该再制造第二个破坏。
  * 不合格的路径跳过并打一行，让问题可见，而不是静默或动手。
+ *
+ * 暂存树交给 helper 的 `disposeAll`（它对 `rmSync` 的失败只吞异常、不改写断言结论）。
  */
 after(() => {
+  disposeAll(stagedTrees);
   const base = realpathSync(tmpdir());
   for (const home of pendingHomes as Set<string>) {
     const rel = `fake-dsh-home-`;
