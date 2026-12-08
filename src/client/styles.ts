@@ -660,20 +660,25 @@ const COMPONENTS = [
 '  flex: 1; min-width: 0; font-size: 13px; font-weight: 500; line-height: 1.5;',
 '  color: var(--dsw-alias-label-primary);',
 '}',
-/* 开关：轨道与 thumb 都按官方 Switch.module.css 取值（issue #241）。
+/* 开关：轨道与 thumb 都按官方 Switch.module.css 取值（issue #241、#244）。
    - 轨道未勾选态是官方 `border-l3`（半透明凹槽），不是模块底色 bg-module-platform；
-     勾选态维持插件的 state-business-primary（官方用 brand-primary，属另一处差异，不在本 issue）。
+     勾选态取官方 `brand-primary`：浅色 #0f1115（近黑）/ 深色 #f9fafb（近白），
+     即「黑/白实心胶囊」。此前用 state-business-primary 是蓝色胶囊，与官方不是配色微差
+     而是两种观感（#244 修掉）。
    - thumb **不是**固定白色：默认（勾选态）取 `label-primary-foreground`，
      未勾选态由 `[aria-checked="false"]` 覆盖取 `switch-thumb`。深色主题下两者
      分别是 #0f1115（近黑）与 #adb2b8（灰），只有浅色主题才都是 #fff。
-   两处都带兜底：这两个 alias 在最早几代宿主里可能缺失，裸 token 会让整条声明失效。 */
+   各处都带兜底：这些 alias 在最早几代宿主里可能缺失，裸 token 会让整条声明失效。
+   兜底一律取浅色主题的值（与其他兜底的取值口径一致）。 */
 '.ss-toggle-switch {',
 '  position: relative; width: 36px; height: 20px; flex: none;',
 '  background: var(--dsw-alias-border-l3, rgba(0, 0, 0, .12)); border-radius: 999px; corner-shape: round;',
 '  cursor: pointer; transition: background var(--ds-transition-duration-fast) var(--ds-ease-in-out);',
 '  border: none; padding: 0;',
 '}',
-'.ss-toggle-switch[aria-checked="true"] { background: var(--dsw-alias-state-business-primary); }',
+/* 勾选态轨道：官方 `.switch[aria-checked='true']` 用 brand-primary（近黑/近白实心胶囊）。
+   带兜底取浅色值 #0f1115（契约 §2/§7「无裸 token」）。 */
+'.ss-toggle-switch[aria-checked="true"] { background: var(--dsw-alias-brand-primary, #0f1115); }',
 '.ss-toggle-switch::after {',
 '  content: ""; position: absolute; top: 2px; left: 2px;',
 '  width: 16px; height: 16px; border-radius: 999px; corner-shape: round;',
@@ -682,7 +687,8 @@ const COMPONENTS = [
 /* 顺序与官方一致：基础规则给勾选态，`[aria-checked="false"]` 覆盖未勾选态。 */
 '.ss-toggle-switch[aria-checked="false"]::after { background: var(--dsw-alias-switch-thumb, #fff); }',
 '.ss-toggle-switch[aria-checked="true"]::after { transform: translateX(16px); }',
-'.ss-toggle-switch:disabled { opacity: 0.4; cursor: default; }',
+/* 禁用态：官方 `.switch:disabled` 是 opacity .5（插件此前为 .4，见 #244）。 */
+'.ss-toggle-switch:disabled { opacity: 0.5; cursor: default; }',
 '.ss-toggle-switch:focus-visible {',
 '  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 2px;',
 '}',
