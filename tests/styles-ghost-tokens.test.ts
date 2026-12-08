@@ -322,3 +322,315 @@ test('变异自证：把任一处的 token 改回裸色值，#241 的判据必�
     );
   }, '#241 的正向断言抓不到「#8b5cf6 被清掉」');
 });
+
+/* ============ 全量规则：任何颜色字面量只许出现在兜底位（Gitea issue #241） ============ */
+
+/**
+ * #239 只点名了三个色值（`#adb2b8` / `#f59e0b` / `#f25a5a`），于是 `#fff` 与 `rgba(...)`
+ * 从未进过断言口径 —— 而 #241 的缺陷（开关 thumb 写死 `#fff`）正是从这个空白漏出来的：
+ * 它在浅色主题下与官方完全等价，只在深色主题的特定状态下可见，肉眼走查与常规回归都抓不到。
+ *
+ * 所以这里把规则扩到**全量**：`styles.ts` 里任何颜色字面量（`#hex` / `rgba()` / `rgb()` /
+ * `hsl()`）都只允许出现在 `var(--token, …)` 的**兜底位**，或者属于下面那张**逐条登记**的
+ * 豁免清单（插件自有语义色 / 自研投影，各带理由）。
+ *
+ * ## 为什么必须写成「抹掉兜底再看剩余」而不是「找 `#fff` 判红」
+ *
+ * 每个兜底值本身就是字面量：`var(--dsw-alias-switch-thumb, #fff)` 里的 `#fff` 是合法且
+ * **必需**的（契约 §2/§7「无裸 token」）。判据要区分的是**位置**，不是色值本身——
+ * 同一个 `#fff` 在逗号右边放行、在声明值位置判红。只枚举色值的禁令（#239 的做法）恰好
+ * 对 `#fff` 失效：它两态都是合法兜底，所以「改成裸值」与「写在兜底位」在色值上无从区分。
+ *
+ * ## 豁免为什么必须逐条写死（而不是一个数组里塞色值）
+ *
+ * 豁免的粒度是「**这个字面量**出现在**这个选择器**里」，不是「这个色值全局放行」。
+ * 若按色值豁免，`#8b5cf6` 一旦被复制到别的规则也照样绿；而按选择器钉住时，任何新位置
+ * 的裸值都会现形。
+ */
+
+/** 颜色字面量的匹配式：`#hex`（3/4/6/8 位）、`rgb()` / `rgba()` / `hsl()` / `hsla()`。 */
+const COLOR_LITERAL = /#[0-9a-fA-F]{3,8}(?![0-9a-fA-F])|(?:rgb|hsl)a?\([^()]*\)/gi;
+
+/** 一条豁免：某个字面量允许以**裸值**出现在某个选择器的规则体里，理由必须能过审。 */
+interface BareLiteralExemption {
+  /** 裸值本身。 */
+  literal: string;
+  /** 它被允许所在的选择器（精确匹配 `ruleBodyOf` 能取到的那一个）。 */
+  selector: string;
+  /** 为什么它不是遗漏。 */
+  reason: string;
+}
+
+/**
+ * 裸值豁免清单。**每加一条都要在契约 §6 有对应登记** —— 这张表是 §6 的代码镜像。
+ *
+ * 分两类：
+ *  - 插件自有语义色：宿主色板里没有表达它的 token，硬塞进某一档会与宿主语义撞色；
+ *  - 自研投影：官方 elevation 三档的投影透明度都在 0.03–0.05 量级，直接换上去气泡会
+ *    「浮不起来」，属于形状/材质层面的自研，不是 token 漏换。
+ */
+const BARE_LITERAL_EXEMPTIONS: ReadonlyArray<BareLiteralExemption> = [
+  {
+    literal: PLUGIN_OWN_COLOR,
+    selector: '.ss-presence',
+    reason: '插件自有语义色（紫=「这条会话排了定时任务」）。宿主四态里没有第五档，' +
+      '契约 §6 已登记；src/client/schedule-facet.ts 的 FACET_TONE_COLOR.info 用同一个字面量，' +
+      '两处必须保持一致。',
+  },
+  {
+    literal: 'rgba(0, 0, 0, .22)',
+    selector: '.ss-later-mark[data-tip]:hover::after',
+    reason: '气泡标记的自研投影（单层 6px/18px、透明度 .22）。官方 elevation 三档都带描边，' +
+      '投影透明度只有 .03–.05（相差一个数量级），换成官方 token 会让气泡贴在深色气泡底上' +
+      '几乎看不见；契约 §6 已登记保留。',
+  },
+];
+
+/**
+ * 判据本体：把每一处合法兜底形态抹成 `var(...)`，再看剩余文本里还有没有颜色字面量；
+ * 命中的若整条落在豁免清单里则放行。
+ *
+ * 抽成函数是为了变异自证能直接拿变异后的 CSS 跑（见文件末尾 a/b/c 三条）。
+ *
+ * @param cssText - 注入浏览器的那段 CSS（已剥注释）。
+ * @returns 既不在兜底位、也不在豁免清单里的字面量，形如 `值 @ 选择器 { 声明 }`；空 = 合规。
+ */
+function bareLiterals(cssText: string): string[] {
+  // 兜底位：`var(` 内层**不含括号**、逗号右侧直到 `)` 是字面量。`[^()]*` 故意不跨层 ——
+  // 嵌套写法先被内层匹配抹掉，外层那次匹配看到的是已经抹过的 `var(...)`。
+  const fallbackAt = new RegExp(`var\\([^()]*?,\\s*(?:${COLOR_LITERAL.source})\\s*\\)`, 'gi');
+  // 反复抹，直到不再变化（三级兜底的 `var(--a, var(--b, #fff))` 需要两轮）。
+  let rest = cssText;
+  let before = '';
+  while (rest !== before) {
+    before = rest;
+    rest = rest.replace(fallbackAt, 'var(...)');
+  }
+  /** 命中所在规则体的选择器（`{` 之前那一段）。 */
+  const selectorAt = (text: string, index: number): string => {
+    const open = text.lastIndexOf('{', index);
+    if (open < 0) return '';
+    const previousClose = text.lastIndexOf('}', open);
+    const start = previousClose + 1;
+    return text.slice(start, open).replace(/\s+/g, ' ').trim();
+  };
+  const hits: string[] = [];
+  for (const match of rest.matchAll(COLOR_LITERAL)) {
+    const at = match.index ?? 0;
+    const selector = selectorAt(rest, at);
+    const exempt = BARE_LITERAL_EXEMPTIONS.some(
+      (ex) => ex.literal === match[0] && ex.selector === selector,
+    );
+    if (exempt) continue;
+    const close = rest.indexOf('}', at);
+    const open = rest.lastIndexOf('{', at);
+    const snippet = rest
+      .slice(Math.max(open + 1, at - 160), close < 0 ? at + 40 : close)
+      .replace(/\s+/g, ' ')
+      .trim();
+    hits.push(`${match[0]} @ ${selector || '(无选择器)'} { ${snippet} }`);
+  }
+  return hits;
+}
+
+/**
+ * 已知的**合法兜底位**字面量（逐字形态）。这些不是豁免：它们本来就在兜底位，判据自动放行。
+ *
+ * 这里再正向钉一次，是为了防「兜底被连根删掉」——`var(--dsw-alias-state-error-primary)` 少了
+ * `, #f25a5a` 时字面量规则反而更绿（没有字面量了），但低代次宿主上整条声明会失效。
+ */
+const KNOWN_FALLBACK_LITERALS = [
+  // 三级兜底：0.1.7-rc.2 之前的宿主缺 menu-surface-fill，缺了会让面板整块透明。
+  'var(--dsw-menu-surface-fill, var(--dsw-alias-bg-layer-2, #fff))',
+  // #230 已核实与官方值等价（两主题下 tooltip-label 都是 #fff）。
+  'var(--dsw-alias-tooltip-label, #fff)',
+  // #241：开关轨道 / 两态 thumb。
+  'var(--dsw-alias-border-l3, rgba(0, 0, 0, .12))',
+  'var(--dsw-alias-label-primary-foreground, #fff)',
+  'var(--dsw-alias-switch-thumb, #fff)',
+  // #239：状态行与状态点。
+  'var(--dsw-static-neutral-bluish-400, #adb2b8)',
+  'var(--dsw-alias-state-warn-primary, #f59e0b)',
+  'var(--dsw-alias-state-error-primary, #f25a5a)',
+] as const;
+
+test('全量：styles.ts 里任何颜色字面量只许出现在 var(--token, …) 的兜底位（#241）', () => {
+  assert.deepEqual(
+    bareLiterals(css),
+    [],
+    '颜色字面量只许做兜底值（或落在 §6 登记的豁免清单里）：裸写时宿主换主题它不跟着变，' +
+      '而这类缺陷只在一种主题的特定状态下可见（#241 的开关 thumb 就是这样漏掉的）。',
+  );
+});
+
+test('全量判据自检：兜底位放行、裸值判红、豁免按「值 + 选择器」生效（#241）', () => {
+  // 放行：同一个 #fff 放在兜底位是设计的一部分。
+  assert.deepEqual(bareLiterals('background: var(--x, #fff);'), [], '兜底位的 #fff 必须放行');
+  assert.deepEqual(
+    bareLiterals('box-shadow: var(--e, rgba(0, 0, 0, .22));'), [],
+    '兜底位的 rgba() 必须放行',
+  );
+  assert.deepEqual(
+    bareLiterals('background: var(--a, var(--b, #fff));'), [],
+    '两级嵌套兜底必须放行（0.1.7-rc.2 之前的面板底就是这个形态）',
+  );
+  // 判红：裸值，无论挂在哪个属性、是否夹在简写里。
+  assert.notDeepEqual(bareLiterals('background: #fff;'), [], '裸 #fff 必须判红');
+  assert.notDeepEqual(bareLiterals('color: #0f1115;'), [], '裸深色字面量同样判红');
+  assert.notDeepEqual(
+    bareLiterals('box-shadow: 0 6px 18px rgba(0, 0, 0, .22);'), [],
+    '裸 rgba() 必须判红 —— 除非它正落在豁免清单钉住的那个选择器里',
+  );
+  assert.notDeepEqual(bareLiterals('border: 1px solid hsl(210 10% 50%);'), [], '裸 hsl() 必须判红');
+  assert.notDeepEqual(
+    bareLiterals('background: var(--x) #fff;'), [],
+    'token 与裸值并存时裸值仍判红（别用「前面有 var」蒙混）',
+  );
+  // 豁免是「值 + 选择器」粒度：把同一个字面量搬到别的规则里必须判红。
+  assert.notDeepEqual(
+    bareLiterals('.ss-other { color: #8b5cf6; }'), [],
+    '把 #8b5cf6 复制到别的规则必须判红（豁免只对 .ss-presence 生效）',
+  );
+  assert.deepEqual(
+    bareLiterals('.ss-presence { display: inline-flex; color: #8b5cf6; }'), [],
+    '.ss-presence 里的 #8b5cf6 是登记的插件自有语义色，必须放行',
+  );
+});
+
+/**
+ * 正向断言：两态 thumb 各自取官方 token，且**顺序**与官方一致。
+ *
+ * 只禁 `#fff` 是不够的：这条缺陷的修法里 `#fff` 恰恰是两态的**兜底值**（浅色主题下两态
+ * 本来就都是 `#fff`），禁令抓不到「把 `[aria-checked="false"]` 那条删掉」——删掉之后
+ * 未勾选态会落到基础规则的 `label-primary-foreground`，深色主题下变成近黑 #0f1115，
+ * 与勾选态同色，正是 issue 描述的缺陷本身。所以这里必须钉住两条声明**都在**。
+ *
+ * @param cssText - 注入浏览器的那段 CSS（变异自证会传入变异后的文本）。
+ */
+function assertThumbTokens(cssText: string): void {
+  // 基础规则给勾选态（官方 `.thumb { background: var(--dsw-alias-label-primary-foreground) }`）。
+  assert.ok(
+    ruleBodyOf(cssText, '.ss-toggle-switch::after').includes(
+      'background: var(--dsw-alias-label-primary-foreground, #fff)',
+    ),
+    '.ss-toggle-switch::after 必须取 --dsw-alias-label-primary-foreground（官方 .thumb 的默认值）：' +
+      '深色主题下它是 #0f1115（近黑），不是白色（#241）。',
+  );
+  // 未勾选态由 `[aria-checked="false"]` 覆盖（官方同名规则）。
+  const unchecked = ruleBodyOf(cssText, '.ss-toggle-switch[aria-checked="false"]::after');
+  assert.ok(
+    unchecked.includes('background: var(--dsw-alias-switch-thumb, #fff)'),
+    '.ss-toggle-switch[aria-checked="false"]::after 必须取 --dsw-alias-switch-thumb：' +
+      '深色主题下它是 #adb2b8（灰）。这条**不能删** —— 删掉后未勾选态会落到基础规则的' +
+      'label-primary-foreground，与勾选态同色（#241 的缺陷本体）。',
+  );
+  // 顺序：基础规则必须先于覆盖规则出现，与官方一致（同权重下后者胜）。
+  const baseAt = cssText.indexOf('.ss-toggle-switch::after {');
+  const falseAt = cssText.indexOf('.ss-toggle-switch[aria-checked="false"]::after {');
+  assert.ok(baseAt >= 0 && falseAt >= 0, '两条 thumb 规则都必须存在');
+  assert.ok(
+    baseAt < falseAt,
+    '顺序必须是「基础规则（勾选态）在前、[aria-checked="false"] 覆盖在后」——' +
+      '反了的话未勾选态会被基础规则盖掉，深色主题下两态又同色（#241）。',
+  );
+  // 轨道：官方用 border-l3（半透明凹槽），不是模块底色 bg-module-platform。
+  const track = ruleBodyOf(cssText, '.ss-toggle-switch');
+  assert.ok(
+    track.includes('background: var(--dsw-alias-border-l3, rgba(0, 0, 0, .12))'),
+    '.ss-toggle-switch 的轨道底必须取 --dsw-alias-border-l3（官方 .switch 的凹槽色），' +
+      '不是 bg-module-platform（模块面底色，深色下明显更实）。',
+  );
+  assert.ok(
+    !track.includes('--dsw-alias-bg-module-platform'),
+    '轨道不得再引用 --dsw-alias-bg-module-platform：官方语义里轨道是凹槽，不是模块面（#241）。',
+  );
+}
+
+test('正向：开关 thumb 两态与轨道各自取官方 token，且顺序与官方一致（#241）', () => {
+  assertThumbTokens(css);
+});
+
+test('正向：兜底位字面量逐字钉住（删掉兜底值必须转红，不能靠「没有字面量了」变绿）', () => {
+  for (const form of KNOWN_FALLBACK_LITERALS) {
+    assert.ok(
+      css.includes(form),
+      `兜底写法必须逐字保留：${form}。删掉兜底后低代次宿主上整条声明会失效` +
+        '（颜色回落到继承正文色），而那比色差严重得多。',
+    );
+  }
+});
+
+/**
+ * #241 的三条变异自证。每一条都先断言锚点命中 —— 锚点没命中等于**什么都没改**，
+ * 那种「变异后仍绿」会被误读成「判据有洞」，必须让它自己先红。
+ */
+test('变异自证：thumb 改回裸 #fff / 删掉未勾选态规则 / 字面量出兜底位，都必须转红（#241）', () => {
+  const mutate = (from: string, to: string): string => {
+    assert.ok(
+      css.includes(from),
+      `变异锚点没命中：${from}（styles.ts 的写法变了，这组变异等于没做，别当成判据有洞）`,
+    );
+    const mutated = css.replace(from, to);
+    assert.notEqual(mutated, css, `变异未生效：${from} → ${to}（替换前后相同）`);
+    return mutated;
+  };
+
+  // (a) thumb 改回裸 #fff：全量字面量规则必须转红（旧判据只查 #adb2b8 三色，抓不到这条）。
+  const thumbBare = mutate(
+    'background: var(--dsw-alias-label-primary-foreground, #fff); transition: transform',
+    'background: #fff; transition: transform',
+  );
+  assert.throws(
+    () => assert.deepEqual(bareLiterals(thumbBare), []),
+    '#241 的全量判据抓不到「thumb 改回裸 #fff」—— 那正是 issue 本体',
+  );
+
+  // (b) 删掉 `[aria-checked="false"]` 那条：两态同色，正向判据必须转红。
+  //     注意这条**不是**字面量问题（删掉后没有任何裸值），所以只有正向判据能抓。
+  const falseRuleDeleted = mutate(
+    '.ss-toggle-switch[aria-checked="false"]::after { background: var(--dsw-alias-switch-thumb, #fff); }\n',
+    '',
+  );
+  assert.throws(
+    () => assertThumbTokens(falseRuleDeleted),
+    '#241 的正向判据抓不到「未勾选态规则被删」—— 删掉后两态同色，正是 issue 的缺陷',
+  );
+
+  // (b2) 两条 thumb 规则顺序颠倒：同权重下基础规则会盖掉覆盖规则，同样两态同色。
+  //     这里是**真的调换位置**（不是改选择器名），否则测的是「规则不存在」而不是「顺序错」。
+  const FALSE_RULE = '.ss-toggle-switch[aria-checked="false"]::after { background: var(--dsw-alias-switch-thumb, #fff); }\n';
+  const baseBlockStart = css.indexOf('.ss-toggle-switch::after {');
+  const baseBlockEnd = css.indexOf('}', baseBlockStart);
+  assert.ok(baseBlockStart >= 0 && baseBlockEnd > baseBlockStart, '变异锚点：基础 thumb 规则块必须存在');
+  const baseBlock = css.slice(baseBlockStart, baseBlockEnd + 1);
+  assert.ok(css.includes(FALSE_RULE), '变异锚点：未勾选态规则必须存在');
+  const reversed = mutate(
+    baseBlock + '\n' + FALSE_RULE,
+    FALSE_RULE + baseBlock,
+  );
+  assert.throws(
+    () => assertThumbTokens(reversed),
+    '#241 的顺序判据抓不到「覆盖规则跑到基础规则前面」',
+  );
+
+  // (c) 颜色字面量挪出兜底位（单独一条 `background: #fff;`）：全量规则必须转红。
+  const literalOutOfFallback = mutate(
+    '.ss-toggle-switch[aria-checked="false"]::after { background: var(--dsw-alias-switch-thumb, #fff); }',
+    '.ss-toggle-switch[aria-checked="false"]::after { background: #fff; }',
+  );
+  assert.throws(
+    () => assert.deepEqual(bareLiterals(literalOutOfFallback), []),
+    '#241 的全量判据抓不到「字面量挪出兜底位」',
+  );
+
+  // 兜底被连根删掉（`var(--token, #fff)` → `var(--token)`）：声明在低代次宿主上整条失效。
+  // 这不是字面量问题，是 §2/§7「无裸 token」的反向面，由正向判据钉住。
+  const fallbackDropped = mutate(
+    'background: var(--dsw-alias-label-primary-foreground, #fff); transition: transform',
+    'background: var(--dsw-alias-label-primary-foreground); transition: transform',
+  );
+  assert.throws(
+    () => assertThumbTokens(fallbackDropped),
+    '#241 的正向判据抓不到「thumb 兜底值被删」',
+  );
+});
