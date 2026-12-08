@@ -544,6 +544,27 @@ function assertThumbTokens(cssText: string): void {
     !track.includes('--dsw-alias-bg-module-platform'),
     '轨道不得再引用 --dsw-alias-bg-module-platform：官方语义里轨道是凹槽，不是模块面（#241）。',
   );
+
+  // #244：勾选态轨道必须是官方 brand-primary（近黑/近白实心胶囊），不是品牌蓝。
+  const checkedTrack = ruleBodyOf(cssText, '.ss-toggle-switch[aria-checked="true"]');
+  assert.ok(
+    checkedTrack.includes('background: var(--dsw-alias-brand-primary, #0f1115)'),
+    '.ss-toggle-switch[aria-checked="true"] 的轨道必须取 --dsw-alias-brand-primary（官方 ' +
+      '.switch[aria-checked=\'true\'] 的值）：浅色 #0f1115（近黑）/ 深色 #f9fafb（近白），' +
+      '即「黑/白实心胶囊」；不是 #fff 那种白，也不是蓝色（#244）。',
+  );
+  assert.ok(
+    !checkedTrack.includes('--dsw-alias-state-business-primary'),
+    '勾选态轨道不得再用 --dsw-alias-state-business-primary：那是品牌蓝（浅色 #4176e6 / ' +
+      '深色 #7aaaff），与官方 brand-primary 的黑/白实心胶囊是两种观感，不是配色微差（#244）。',
+  );
+
+  // #244：禁用态透明度对齐官方 .5（此前是 .4）。
+  const disabled = ruleBodyOf(cssText, '.ss-toggle-switch:disabled');
+  assert.ok(
+    disabled.includes('opacity: 0.5'),
+    '.ss-toggle-switch:disabled 必须是 opacity: 0.5（与官方 .switch:disabled 一致，此前是 .4，#244）。',
+  );
 }
 
 test('正向：开关 thumb 两态与轨道各自取官方 token，且顺序与官方一致（#241）', () => {
