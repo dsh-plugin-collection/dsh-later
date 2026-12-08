@@ -6,17 +6,21 @@
  *  1. **纯函数**：说明符解析（`from` / 副作用导入 / `import()`）、相对路径解析、
  *     BFS 与排除项，各喂小表验证。快，不依赖磁盘。
  *  2. **仓库现状**：`lib/` 真的有零个不可达文件。这条就是门禁本身。
- *  3. **变异验证**：往真 `lib/` 里塞一个没人 import 的 `lib/zzz-orphan.js`，
- *     判据必须判红；删回去必须恢复绿。证明第 2 条不是恒真。
+ *  3. **变异验证**：往 `lib/` 的一份**私有副本**里塞一个没人 import 的
+ *     `zzz-orphan.js`，判据必须判红；删回去必须恢复绿。证明第 2 条不是恒真。
+ *     用副本而不是真 `lib/`：变异验证是**写入**，而并行跑的其它测试文件在读真
+ *     `lib/`（issue #243：测试编排自己的竞争）。
  *  4. **CLI**：不可达时非零退出并逐个打印文件名；`lib/` 不存在时也不放过。
  *
- * 第 3 层会真的往仓库的 `lib/` 写文件。node --test 默认按文件并行，所以这里
- * **串行地**在建/删之间走完，删除放在 `after()` 里兜底，避免中途断言失败留下垃圾。
+ * 第 3 层往真 `lib/` 写文件的那段已改为私有副本（issue #243）：node --test 默认按文件
+ * 并行，而 `build-emit-slimming` / `runtime-dependency-declaration` 同时在读真 `lib/`，
+ * 写入方塞进去的孤儿文件会被读方当成「产物有毛病」。副本与判据无关，
+ * `checkLibDirectory` 与 `main([dir])` 本来就接受注入的目录。
  */
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -207,18 +211,35 @@ test('仓库现状：只含类型声明的 upstream-shims 落成 export {};，�
 
 /* ---------------- 4. 变异验证：真塞一个孤儿，判据必须红 ---------------- */
 
-const ORPHAN = join(libDir, 'zzz-orphan.js');
-
-after(() => {
-  rmSync(ORPHAN, { force: true });
-});
+/**
+ * 本文件变异验证用的**私有 lib 副本**（issue #243）。
+ *
+ * 变异验证原先往**真** `lib/` 里写/删 `zzz-orphan.js`、`zzz-empty.js`。那是测试编排里的
+ * 一处写入点，而 `node --test` 默认按文件并行，另外几个测试文件同时在**读真** `lib/`：
+ * `build-emit-slimming` 遍历 `lib/*.js` 扫块注释、`runtime-dependency-declaration`
+ * 整份 cpSync 走。读方读到「多出来的那个文件」就假红（实测：塞孤儿期间跑
+ * `build-emit-slimming` 必然出现 `lib/*.js 里没有块注释` 失败 —— 孤儿自带的块注释
+ * 被算在产物头上）。这与 issue #243 的主症状同一类：**测试之间抢同一份目录**。
+ *
+ * 换私有副本不削弱任何判据：变异验证测的是「往一棵 lib 里塞孤儿，判据会不会红」，
+ * 判据本身与这棵树是不是仓库那份无关 —— `checkLibDirectory` 与 CLI 都接受注入的目录
+ * （`main([dir])` 的参数就是为此存在）。真正「仓库现状」的三条用例仍然读真 `lib/`，
+ * 而换完之后整个套件对真 `lib/` 只剩只读。
+ *
+ * @returns 私有副本目录（调用方负责删除）。
+ */
+function privateLibCopy(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-later-reach-'));
+  cpSync(libDir, dir, { recursive: true });
+  return dir;
+}
 
 /**
  * 用 CLI 跑一次检查（真起子进程，验证的是用户与 CI 实际走的那条路）。
  * @param args 追加参数（lib 目录）。
  * @returns `{ status, stdout, stderr }`
  */
-function runCli(args = []) {
+function runCli(args: string[] = []) {
   const result = spawnSync(process.execPath, [scriptPath, ...args], {
     cwd: repoRoot,
     encoding: 'utf8',
@@ -227,44 +248,48 @@ function runCli(args = []) {
 }
 
 test('变异验证：往 lib 里塞一个没人 import 的 zzz-orphan.js → 判据判红，删掉后恢复绿', () => {
-  // 变异前：绿
-  const before = runCli();
-  assert.equal(before.status, 0, `变异前应绿，实际退出码 ${before.status}：${before.stderr}`);
-
-  // 塞一个「有运行时导出、但没有任何人 import」的副本
-  writeFileSync(
-    ORPHAN,
-    "/** 变异验证用的孤儿副本：没有任何模块 import 它。 */\nexport const orphanMarker = 'zzz';\n",
-    'utf8',
-  );
+  const dir = privateLibCopy();
+  const orphan = join(dir, 'zzz-orphan.js');
   try {
+    // 变异前：绿（副本本身就是可绿的仓库现状，顺带复核了这一点）
+    const before = runCli([dir]);
+    assert.equal(before.status, 0, `变异前应绿，实际退出码 ${before.status}：${before.stderr}`);
+
+    // 塞一个「有运行时导出、但没有任何人 import」的副本
+    writeFileSync(
+      orphan,
+      "/** 变异验证用的孤儿副本：没有任何模块 import 它。 */\nexport const orphanMarker = 'zzz';\n",
+      'utf8',
+    );
     // 纯函数层：判红并点名
-    const report = checkLibDirectory(libDir);
+    const report = checkLibDirectory(dir);
     assert.ok(report.unreachable.includes('zzz-orphan.js'), 'BFS 必须认出这个孤儿');
 
     // CLI 层：非零退出 + 打印清单
-    const mutated = runCli();
+    const mutated = runCli([dir]);
     assert.notEqual(mutated.status, 0, `变异后应非零退出，实际 ${mutated.status}：${mutated.stdout}`);
     assert.match(mutated.stderr, /zzz-orphan\.js/, 'CLI 必须把不可达文件名打出来');
     assert.match(mutated.stderr, /1 个文件从 index\.js 走不到/, 'CLI 应报出准确的不可达数量');
-  } finally {
-    rmSync(ORPHAN, { force: true });
-  }
 
-  // 还原后：重新变绿（证明红是变异造成的，不是环境的）
-  const after_ = runCli();
-  assert.equal(after_.status, 0, `还原后应恢复绿，实际退出码 ${after_.status}：${after_.stderr}`);
+    // 还原后：重新变绿（证明红是变异造成的，不是环境的）
+    rmSync(orphan, { force: true });
+    const after_ = runCli([dir]);
+    assert.equal(after_.status, 0, `还原后应恢复绿，实际退出码 ${after_.status}：${after_.stderr}`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('变异验证：只含类型声明的空模块不被判红（照抄 tsc 的 export {}; 形态）', () => {
-  const emptyCopy = join(libDir, 'zzz-empty.js');
-  writeFileSync(emptyCopy, 'export {};\n', 'utf8');
+  const dir = privateLibCopy();
+  const emptyCopy = join(dir, 'zzz-empty.js');
   try {
-    const report = checkLibDirectory(libDir);
+    writeFileSync(emptyCopy, 'export {};\n', 'utf8');
+    const report = checkLibDirectory(dir);
     assert.ok(!report.unreachable.includes('zzz-empty.js'), '空模块不是「断线」，不该判红');
     assert.ok(report.typeOnly.includes('zzz-empty.js'), '空模块应被单独列出，而不是静默忽略');
   } finally {
-    rmSync(emptyCopy, { force: true });
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 
