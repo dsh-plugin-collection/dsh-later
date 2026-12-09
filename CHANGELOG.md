@@ -29,6 +29,250 @@
   —— 查 #234 时撞上，我一度以为 registry 不可达。现在入口判定走 `isScriptEntry`，
   脚本真的会执行。
 
+- **fix** **一次「重试」变成三份提醒：投递确认把「已送达」判成了「可能丢了」。**
+
+  在提醒的 dock 上点「插话发送」/「重试」，可能拿到「投递未确认，提醒已保留，可重试」，
+  而那条提醒其实已经发出去了 —— 于是它又被重挂一份、到点再发一遍。点两次重试，同一条
+  提醒最多发出三遍（本地会话日志里的真实现场：`session-28f09f0a-…`）。
+
+  原因不是确认窗口太短，是**观察面选错了**。内核投递是两段式的：插件调用 `followup()`
+  后，消息立刻写进会话日志的投递队列（`agent/inbox/spliced`，耐久），但**成为对话里的
+  `user/message` 要等 driver 在下一个 step 边界自己把它 append 进 surface**。两段之间
+  的间隔不归插件控制：现场那次，`turn/start` 之后宿主触发了自动上下文压缩，把 step 卡了
+  约 64 秒。旧判据只认 `user/message`，2 秒内看不到就判「未确认」，`keep` 策略便按
+  「可能丢了」补偿重挂 —— 而 65 秒后那条消息正确地落进了对话。
+
+  现在确认判据读**队列命运**，三态都在会话日志里（不监听任何运行时事件）：
+  - `delivered`：日志里已有这条消息的 surface 事件（旧判据原样保留）；
+  - `queued`：仍耐久地停在队列里，**或**已被 driver 从 `next-turn` 取走（日志里是
+    「spliced 插入 → spliced 移除且没有 `outcome`」这条签名）。按成功处理，**不重挂**；
+  - `unconfirmed`：以上都没有（含 `outcome:'canceled'` 的显式丢弃）—— 只有这一档才
+    报「可重试」并补偿重挂。
+
+  `next-step` 的取走**不算** `queued`：那条路径的批次可能落进一个请求上下文已定的 step
+  （`steer` 档的静默丢失），把它算成功等于让「丢了也报成功」回来。
+
+  顺带：2 秒预算没有调大（现在只覆盖真正的失败收尾，`queued` 当场就返回），所以 agent
+  正忙时插话不会再白等 2 秒；失败路径上补了一枪同步全量复核，把「落盘比轮询慢一拍」的
+  边界竞态再关一层。
+- **refactor** **四件架构债清理：两个最大文件按职责拆开、脆弱测试守卫改行为判据、补上「同进程多次 apply」防线**。
+  用户侧行为零变化——126 个文件、1177 条断言全绿，导出面 8 个符号与 `lib/` 可达面逐项不变。
+
+  这一轮处理的不是功能，而是**以后每改一次的成本**。三处热点文件的 90 天改动次数与行数对照：
+  `ScheduleDock.tsx` 43 次 / 1550 行、`index.ts` 40 次 / 1440 行、`user-tools.ts` 38 次 / 1670 行
+  —— 而 `schedule-parser.ts` 1242 行只改了 2 次。行数不是问题，**改得勤又长得大的文件**才是。
+
+  1. **`src/user-tools.ts` 1670 → 874 行**，按职责拆成四个模块：错误面（`user-errors.ts`）、
+     入参校验（`prompt-limits.ts`）、折叠层（`user-folds.ts`）、持久化与 wire 视图
+     （`user-persistence.ts`）。`user-tools.ts` 保留入口与对外再导出面，既有 import 路径一条未改。
+     三条「符号必须同处一文件」的护栏（`foldScheduleEventsCompat` 与 `…LikeUpstream` 的相邻约束、
+     `UserScheduleErrorCode` 与错误渲染、`ScheduleRecordView` 与 `serializeScheduleView`）
+     跟着符号搬走，判据一条没有放宽。
+  2. **测试守卫**：`tests/` 里真正从 `src/` 读源码文本的文件 **27 → 25**。改掉的 5 个
+     （`client-command-outcome` 的 admission 形状、`long-prompt-settings` 的 11 条正则、
+     `day-offset-dst` 的 `addLocalDays` 存在性、`panel-prompt-limit-copy` 的跨 160 字符窗口、
+     `steer-delivery-settings` 的 `s.union` 字面写法）全部换成真渲染 / 真装配 / schema 值判据。
+     其中「`ctx.get('locale')` 后必须紧跟 `?.`」那条经实测确认是**钉语法不钉行为**——入口拿掉
+     可选链仍然能激活——改成「完全不提供 locale 的宿主装配里 9 条命令仍注册」（事故现场是 0 条）。
+  3. **`apply()` 的跨 apply 防线**：新增 7 条装配用例（真 cordis `Context` + 真 `lib/`，零读源码），
+     覆盖连续两次 apply、apply → dispose → apply，以及 `readLive` / `activeSweeper` 两个闭包
+     被误提升成模块级时的串味。后两条是给拆分任务用的守卫：谁把闭包提成模块级，用例立刻红。
+  4. **两处「假绿」被挖出来并修掉**：`readLive` 那条原断言是 `describeCalls() 差 >= 0`——恒真下界，
+     守不住任何串味；`agent/created` 委托那条原用固定 400 字符窗口，注释多十行就红、代码一行没错。
+     后者改成按语法边界切片，注释长度不再影响判据。
+
+- **fix** **解析时间的六处缺陷：跨夏令时会错一天、`am`/`pm` 在中文界面下错 12 小时、`以后` 漏进正文、
+  坏时区把解析抛崩、不存在的日期报成「已过去」，以及解析与面板里最热的那层 `Intl` 开销**。
+
+  时间写法是用户唯一必须自己手打的输入：这里错一处不会报错，只会安静地排出错任务、或者干脆排不出来。
+  六件事的共同点都是**只在特定时区、特定界面语言或特定写法下才出现**，所以既有用例全绿、问题一直藏在水下。
+
+  1. **跨夏令时，「明天 / 后天」会错一天。**「N 天后」原来按 `now + N×24 小时` 求日期。没有夏令时的时区
+     （如 Asia/Shanghai）两者碰巧相同，这条就一直没暴露；America/Los_Angeles 这类时区在春令时前夜
+     （本地 3/7 23:30）写 `明天9点`，排出来的是 3/9 09:00 —— 晚整整一天，而且没有任何提示。现在日期改在
+     纯日历域里做加法（「明天」就是日历上的下一天），时区只在最后定位时刻；面板「明天 09:00」芯片
+     走同一份工具，两个入口不会再算出两个日期。只写时刻（`1532`、`9点`）的顺延同理。
+
+  2. **`9:30pm` 在中文界面下排成 09:30，正文还多出一个 `pm`。** am/pm 的识别原本挂在各语言的词表里，
+     而中文表的时刻写法是空的（中文写「9点半」）；拿不到界面语言时也回退中文，于是默认路径只认裸
+     `HH:MM`，把 `9:30` 吃掉、`pm` 剩进正文 —— 两个错叠在一起，用户拿到的是一条错 12 小时、且正文被污染的提醒。
+     现在 `am`/`pm` 做成语言无关的后缀：`9:30pm`、`9 pm`、`9点pm`、`12am`（0 点）、`12pm`（12 点）
+     在任何界面语言下结果一致。
+
+  3. **`1天以后 开会` 的「以后」漏进正文。** 相对时长的收尾词只写了单字的 `后`，双字的 `以后`、`之後`
+     没有人吃，剩下一截落进提醒正文（`30分後` 同理），可以不报错就写出一条「以后 开会」的提醒。
+     现在双字收尾词排在单字前面先吃掉；只吃收尾词本身，`30分钟后面` 的「面」、`以后再说` 的「再说」仍留在正文。
+
+  4. **时区串坏掉时，解析会抛异常而不是给一句回执。** 校验原来只在工具侧有，解析器一路走到建
+     `Intl.DateTimeFormat` 才由它抛 `RangeError`；命令那条链上没有捕获，用户看到的是一次未捕获失败，
+     从工具或脚本直接调的人拿到的是英文 ICU 报错。现在入口先校验一次（两条导出面都守），坏时区给一句
+     可读回执「时区 X 无效，请检查会话或设置里的时区」，并随界面语言本地化。
+
+  5. **`2月30日` 报「目标时间已过去」。** `2月30日 10:00`、`4月31日 10:00` 这类**日期本身不存在**的写法，
+     旧实现两年都解不出日期，就统一落到「已过去」——用户于是去改时刻，而问题在日期；更别扭的是同一个
+     函数里带年的 `2026-02-30` 却正确报「日期不存在」，两套口径。现在两年都不是真实日期就报「日期不存在」，
+     只有「今年已过、明年也被挤掉」才报已过去；闰年的 `2月29日` 仍会落到下一次真实出现的那一年。
+
+  6. **每条命令、dock 每次重画都在重复建同一个时区格式化器。** `Intl.DateTimeFormat` 的构造要几十微秒
+     （源码注释记 70µs，本机实测同一量级），真正格式化一次只要约 3µs；而一次 `明天9点` 要投影十几次
+     本地字段，dock 的每一行每个 tick 还要各格式化一次，几乎全是重复构造。现在按时区（以及界面语言、
+     排版）记住，键覆盖全部可变空间、不会无界增长。20k 次 `明天9点` 的解析实测从 16 秒级降到 1 到 2 秒，
+     输出逐字不变。
+
+  README 的写法表也按同一条规则重排：外语自然写法不再列为「都认」，而是标注为**跟随界面语言**，
+  也就是只有界面语言正好是那门语言时才认（各门词表刻意互相隔离，见 README 的「跟随界面语言」一段）。
+
+- **refactor** **一批内部整理：删掉无人引用的死代码、把同一件事的三处副本并成一处、把时间解析器
+  从命令层拆出来**。用户侧行为零变化——1123 条断言原样全绿（1119 通过、4 条按环境跳过），
+  解析器的输入输出逐字不变。
+
+  这类改动本身不可见，但它是后面几轮修 bug 的成本来源：`commands.ts` 曾经 1836 行里 1000+ 行是时间文法，
+  而解析是这批修复里改动最集中的一类，每轮都要在一个塞满命令注册的文件里穿行。
+
+  1. **死代码**：`ADVANCED_SYNTAX_DISABLED` 这个导出早已没有调用方（真实回执走字典键
+     `parseAdvancedDisabled`）；8 门字典里 9 个键、样式表里 3 条从未被引用的 CSS 规则，一并删除。
+  2. **重复实现**：`schedule/change` 的兜底解码器在投影与投递两条通道里各有一份，注释写着「两处必须
+     一起改」——issue #12 那次的「能投递但界面空白」正是只改了一处。现在收成一份，护栏从「靠注释叮嘱」
+     换成同时压两条通道的回归用例。「从入口向上找 package.json 读版本」也同此处理。
+  3. **解析器独立**：`commands.ts` 1836 → 650 行，时间文法搬进 `schedule-parser.ts`（纯函数、不做 I/O）。
+     公开导出路径不变（`lib/commands.js` 原样再导出），所以对外部使用者与既有测试都没有影响。
+
+- **refactor** **第二批内部整理：兼容层按读者拆开、侧栏状态点的三件事拆开、三套字典的机械重复合并**。
+  用户侧行为同样零变化——1123 条断言全绿，**15 代内核的类型面与门禁面各跑一遍全绿**，
+  真 GUI 的跨代截图矩阵仍是「按钮 / dock / 面板 / badge 全在、控制台零错误零警告」。
+
+  这一轮处理的不是"重复代码"，而是**职责混装**：一个文件里住着几个只有部分读者需要的块，
+  想改 A 就必须读完 B 与 C。
+
+  1. **兼容层**：`upstream-compat.ts`（1095 行）混装三样东西——代次台账（300+ 行逐代说明，
+     读者只有同步脚本与护栏测试）、Session 读取器与 root agent 判定（每次 fold 与投递都走）、
+     内核版本探测。拆成三个模块 + 一个 111 字节的再导出门面：宿主运行期不再为"这份代码只被
+     脚本用"而背上一整块代次台账。导出面 24 个名字逐项不变，跨代护栏跟着台账搬走。
+  2. **侧栏状态点**：`session-presence.ts`（836 行）同时做行内 badge、悬浮卡片增补、DOM 漂移自检
+     ——三件事本来各有独立的回归测试（合计 1486 行），却捆在一个模块里。拆成入口 + 四个模块，
+     入口的签名与卸载行为逐字不变。`HOST_DOM` 那段实测出来的宿主 DOM 形状注释整段搬走、未压缩。
+  3. **字典机械部分**：三套字典各自带着一份逐字相同的 `{name}` 占位符替换，以及两份同构的
+     「未收录回退中文」选择。合成一份**零依赖**模块（只 `import type`，类型编译期擦除）——
+     之所以强调零依赖，是因为 `presence.ts` 当初**主动复制**过一份副本、理由正是"此处零依赖"；
+     共享模块本身满足那个理由之后，副本才删得掉。文案、键集、键序、语言数量一概未动。
+
+- **refactor** **把构建脚本、验证脚本与大部分测试从 `.mjs` 迁到 `.ts`，让它们第一次进入类型检查**。
+  用户侧行为零变化——1123 条断言仍全绿，**15 代内核的类型面与门禁面各跑一遍全绿**，真 GUI 的
+  跨代截图矩阵仍是「按钮 / dock / 面板 / badge 全在、控制台零错误零警告」。
+
+  这件事之前的空档有多大：`tsconfig.json` 与 `tsconfig.client.json` 的 `include` 都只有
+  `src/**`，所以**近 3 万行测试与全部脚本从未被 tsc 看过一眼**。这次新增两个类型面
+  （`tsconfig.scripts.json` / `tsconfig.tests.json`）把它们纳进来，第一遍就抓出四类真问题：
+
+  1. **静默产出错值**：`seam-check/capture.ts` 在某条路径下算出 `NaN`，裁出空图**并把 `NaN`
+     写进 `.meta.json`** —— 它产出"证据"，只是那张图不能用于任何判据。`capture-b3-scenes.ts`
+     在最该报错的地方（拿不到容器）退化成一条无信息的 TypeError。
+  2. **假件与真实契约的差距**：测试里 `FakeSession` 有 13 份独立副本、`FakeAgent` 8 份，每份都
+     只实现了"当时那条用例用到的字段"，而且**都不完整**。收进共享桩件后，类型检查立刻指出
+     `occurrences` 里 23 处与真实签名的偏差（`assert.ok` 收窄不了判别联合、`defOf` 传 getter
+     而非数字）。全部按真实契约修掉，没有用 `@ts-ignore` 掩盖。
+  3. **被 `String()` 蒙过去的判别联合**：`String(x.error)` 能把 `undefined` 化成字符串
+     "undefined"，于是"解析居然成功了"这种真回归在 `.mjs` 时代会被一起咽下去。收窄之后成功即判红。
+  4. **入口身份判定失效导致假绿**：`.mjs` 兼容 shim 让 `import.meta.url === argv[1]` 判假，
+     于是 `node scripts/ui-matrix/run.mjs` **退出码 0、零输出、一行没跑** —— 把"根本没跑"
+     伪装成"跑过且没发现问题"。而 UI 矩阵的整个价值就是"badge 缺席要报红"。已提成
+     `isScriptEntry()` 一处实现（8 个脚本各抄一份正是它会复发的机制）。
+
+  迁移本身遵循一条硬边界：**Node 的类型剥离只剥离、不改写扩展名**。所以 `.ts` 之间相互 import
+  必须写 `.ts`，而指向 `lib/` 产物的 import 保持 `.js`（产物是真 JS）。`scripts/` 为旧引用保留了
+  27 个一行再导出的 `.mjs` shim，`npm test` 同时认两种后缀。
+
+  仍未迁完：22 个测试文件（`.mjs`）。迁移是可分批合入的，剩余部分不影响任何已转部分的正确性。
+
+- **fix** **提醒 dock 的「修改」只对齐了输入框，整行没对齐宿主**（与 QueueDock 逐项比对后补的四处）。
+  此前点开编辑的瞬间，行会变窄一截、右侧按钮换了一种形状，而同屏正上方就是原生队列条 —— 两行不再是一族。
+  逐项对齐的是宿主 `QueueDock.tsx:195-265` 那一段：
+
+  1. **行首时钟在编辑态会消失**。宿主把 `rowCount === 1 && <lead>` 放在编辑分支**之前**，我们的
+     lead 只写在非编辑分支里。表现是单条提醒点「修改」时左边缘从 38px 掉到 18px，与上方的原生
+     队列行错位。现在编辑行也带同一枚 `IconClock size={16}`，位置与普通行逐像素相同（三处 lead
+     分支的计数断言一并更新）。
+  2. **保存/取消裸挂在行上，不在动作区**。宿主两个按钮都在 `<div className={css.actions}>` 里，
+     与普通行的动作列同一列。现在收进 `.ss-dock-actions`，`gap` 与右侧留白都和普通行一致。
+  3. **保存是个文字按钮**（`1px` 描边、字面 `6px` 圆角、`brand-primary` 色、还没有 `:focus-visible`）。
+     换成宿主的 28px 圆形图标按钮：`IconCheckOutlineRegular size={14}`、`border-radius:999px` +
+     `corner-shape: round`、`--dsw-alias-label-tertiary`、hover 底 `--dsw-alias-interactive-bg-hover`
+     —— 与同一行的编辑/暂停/删除/插话零差异。顺带把 `.ss-dock-row-save` 那套 CSS 整个删掉：
+     它同时是本仓 `37-official-style-contract.md` §2（字面圆角）与 §4（缺焦点环）的两处违规。
+  4. **在途语义反着来**。宿主是「保存 = `busy` 或 正文为空」禁用、**取消只按 `busy`**、编辑器本身
+     **不 disabled**；我们原来是 textarea `disabled`、保存显示 `…`、取消却始终可点 —— 提交途中能把
+     编辑器卸掉。现在逐条照宿主。两枚按钮也补上了 `Tooltip`（宿主 `queue.save` / `queue.cancelEdit`
+     各包一层）。
+
+  另外修掉一处**行内报错挤歪编辑框**：`.ss-dock-edit-err` 写着 `flex-basis: 100%`，但 `.ss-dock-row`
+  没有 `flex-wrap`，那条 basis 落不到第二行，只会跟编辑器抢宽度。改成宿主 GoalBar 编辑条里 `.error`
+  的形状（`flex:1; min-width:0; nowrap + ellipsis`），取色改 `state-error-primary`。
+
+  **编辑器本体走兼容层**：官方 `InlineEditor` 只从 primitives `0.2.1-rc.1` 起导出（逐代 `npm pack`
+  核对：0.1.2-rc.1 / 0.1.5-rc.3 / 0.1.7-rc.1 / 0.1.7-rc.2 / 0.2.0-rc.2 都是 0 个文件），而插件声明
+  支持这些代次，所以不能具名引用（链接期硬失败）。新导出 `InlineEditorCompat` 走 `pick()` 探测：
+  有官方实现就直接用它，没有就退到本地复刻，且复刻把官方的行为逐条追平 —— 相比之下旧实现缺两项：
+  **宽度变化时重算高度**（`ResizeObserver`，官方有；窄输入框/换语言/改字号后重新折行会把正文裁掉）
+  与 **老式 `keyCode === 229` 组合态守卫**（没有 `isComposing` 的引擎只有这个信号）。
+
+  真机证据（隔离实例 + playwright，`0.1.2-rc.1` / `0.2.0-rc.2` 走兜底、`0.2.2-rc.5` 走官方）：
+  三代的编辑行子元素顺序都是 `[ss-dock-lead][编辑器][ss-dock-actions]`、`leadWidth` 都是 16px、
+  `rowLeft` 与普通行相同（485.30 / 484.80）、空正文时保存 `disabled:true` 而取消 `false`、
+  七行正文把 textarea 顶到 `max-height: 127px` 后内部滚动（`scrollHeight 146`）。
+- **fix** **侧栏状态的扫描开销：流式期间每秒约 16 次，且绝大多数时候无事可做**（#192）。
+
+  1. **流式输出期间，侧栏扫描每秒跑约 16 次，而绝大多数时候它无事可做。** 扫描由挂在
+     `document.body` 上的 `MutationObserver` 驱动，正文区每重建一次文本节点就算一次变化；
+     60ms 去抖窗口在流式期间必然被填满。而扫描本身是「全文档查会话行 + 每行用 React 内部字段
+     反查会话 id + 重算全部会话的定时摘要」。现在：观察范围收到侧栏树（`[role="tree"]`）加
+     `body` 的**直系子节点**（后者只为感知悬停卡这个 portal 的增删），正文区的重绘不再触发扫描；
+     `currentIndex()` 里的 `summary.reload()` 删掉了（摘要 store 自己订阅着会话列表，扫描期再算
+     一遍等于同一件事做两次）；30s 定时器降级为「只刷新已注入节点的相对时间文案」，不再重扫 DOM。
+  2. **没有任何定时任务时直接早退。** 数据面为空**且** DOM 上没有任何本插件注入的节点时，
+     扫描一次 DOM 查询都不做（判断「DOM 干净」本身要查三次，那三次是必要的；贵的是查行与重算摘要）。
+     两个条件必须同时成立：只看「没有任务」会把清理残留节点这一步一起跳掉。
+- **feat** **侧栏状态装饰可以关掉了：`presence: off`，保存即生效**（#193）。
+
+  此前 `mountSessionPresence` 是无条件挂载的，其中包含本插件侵入性最强的一处 ——
+  往宿主侧栏空闲行里插像素时钟（#153 的产品决策）—— 却没有任何开关能关掉它。
+
+  选 `off` 后侧栏 badge、悬停卡、`MutationObserver`、30s 定时器**全都不存在**，
+  宿主 DOM 一个字节都不改；提醒本身照常触发，待发送列表与面板不受影响。
+  **保存即生效，不需要刷新页面。**
+
+  默认仍是 `sidebar-and-hover`（改默认值属于产品决策，不在 issue 范围）。issue 里还提了
+  第三档「只挂 badge、不动悬停卡」，那档取决于 #153 的取舍是否保留，暂不做。
+
+- **feat** **时间写法的三类「另一种拼法」现在都认：全角、大小写、小数逗号**。
+
+  这三类都不是新功能，而是**同一句输入的另一种拼法**。因为错误提示里的示例就长那样，
+  用户看不出差别，失败时只会觉得「我打的和你写的一模一样」。
+
+  - **全角**：`＋30m`（从文档复制来的全角加号）、`２０２７－０８－２１ １５：３０`
+    （中文输入法全程全角）、`2027—08—21`（长按减号出的破折号 U+2014）。
+    归一化只折算**语法用到的字符**：全角加号、连字符/破折号、数字、冒号。
+  - **大小写**：日词表改大小写不敏感（`Tomorrow` / `MORGEN` —— 句首大写与语音输入都会这样）。
+  - **小数逗号**：`+1,5h` 与 `+1.5h` 等价，与 `in 1,5 Stunden` 同一口径
+    （德语 / 俄语 / 法语都用逗号，而两条路径此前不对称）。
+
+  刻意**不**做的两件事写在注释里：不折算正文里的全角字母（`注意Ａ股` 要原样保留），
+  也不把中文逗号 `，` 折成半角（正文里太常见）。
+#
+
+### English
+
+- **Reminder visuals now use the official tokens: switch, hover card, capsule corners** (Gitea #238–#244). Four deltas found by comparing against the host's own `Switch` / capsule / hover-card implementations — all most visible in the light theme, because the old hard-coded values happened to be the dark-theme ones. The checked-state track now uses `brand-primary` (near-black on light, near-white on dark) instead of the brand blue; the thumb takes its token by checked state instead of a hard-coded white; four hard-coded colours in the hover-card status row are replaced with official tokens; and the capsule rule gained the `corner-shape: round` that the host has applied globally since `0.1.2-rc.1`.
+- **`npm run sync:tags` had never actually run** (Gitea #234). It printed nothing and exited 0, looking like "nothing to do"; the entry guard was silently skipping `main()`. The check now goes through `isScriptEntry`.
+- **The sidebar status decoration can now be turned off** — `presence: off`, applies on save. Nothing is mounted then: no badge, no hover card, no observer, no timer. Reminders and the dock keep working.
+- **Three more spellings of a time are now accepted** — full-width characters (`＋30m`, `２０２７－０８－２１ １５：３０`, `2027—08—21`), any letter case in day words (`Tomorrow`, `MORGEN`), and comma decimals (`+1,5h`). Only characters the grammar uses are normalised; body text is untouched.
+- **A "retry" could send one reminder three times** — confirmation judged only the surface event, so a message still sitting in the durable queue (behind a context compaction, ~64s in the field) was taken as lost and re-queued. It now reads the queue's fate.
+- **Six time-parsing defects fixed** — "tomorrow" was off by a day across DST changes, `9:30pm` became 09:30 under a Chinese UI, `以后` leaked into the body, an invalid time zone crashed the parser, and a non-existent date was reported as "in the past".
+- **The edit row in the reminder dock now aligns to QueueDock** — the whole row, not just the input box; four offsets corrected against the host.
+- **Sidebar status scanning got cheaper** — ~16 full scans a second during streaming, almost all idle work; now scoped to the sidebar subtree and skips entirely when there is nothing to show.
+- **Four architecture debts cleared** — the two largest files split by responsibility, brittle source-text test guards replaced with behaviour assertions, and a cross-`apply` defence added.
+- **Housekeeping** — unreferenced dead code removed, three copies of the same helper merged, and the time parser lifted out of the command layer.
+- **Second round of housekeeping** — the compat layer split by reader, the sidebar presence split into three pieces, and three dictionaries' placeholder logic merged.
+- **Build, verify and most test scripts migrated from `.mjs` to `.ts`** — they now enter type checking for the first time.
 
 ## 1.16.0-beta.0 — 2026-12-07
 
@@ -272,7 +516,6 @@
 - **Housekeeping** — unreferenced dead code removed, three copies of the same helper merged, and the time parser lifted out of the command layer.
 - **Second round of housekeeping** — the compat layer split by reader, the sidebar presence split into three pieces, and three dictionaries' placeholder logic merged.
 - **Build, verify and most test scripts migrated from `.mjs` to `.ts`** — they now enter type checking for the first time.
-
 
 ## 1.15.1 — 2026-11-30
 
