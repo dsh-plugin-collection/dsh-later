@@ -4,8 +4,14 @@
 > 而是**增补宿主已有卡片的状态区**。根因调查中确认了两点关键事实，使该方案
 > 可行且体验与方案 A 等价：
 >
-> 1. 宿主**没有任何 hover 卡片插槽**（ui-conversation / ui-sidebar /
->    ui-workspace 的 `SlotMap` 均无 hover 相关槽位），故注册式扩展不可行；
+> 1. ~~宿主**没有任何 hover 卡片插槽**（ui-conversation / ui-sidebar /
+>    ui-workspace 的 `SlotMap` 均无 hover 相关槽位），故注册式扩展不可行；~~
+>    **（2026-12-09 更正，issue #191）这条查出是错的**：宿主 0.2.2-rc.5 的
+>    `ui-workspace` 里 `sidebar.session.row.leading` / `.hover` / `.trailing`
+>    三个席位都在，官方 `dsh-client-ui-schedule` 正用 `.hover` 注册
+>    `schedule-tasks`。所以**行内投射本来就有正规注册点**。
+>    本方案仍走 DOM 层，是因为要改的是**宿主编译进卡片正文的状态行本身**
+>    （合并语义），那不在 `inject` / `register` 的覆盖面内 —— 与「没有插槽」是两回事。
 > 2. 卡片虽是 `body` 级 portal、与会话行无 DOM 祖先关系，但其 React fiber
 >    在浅层（实测深度 4）携带 `memoizedProps.node.id`，**与行内 badge 用的是
 >    同一套反查技术**，因此能把卡片关联回 sessionId，无需自绘浮层。
