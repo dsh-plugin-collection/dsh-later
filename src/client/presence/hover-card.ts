@@ -5,9 +5,34 @@
  *
  * 行内 badge 与宿主悬浮卡片数据源不一致：卡片正文由宿主 `sessionStatuses`
  * 的**闭合硬编码状态链**生成（只读 subagents / pendingInteraction / running
- * / completed），`userSchedules` 不在其中，且宿主**没有对外暴露任何 hover
- * 卡片插槽**（ui-conversation / ui-sidebar / ui-workspace 的 SlotMap 里均无
- * hover 相关槽位）。因此卡片侧不存在注册式扩展点，只能在 DOM 层增补。
+ * / completed），`userSchedules` 不在其中，所以卡片正文里没有插件要显示的那一行。
+ *
+ * ### 关于「有没有官方插槽」——这里原先记错了（issue #191）
+ *
+ * 本注释曾断言「宿主**没有对外暴露任何 hover 卡片插槽**（ui-conversation /
+ * ui-sidebar / ui-workspace 的 SlotMap 里均无 hover 相关槽位）」。**那句是错的。**
+ * 实测宿主 `@deepseek-ai/dsh-client-ui-workspace/lib/client.js`（0.2.2-rc.5）里
+ * 这三个席位都存在，且官方自己在用：
+ *
+ * ```
+ * sidebar.session.row.leading    ← 官方 dsh-client-ui-schedule 用它挂任务标记
+ * sidebar.session.row.hover
+ * sidebar.session.row.trailing
+ * ```
+ *
+ * ```js
+ * // dsh-client-ui-schedule/lib/client.js
+ * yield ctx.slots.inject(`sidebar.session.row.hover`, () =>
+ *   ctx.slots.register({ name: `sidebar.session.row.hover`, id: `schedule-tasks`, … }))
+ * ```
+ *
+ * 也就是说，**行内投射有正规注册点**。本模块仍走 DOM 层，是因为它要改的是
+ * **宿主编译进卡片正文的那个状态行本身**（合并语义见下），而不是在卡片里多挂
+ * 一个自己的区块 —— 那是 `inject` + `register` 覆盖不到的层次。
+ *
+ * 但把「行内 badge」从 DOM 层迁到 `sidebar.session.row.leading` 是**可行且更该做**的
+ * （见 `./host-dom.ts` 的 `sidebarTree` 注释：扫描仍要收窄到侧栏树）。这一步需要改
+ * presence 的注册式实现，属独立工作，不能顺手做 —— 届时本注释的这段也要随之更新。
  *
  * 可行性的关键事实（实测）：卡片是挂在 `document.body` 下的 portal，**不与
  * 宿主行共享 DOM 祖先**，无法靠行元素找过去；但卡片的 React fiber 在浅层
