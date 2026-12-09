@@ -131,3 +131,53 @@ test('代际 tag：README 的句柄只出现在台账内的代次上', () => {
     assert.ok(ledgerTags.has(m[1] ?? ''), `README 的句柄 ${m[1]} 对应的代次不在 KERNEL_GENERATIONS 里`);
   }
 });
+
+/**
+ * 入口守卫：`npm run sync:tags` 必须真的执行 `main()`。
+ *
+ * ## 这条在防什么（2026-12-09 实测事故）
+ *
+ * 原守卫是 `import.meta.url === \`file://${process.argv[1]}\``，两边形态不同，
+ * **永不相等**：
+ *  - `process.argv[1]` 是调用方给的路径字符串，`npm run` 传的是相对的
+ *    `scripts/sync-generation-tags.mjs`；
+ *  - `import.meta.url` 永远是绝对 `file://` URL。
+ *
+ * 于是 `main()` 静默不执行、脚本以退出码 0「成功」结束，**一次对账都没跑过**。
+ * 查 issue #234 时就是撞上这个：`npm run sync:tags` 打印空白，我一度以为
+ * registry 不可达，实际是脚本压根没启动。
+ *
+ * 还有第二层坑：`sync-generation-tags.mjs` 只是 `.ts` 的再导出薄壳
+ * （`export * from './sync-generation-tags.ts'`），所以走 `npm run` 时
+ * `argv[1]` 指向 `.mjs` 而 `import.meta.url` 指向 `.ts` —— 即使把 argv[1]
+ * 归一成绝对路径也仍然不相等。必须把 `.mjs`/`.ts` 视为同一个入口。
+ *
+ * 所以这里以**子进程实跑**为准，而不是只测守卫函数的返回值：函数对了但接线
+ * 错了照样会静默。断言的是「有输出」这个用户可见的事实。
+ */
+test('入口守卫：以相对路径调用脚本时必须真的执行（不是静默退出 0）', async () => {
+  const { execFile } = await import('node:child_process');
+  const { promisify } = await import('node:util');
+  const run = promisify(execFile);
+
+  // 相对路径 + cwd 在仓库根：正是 `npm run sync:tags` 的形态。
+  // 不传 --apply，所以是只读，不会写 registry。
+  const { stdout } = await run(
+    process.execPath,
+    ['scripts/sync-generation-tags.mjs'],
+    { cwd: new URL('..', import.meta.url), timeout: 240_000 },
+  ).catch((error: unknown) => {
+    // 通道未判定时脚本 exit 1 —— 那是**正常业务拒绝**（alpha 未验证），
+    // 输出仍在 stdout 上。拿不到输出才是真的坏了。
+    const e = error as { stdout?: string; code?: number };
+    if (typeof e.stdout === 'string' && e.stdout.length > 0) return { stdout: e.stdout, stderr: '' };
+    throw error;
+  });
+
+  assert.ok(
+    stdout.includes('dist-tag 对账'),
+    '以相对路径调用时必须打印对账表头。空输出说明入口守卫又退化成「静默不执行」——' +
+      '这正是 2026-12-09 那次事故的形态（npm run sync:tags 打印空白、退出码 0）。实际输出：' +
+      JSON.stringify(stdout.slice(0, 200)),
+  );
+});
