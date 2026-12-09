@@ -45,8 +45,8 @@
  * @module scripts/sync-generation-tags
  */
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { readFileSync, realpathSync } from 'node:fs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -302,6 +302,47 @@ function render(
 }
 
 /**
+ * 本模块是否作为**入口**被执行（而不是被 import 拿纯函数）。
+ *
+ * ## 为什么不能写成 `import.meta.url === \`file://${process.argv[1]}\``
+ *
+ * `process.argv[1]` 是**调用方给的那个路径字符串**，可能是相对的
+ * （`npm run sync:tags` 就是 `node scripts/sync-generation-tags.mjs`），
+ * 而 `import.meta.url` 永远是绝对 `file://` URL。两者直接比较**永不相等**，
+ * 于是 `main()` 静默不执行、脚本「成功」退出却什么都没做 ——
+ * 2026-12-09 查 issue #234 时就撞上了这个：`npm run sync:tags` 打印空白、
+ * 退出码 0，实际一次对账都没跑过。
+ *
+ * 正确做法是把 `argv[1]` 也解析成绝对 path 再比。`pathToFileURL` 内部会
+ * `path.resolve`（相对路径按 cwd 解析），正是我们要的口径。
+ *
+ * ## 为什么还要 `realpathSync`
+ *
+ * 仓库经软链访问时（worktree、`node_modules/dsh-later` 之类），`argv[1]`
+ * 走的是软链路径而 `import.meta.url` 已经是真实路径，直接比会不相等。
+ * 两边都 realpath 之后比较才稳。取不到（文件被删）时退回不解析的版本。
+ */
+export function invokedAsEntry(): boolean {
+  const entry = process.argv[1];
+  if (entry === undefined) return false;
+  const self = fileURLToPath(import.meta.url);
+  try {
+    // 两侧都归一成绝对路径再比：argv[1] 可能相对（`node scripts/x.ts`），
+    // 也可能经软链（worktree / node_modules 里的副本）。
+    const entryAbs = realpathSync(entry);
+    const selfAbs = realpathSync(self);
+    if (entryAbs === selfAbs) return true;
+    // `.mjs` 是 `.ts` 的再导出薄壳（`export * from './x.ts'`），此时 argv[1] 指向
+    // `.mjs` 而本模块的 import.meta.url 指向 `.ts`。这一对是同一个入口，必须放行 ——
+    // 否则 `npm run sync:tags`（package.json 调的就是 `.mjs`）会静默不执行。
+    const stripExt = (p: string): string => p.replace(/\.(mjs|ts)$/, '');
+    return stripExt(entryAbs) === stripExt(selfAbs);
+  } catch {
+    return pathToFileURL(entry).href === import.meta.url;
+  }
+}
+
+/**
  * 主流程。
  *
  * 抽成函数并加 `import.meta` 守卫，是为了让**测试能 import 本模块的纯函数**
@@ -352,4 +393,4 @@ function main() {
 }
 
 // 只有被当脚本直接执行时才跑；被测试 import 时只暴露纯函数。
-if (process.argv[1] !== undefined && import.meta.url === `file://${process.argv[1]}`) main();
+if (invokedAsEntry()) main();
