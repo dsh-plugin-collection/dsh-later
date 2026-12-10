@@ -26,6 +26,7 @@ import {
   IconTrash,
   InlineEditorCompat,
   fileSizeTextCompat,
+  tooltipClippedProps,
   tooltipPortalProps,
 } from '../primitives-compat.js';
 import { detectTimeZone, formatHhmm } from '../../time-utils.js';
@@ -1312,14 +1313,54 @@ function DockActions({
 const DOCK_TEXT_FACTS = { collapseWhitespace: true, trimWhitespace: true } as const;
 
 /**
- * 一行正文。
+ * 气泡文案的空白归一。与投影同一套 `facts`（`collapseWhitespace` + `trimWhitespace`）：
+ * 官方气泡样式是 `white-space: pre-line`，原文的换行会真的画成换行。
+ */
+const DOCK_TEXT_WHITESPACE = /\s+/gu;
+
+/**
+ * 一行正文，外加它的悬停全文。
  *
- * 为什么必须单独成组件：`renderRow` 是被 `.map()` 调用的**普通函数**，不是组件，
- * hooks 写在里面直接违反规则；而这里又**必须** memo —— dock 每秒 tick 重渲染每一行，
- * 不缓存等于每秒把每行正文重解析一遍（宿主 dock 没有 tick，所以它能直接内联。
- * 这与 I9「依赖不能用块对象」是同一类前提差异，照抄宿主形状就会踩）。
+ * ## 为什么必须单独成组件
  *
- * 三层降级，任一层缺失都只是「少个 chip」，不炸行：
+ * `renderRow` 是被 `.map()` 调用的**普通函数**，不是组件，hooks 写在里面直接违反规则；
+ * 而这里又**必须** memo —— dock 每秒 tick 重渲染每一行，不缓存等于每秒把每行正文重解析
+ * 一遍（宿主 dock 没有 tick，所以它能直接内联。这与 I9「依赖不能用块对象」是同一类前提
+ * 差异，照抄宿主形状就会踩）。
+ *
+ * ## 悬停全文为什么不是原生 `title`（改掉的正是它）
+ *
+ * 原实现是 `<span title={text}>`（`3ff0f9a` 接线投影时留下的）。三处不对：
+ *
+ *  1. **不是 DSH 的气泡**。原生 title 由操作系统画：颜色、圆角、字号、延迟都不归我们，
+ *     也不跟主题走。而同一个 dock 里另外 7 处（动作区 5 + 编辑行 2）用的是 `Tooltip`
+ *     （官方 `Tooltip.module.css` 的 `.bubble`）→ 同一块浮层里两种气泡，观感不是一族。
+ *  2. **与宿主不一致**。宿主 `QueueDock` 的正文 span（`css.preview` + `renderFactorySlot`）
+ *     **没有** title；它全仓 6 处 title 全是文件名 / 禁用原因 /「发送中」这类短标签。
+ *  3. **无条件弹**。行根本没被裁出省略号时，一停鼠标也甩一整块全文。
+ *
+ * 官方对「只有被裁才值得露全文」有现成判据：`Tooltip({ onlyWhenClipped })`——
+ * `if (onlyWhenClipped && !clipped(el)) return`，且 `clipped()` 会连锚点内部的 HTML 元素
+ * 一起量（我们正文的裁剪落在内层 `UserText` 的 `.ellipsis` 上，不是外层 span，所以这条
+ * 判据在这里是**真的会工作**的，不是碰巧）。官方自己在两处这么用：`ui-chat/StatsPills.tsx:179`
+ * 的 `FULL_READING_TOOLTIP`、`ui-agent-team/TeamBoard.tsx:51` 的 `task.subject`。
+ * 参数取官方那一档的 `side` / `portal` / `onlyWhenClipped`，`delayMs` 取 500 与本 dock
+ * 其余 7 处一致（宿主 QueueDock 也是 500；同一浮层里两档延迟反而更像手滑）。
+ *
+ * ## 四个前提，别照抄会踩
+ *
+ *  1. `onlyWhenClipped` **0.2.2 代才有**，且必须经兼容层 spread 传（老代次直接写编译
+ *     不过；旧 `Tooltip` 无 rest，多传的键被静默忽略 → 那一档退化成「每行都弹」，仍比
+ *     原生 title 好）。逐代实测与代价记在 `primitives-compat.ts` 的 `tooltipClippedProps`。
+ *  2. **label 不能直接给 `text`**：见上面 `DOCK_TEXT_WHITESPACE` 的注释。
+ *  3. **子元素必须是单个 React 元素**：`Tooltip` 用 `cloneElement` 注入 ref 与 handler。
+ *     这里就是那个 span 本身，投影结果作为它的 children —— 与另 7 处形状一致。
+ *  4. **不要额外套包装节点**：多一层 `<span>` 会让 `clipped()` 量到一个被撑满的容器，
+ *     判据失真（宿主 `Tooltip` 的 anchor 包裹方式见 `docs/notes/dock-alignment.md` §4 T8）。
+ *
+ * ## 投影的三层降级
+ *
+ * 任一层缺失都只是「少个 chip」，不炸行：
  *  1. `renderFactorySlot` 不存在（更老 renderer）→ 原文；
  *  2. factory 未注册（宿主没挂 user-text）→ 我们传的 `fallback`，即原文
  *     （`FactoryOutlet`：`if (definition === undefined) return <>{fallback ?? null}</>`）；
@@ -1347,8 +1388,18 @@ function DockPrompt({
       return text;
     }
   }, [text, renderFactorySlot]);
-  // title 仍给原文：chip 化之后没有别的途径能还原整行文本。
-  return <span className="ss-dock-row-prompt" title={text}>{projected}</span>;
+  const label = useMemo(() => text.replace(DOCK_TEXT_WHITESPACE, ' ').trim(), [text]);
+  return (
+    <Tooltip
+      label={label}
+      side="top"
+      delayMs={500}
+      {...tooltipClippedProps}
+      {...tooltipPortalProps}
+    >
+      <span className="ss-dock-row-prompt">{projected}</span>
+    </Tooltip>
+  );
 }
 
 /* ==================== DockAttachments：行内附件带（issue #38） ==================== */

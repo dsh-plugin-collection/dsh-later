@@ -178,10 +178,11 @@ test('图标别名与 resolvedIconNames() 对照表逐项一致（新增别名�
 test('Tooltip 的 portal 经 spread 传（老代次没有这个 prop，直接写会编译失败）', () => {
   const dock = readFileSync(new URL('../src/client/components/ScheduleDock.tsx', import.meta.url), 'utf8');
   assert.match(compatSource, /export const tooltipPortalProps: \{ portal\?: true \} = \{ portal: true \};/);
-  // 7 处 = 动作区的 5 处（编辑/恢复/暂停/删除/插话）+ 编辑行保存/取消 2 处。
+  // 8 处 = 动作区的 5 处（编辑/恢复/暂停/删除/插话）+ 编辑行保存/取消 2 处
+  //       + 正文的悬停全文 1 处（dock 正文从原生 title 换成官方 Tooltip 时加的）。
   // 编辑行那两枚此前是「无 tooltip 的文字按钮 + 无 tooltip 的取消」，issue #44 后的
   // 对齐把宿主 QueueDock 编辑行的 Tooltip 一并搬了过来（见 ScheduleDock renderRow）。
-  assert.equal((dock.match(/\{\.\.\.tooltipPortalProps\}/g) ?? []).length, 7,
-    '7 处 Tooltip（动作区 5 + 编辑行保存/取消 2）都要经兼容层打开 portal');
+  assert.equal((dock.match(/\{\.\.\.tooltipPortalProps\}/g) ?? []).length, 8,
+    '8 处 Tooltip（动作区 5 + 编辑行保存/取消 2 + 正文全文 1）都要经兼容层打开 portal');
   assert.doesNotMatch(dock, /delayMs=\{500\} portal/, '不得再直接写 portal（0.1.5 上编译不过）');
 });

@@ -492,6 +492,35 @@ export const IconInfo = firstIcon(
  */
 export const tooltipPortalProps: { portal?: true } = { portal: true };
 
+/**
+ * `Tooltip` 的 `onlyWhenClipped` prop：**0.2.2-alpha.2 起才有**。
+ *
+ * 含义是「只有锚点（或它内部的 HTML 元素）横向溢出时才弹气泡」——官方自己用它给
+ * 「被省略号裁掉的长文本」配全文提示：`ui-chat/StatsPills.tsx` 的
+ * `FULL_READING_TOOLTIP = { side:'top', portal:true, delayMs:200, onlyWhenClipped:true }`、
+ * `ui-agent-team/TeamBoard.tsx` 的 `task.subject` / owner。本仓拿它给 dock 正文用
+ * （原来挂的是原生 `title`，见 `ScheduleDock` 的 `DockPrompt`）。
+ *
+ * 逐代实测（`/home/wujue/dsh-versions` 各代 `dsh-web-frontend` shell +
+ * `dsh-client-ui-primitives` 的 `lib/index.js` / `lib/types/Tooltip.d.ts`）：
+ *
+ * | 代次 | 有这个 prop |
+ * |---|---|
+ * | `0.1.2-rc.1` ~ `0.2.1-rc.4`（含 rc.3 / rc.4） | **没有** |
+ * | `0.2.2-alpha.2` 起（含 0.2.2-rc.1 ~ rc.5） | 有 |
+ *
+ * 老代次上的行为：`Tooltip` 只解构已知字段（0.1.7-rc.1 实测
+ * `function Tooltip({ label, side, align, delayMs, gap, disabled, portal, maxWidth, children }`
+ * —— 没有 rest），多出来的键**被静默忽略**、不会漏到 DOM，也不会告警。于是那一档
+ * 退化成「每行悬停都弹整段全文」。
+ *
+ * **这个降级是有意的、并被接受**：它仍然是官方气泡（官方材质 / 500ms 延迟 / portal
+ * 1100 层级），比原来的原生 `title`（操作系统画、不受主题控制）好；只是不如新版
+ * 精确。与 `tooltipPortalProps` 同一个理由走 spread：JSX 的 spread 不做多余属性检查，
+ * 直接写 `<Tooltip onlyWhenClipped>` 在老代次的类型上编译不过。
+ */
+export const tooltipClippedProps: { onlyWhenClipped?: true } = { onlyWhenClipped: true };
+
 /** `FileTypeIcon` 的 props（两代同名同形：`{ path, size? }`）。 */
 export interface FileTypeIconProps {
   readonly path: string;
