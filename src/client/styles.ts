@@ -91,9 +91,13 @@ const COMPONENTS = [
    #62；本改动不动任何几何，对它既不利也不弊。 */
 /* A. 不是栈底 → 不再占「贴 composer」那个位置（负下边距收回 0） */
 '[data-slot="conversation.input.dock"] > .ss-dock-root:not(:last-child) { margin-bottom: 0; }',
-/* B. 上面还有兄弟 → 本段是管子的下段：顶边直角 + 无顶描边 */
-'[data-slot="conversation.input.dock"] > .ss-dock-root:not(:first-child) .ss-dock-body { border-radius: 0; }',
-'[data-slot="conversation.input.dock"] > .ss-dock-root:not(:first-child) .ss-dock-body::after { border-top: none; }',
+/* B. 上面那条**确实是 attach 式**（负边距压上来）→ 本段才当管子的下段：顶边直角 + 无顶描边。
+   issue #250：判据从 `:not(:first-child)`（只看「上面有没有东西」）改成 `.ss-dock-attach-above`
+   —— 那个类由组件**运行时测出来**（上一条的 margin-bottom < 0 ⇒ attach 式），理由与真机实测数据
+   见 `ScheduleDock.tsx` 里 `attachesAbove` 那段注释。宿主同一个插槽上有 attach 式（queue，-9px）
+   与浮卡（goal/todo，0px）两种壳，只看「有兄弟」会把浮卡也接成半根管子。 */
+'[data-slot="conversation.input.dock"] > .ss-dock-root.ss-dock-attach-above .ss-dock-body { border-radius: 0; }',
+'[data-slot="conversation.input.dock"] > .ss-dock-root.ss-dock-attach-above .ss-dock-body::after { border-top: none; }',
 '.ss-dock-header {',
 '  box-sizing: border-box; display: flex; align-items: center; gap: 10px;',
 '  width: 100%; height: 36px; padding: 4px 12px;',

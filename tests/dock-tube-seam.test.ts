@@ -101,10 +101,18 @@ const count = (haystack: any, needle: any) => haystack.split(needle).length - 1;
  * 闭合底边」一类规则（底边开口是基础态，同时正确于贴 composer 与管子中段两种情形），
  * 所以「恰好三条」也是判据的一部分 —— 见下面第 1 条断言。
  */
+/*
+ * issue #250：B1/B2 的判据从「上面有兄弟」（`:not(:first-child)`）改成「上面那条**确实是
+ * attach 式**」（`.ss-dock-attach-above`）。后者由 `ScheduleDock.tsx` 运行时测上一条的
+ * `margin-bottom` 得出：负值 ⇒ attach 式（queue -9px），0 ⇒ 浮卡（goal/todo）。
+ *
+ * 只改选择器、不改行为契约：**只有**「上面是 attach 式」时才成管，A 那条（不是栈底就让位）
+ * 与位置无关、保持不变。见 `docs/notes/dock-stack-contract.md` §2 与 #250 的实测数据。
+ */
 const TUBE = [
   { name: 'A', selector: '[data-slot="conversation.input.dock"] > .ss-dock-root:not(:last-child)', decl: 'margin-bottom: 0;' },
-  { name: 'B1', selector: '[data-slot="conversation.input.dock"] > .ss-dock-root:not(:first-child) .ss-dock-body', decl: 'border-radius: 0;' },
-  { name: 'B2', selector: '[data-slot="conversation.input.dock"] > .ss-dock-root:not(:first-child) .ss-dock-body::after', decl: 'border-top: none;' },
+  { name: 'B1', selector: '[data-slot="conversation.input.dock"] > .ss-dock-root.ss-dock-attach-above .ss-dock-body', decl: 'border-radius: 0;' },
+  { name: 'B2', selector: '[data-slot="conversation.input.dock"] > .ss-dock-root.ss-dock-attach-above .ss-dock-body::after', decl: 'border-top: none;' },
 ];
 /** 单行规则全文（styles.ts 里每条规则是一个数组元素）。 */
 const tubeRule = (t: any) => `${t.selector} { ${t.decl} }`;
@@ -308,10 +316,16 @@ test('契约是叠加不是替换：负边距 / 顶圆角 / 底边开口三条�
 /* ---------------- 4. 选择器目标仍然存在 ---------------- */
 
 test('选择器目标仍在：ScheduleDock 根节点挂 ss-dock-root（#42 §1 死类名自查）', () => {
+  /*
+   * issue #250 之后根节点的 class 是模板串（`ss-dock-root` + 条件追加 `ss-dock-attach-above`），
+   * 所以这里不能再用 `className="ss-dock-root"` 字面量。判据换成「根节点上确实挂着
+   * `ss-dock-root` 这个类名」—— 目的没变：契约三条规则以 .ss-dock-root 为锚，类名一改就永不命中。
+   * 同时锚点必须仍在**同一个** `.ss-dock-root` 元素上（不是另起一个元素），所以仍要求出现一次。
+   */
   assert.equal(
-    count(component, 'className="ss-dock-root"'),
+    count(component, 'ss-dock-root'),
     1,
-    'ScheduleDock.tsx 的 dock 根不再是唯一一处 className="ss-dock-root"：' +
+    'ScheduleDock.tsx 的 dock 根不再是唯一一处挂着 ss-dock-root 的元素：' +
       '契约三条规则以 .ss-dock-root 为锚，类名一改就永不命中，接缝双缘重影复发（且 CSS 侧一切照旧，最难查）。' +
       '另一头的前提（.ss-dock-root 必须是 [data-slot] 锚点的直接子元素）在真实宿主里，静态断言管不到，' +
       '由 #42 §3 判据 5 的隔离实例实测兜（见设计文档 §6）',
@@ -596,4 +610,55 @@ test('反向自证：把嗅探规则或别的 margin 覆盖塞回 styles.ts，�
   // 前提自证：变异文本确实进了规则表（否则上面三个 throws 可能只是因为解析失败）。
   assert.equal(flattenersOf(withExtraRule('.ss-dock-root { margin-bottom: 0; }')).length, 2,
     '变异没生效：插入的规则没被解析进规则表，上面的自证不成立');
+});
+
+/* ---------------- 5. attach 探测的接线（issue #250） ---------------- */
+
+/**
+ * 这条守的不是几何值，是**探测必须真的会执行**。
+ *
+ * ## 它防的是什么（实测踩出来的坑）
+ *
+ * #250 第一版用 `useRef` + `useLayoutEffect(() => {... rootRef.current ...}, [])`。
+ * 真机上 `rootRef.current` 在 effect 执行时是 `null`（`data-ss-ref-bound` 读出来就是 `null`），
+ * 而依赖数组是 `[]` —— 那个 effect **永远不会再跑**。结果：探测永久失效，
+ * queue 明明挂在上面（`margin-bottom: -9px`）却按浮卡画成 16px 圆角，**看起来像修复根本没做**。
+ *
+ * 换成 ref callback 之后同一场景读到的就是 `attachClass: true` / `bodyTopRadius: 0px`。
+ *
+ * ## 为什么必须是静态断言
+ *
+ * 这个缺陷**不报错、不抛异常**，只是悄悄不生效 —— 只有真机里量 class / 圆角才看得见。
+ * 而真机矩阵跑一轮很贵。所以这里钉住「接线方式」：一旦有人为了"简洁"改回
+ * `useRef + useLayoutEffect([])`，这条立刻红，不用等到真机才发现。
+ */
+test('attach 探测用 ref callback 接线：不得退回 useRef + useLayoutEffect([])（#250 实测陷阱）', () => {
+  // ① 探测必须存在（否则整条判据消失，退回只有位置判据的旧行为）。
+  assert.match(
+    component,
+    /ss-dock-attach-above/,
+    'ScheduleDock.tsx 里找不到 ss-dock-attach-above：attach 探测被整个删掉了，' +
+      'B1/B2 于是永不命中 —— 上面是 queue 时不再成管（接缝双缘重影会回来）',
+  );
+  // ② 必须是 ref callback：`const rootRef = useCallback((node: HTMLDivElement | null) => {`
+  assert.match(
+    component,
+    /const rootRef = useCallback\(/, 
+    'rootRef 不是 ref callback。退回 `useRef` + `useLayoutEffect(…, [])` 时，' +
+      'ref 未赋值的那一刻若被读到，探测就永久失效且**没有任何报错**（#250 实测：' +
+      '`data-ss-ref-bound` 为 null、queue 在上却画成圆角）',
+  );
+  // ③ 不得同时留着那个会永久失效的 useLayoutEffect 写法（读了 ref.current 又用 [] 依赖）。
+  assert.ok(
+    !/useLayoutEffect\(\(\)\s*=>\s*\{\s*const node = rootRef\.current;/.test(component),
+    'ScheduleDock.tsx 里仍有 `useLayoutEffect(() => { const node = rootRef.current; … }, [])` 形态：' +
+      '这正是 #250 踩到的时序陷阱（effect 只跑一次，ref 为 null 时永不重试）',
+  );
+  // ④ 判据本体：负边距 ⇒ attach（写死这条，防止有人把比较方向改反）。
+  assert.match(
+    component,
+    /px < 0/,
+    'attach 判据的比较方向不见了：判据是「上一条 margin-bottom < 0 ⇒ attach 式」，' +
+      '改成 <= 0 会把 margin 为 0 的浮卡（goal/todo）也当管子',
+  );
 });

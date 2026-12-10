@@ -43,7 +43,12 @@ const sliceFrom = (source: any, marker: any, label: any) => {
 };
 
 /** 组件返回的 JSX 根（`ss-dock-root`）到文件里 DockActions 之前的那一段。 */
-const root = sliceFrom(component, '    <div className="ss-dock-root"', 'dock 根节点');
+/*
+ * issue #250：根节点的 class 变成模板串（`ss-dock-root` + 条件追加 `ss-dock-attach-above`），
+ * 旧的字面量锚点 `className="ss-dock-root"` 不再存在。改锚在根元素的起点上 —— 它仍然是
+ * 「组件返回的 JSX 根」这个位置，只是不再依赖 class 属性的拼法。
+ */
+const root = sliceFrom(component, '    <div\n      ref={rootRef}', 'dock 根节点');
 
 test('折叠头与列表建立 ARIA 关联，列表常驻 DOM（#31）', () => {
   assert.match(component, /const listId = useId\(\);/, '需要一个稳定 id 关联 header 与列表');

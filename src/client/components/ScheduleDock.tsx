@@ -9,7 +9,7 @@
  *  - 每条可单独取消；可点击编辑图标进入行内修改内容（保留原时刻）
  * @module dsh-later/client/components/ScheduleDock
  */
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, JSX } from 'react';
 import { Tooltip } from '@deepseek-ai/dsh-client-ui-primitives';
 import {
@@ -595,6 +595,115 @@ export function ScheduleDock({ callCommand, loadImage, peekImage, localMediaUrl,
     setPhaseNonce((value) => value + 1);
   }, [expanded]);
 
+  /*
+   * ── 上面那条 dock 是不是「attach 式」：运行时测几何，不猜邻居身份（issue #250）──────
+   *
+   * ## 为什么需要测
+   *
+   * 原先只有一条判据：`:not(:first-child)` —— 「上面还有兄弟」就当自己是管子下段，
+   * 把顶边切成直角、掐掉顶描边，好和上段接成一根管子。
+   *
+   * 这个判据把**两件不同的事**混成了一件：上面有东西 ≠ 上面那东西是管子。
+   * 宿主自己在同一条插槽上占着三家（实测 `todo(0) / goal(10) / queue(20)`），壳形**并不一样**：
+   *
+   *   - `queue` 是 **attach 式**：`margin-bottom: calc(0px - var(--dsh-composer-stack-gap) - 3px)`
+   *     （实测 -9px，负边距把两段压在一起，这就是「接成一根管子」的手法）；
+   *   - `goal` / `todo` 是**浮卡**：`margin: 0 auto`（实测 margin-bottom 0px，与下段留 6px 间隙），
+   *     且带 `box-shadow: var(--dsw-elevation-panel)`、四角全圆。
+   *
+   * 所以上面是 goal 时，命中原判据的结果是：goal 保持四角圆 + 独立阴影，我们把顶边切平 ——
+   * 两块各自独立的东西被硬接成「半根管子」，既不是两根管子，也不是两张卡，是第三种东西。
+   * 观感上正是「上块四角圆、下块顶边平」那种别扭（用户 2026-12-09 报的就是这个）。
+   *
+   * ## 判据为什么是「上一条的 margin-bottom」
+   *
+   * 宿主没有公开「这条 dock 是不是 attach 式」的标记（`data-dock-attach` 一类），
+   * #43 已确认不提上游（内核仓库不在可提交范围）。但**attach 式的定义本身就是负边距**：
+   * 它把自己压进下一段，好让两段的侧描边首尾相接。那是可测的几何事实，不是需要别人告诉我们的元数据。
+   *
+   * 真机实测（0.2.2-rc.5，`[data-slot="conversation.input.dock"]` 的直接子元素）：
+   *
+   *   | 场景        | 上一条的类           | margin-bottom |
+   *   |-------------|----------------------|---------------|
+   *   | goal 在上   | `nLMEza_dock`        | **0px**       |
+   *   | queue 在上  | `_7yHdaG_dock`       | **-9px**      |
+   *
+   * 判据即：`parseFloat(margin-bottom) < 0` ⇒ 上一条是 attach 式 ⇒ 本例才成管。
+   *
+   * ## 为什么不写死在 CSS 里
+   *
+   * CSS 没有「读兄弟的 computed style」的能力（`:has()` 只能按选择器匹配，而宿主那条负边距
+   * 来自它自己的 CSS module，类名构建期哈希、逐代次可能变）。所以只能在 JS 里测一次，
+   * 把结论落到一个类名上，让样式表按类选。
+   *
+   * ## 为什么放 layout effect + 为什么还要监听
+   *
+   * - `useLayoutEffect`：要在浏览器绘制**之前**把类挂上，否则会先画一帧「顶边平的浮卡」再跳正。
+   * - 监听 `ResizeObserver` + 一个短周期的重测：邻居可能比我们晚挂载、或中途换人（比如 goal 结束、
+   *   queue 冒出来）。宿主不给我们「栈变了」的事件，所以只能低频重测。重测是幂等的：
+   *   只在结论变化时 setState，避免无谓重渲染。
+   *
+   * ## fail-open 方向（与原判据一致）
+   *
+   * 取不到上一条（我们就是 `:first-child`）时 → `false`（不成管），与原判据的 `:not(:first-child)`
+   * 不命中等价。取不到 computed style / 解析不出数时也 → `false`：宁可单独成卡，不要错误地接成半根管子。
+   */
+  const [attachesAbove, setAttachesAbove] = useState(false);
+  /*
+   * 用 **ref callback** 而不是 `useRef + useLayoutEffect([])`。
+   *
+   * 这不是风格偏好，是一次实测踩出来的：`useLayoutEffect` 拿 `rootRef.current` 时若为 `null`，
+   * 而依赖是 `[]`，它就**永远不会再跑** —— 实测真机时 `data-ss-ref-bound` 读出来是 `null`，
+   * 即首挂载那一刻 ref 还没赋值，探测于是永久失效（class 挂不上，queue 明明 -9px 在上方却按浮卡画）。
+   * ref callback 在元素**真正挂到 DOM 时**被调用，没有这个时序窗口。
+   *
+   * 判据本身（见上方长注释）：上一条的 margin-bottom < 0 ⇒ attach 式 ⇒ 本例才成管。
+   */
+  const stopProbeRef = useRef<(() => void) | null>(null);
+  const rootRef = useCallback((node: HTMLDivElement | null): void => {
+    stopProbeRef.current?.();
+    stopProbeRef.current = null;
+    if (node === null) {
+      setAttachesAbove(false);
+      return;
+    }
+    let last: boolean | null = null;
+    const measure = (): void => {
+      const prev = node.previousElementSibling;
+      let next = false;
+      if (prev !== null && prev instanceof HTMLElement) {
+        const raw = (node.ownerDocument.defaultView ?? window).getComputedStyle(prev).marginBottom;
+        const px = Number.parseFloat(raw);
+        // 负边距 ⇒ attach 式；0 或正数 ⇒ 浮卡。解析不出数时按「不是」处理（保守）。
+        next = Number.isFinite(px) && px < 0;
+      }
+      if (next !== last) {
+        last = next;
+        setAttachesAbove(next);
+      }
+    };
+    measure();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    observer?.observe(node);
+    if (node.parentElement !== null) observer?.observe(node.parentElement);
+    // 邻居挂载/卸载不改变我们自己的尺寸，ResizeObserver 未必触发 —— 补一个低频重测。
+    const timer = window.setInterval(measure, 500);
+    stopProbeRef.current = (): void => {
+      observer?.disconnect();
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!expanded) {
+      wasExpandedRef.current = false;
+      return;
+    }
+    if (wasExpandedRef.current) return;
+    wasExpandedRef.current = true;
+    setPhaseNonce((value) => value + 1);
+  }, [expanded]);
+
 
   /**
    * 折叠态复位口径（issue #31/#32）：与宿主对齐后**不再需要 effect**。
@@ -967,7 +1076,11 @@ export function ScheduleDock({ callCommand, loadImage, peekImage, localMediaUrl,
   };
 
   return (
-    <div className="ss-dock-root" data-ss-dock="">
+    <div
+      ref={rootRef}
+      className={`ss-dock-root${attachesAbove ? ' ss-dock-attach-above' : ''}`}
+      data-ss-dock=""
+    >
       <div className="ss-dock-body">
         {schedules.length > 1 && (
           <button
