@@ -21,8 +21,8 @@ DSH Web Client
 ├── conversation.input.dock 插槽（id: later-dock, order 30）
 │   └── ScheduleDock  待发送提醒条：折叠头 + 每行「时间 · 倒计时 · 正文 · 进度条」+ 编辑/暂停/删除/插话
 │                     呈现对齐宿主 QueueDock，排在排队消息条之后（见 design-decisions.md §8）
-├── conversation.input.right 插槽（id: later, order 50）
-│   ├── SchedButton   输入框右侧时钟按钮，打开面板
+├── conversation.input.right / .left 插槽（id: later, order 50；按 buttonPlacement 二选一）
+│   ├── SchedButton   输入框工具行的时钟按钮，打开面板（默认右侧，可选左侧）
 │   └── SchedPanel    智能时段 / 自定义时间 / 预览 / 任务列表（TaskList）
 ├── conversation.chat.node（keyed：user / steering）
 │   └── LaterUserMessageView  定时消息的气泡标记（设置关掉时不注册）
@@ -112,8 +112,8 @@ dsh-later/
 │   │   │   ├── src/client/types.ts                 # 客户端共享的 wire 类型（与 host 侧手写镜像）
 │   │   │   ├── src/client/strings.ts               # 客户端错误令牌（不是字典，永不翻译）
 │   │   │   └── src/client/runtime-augment.d.ts     # 客户端 cordis Context 的类型增强（只声明用到的契约）
-│   │   ├── conversation.input.right（按钮 / 面板 / 列表 / 设置卡）
-│   │   │   ├── src/client/components/SchedButton.tsx      # 输入框右侧时钟按钮 + 倒计时芯片
+│   │   ├── conversation.input.right / .left（按钮 / 面板 / 列表 / 设置卡）
+│   │   │   ├── src/client/components/SchedButton.tsx      # 输入框工具行的时钟按钮 + 倒计时芯片
 │   │   │   ├── src/client/components/SchedPanel.tsx       # 定时配置面板（快捷芯片 / 自定义 / 确认）
 │   │   │   ├── src/client/components/TaskList.tsx         # 面板内的已设定任务列表与状态点
 │   │   │   ├── src/client/components/SchedulerSettingsCard.tsx # 设置页的时段与长文本卡片（时钟风格预览）
@@ -123,7 +123,8 @@ dsh-later/
 │   │   │   ├── src/client/local-store.ts                  # localStorage 暂存与幂等重投
 │   │   │   ├── src/client/command-outcome.ts              # 命令受理结果（只表达 matched，不含业务事实）
 │   │   │   ├── src/client/panel-focus.ts                  # 面板焦点合同：打开入面板、关闭按需归还
-│   │   │   └── src/client/primitives-compat.ts            # 官方 primitives 的能力探测与响亮降级
+│   │   │   ├── src/client/primitives-compat.ts            # 官方 primitives 的能力探测与响亮降级
+│   │   │   └── src/client/button-placement.ts             # 按钮挂左/右两档的设置解析与插槽映射（纯逻辑）
 │   │   ├── conversation.input.dock（待发送提醒条）
 │   │   │   ├── src/client/components/ScheduleDock.tsx     # 折叠 dock 条：行内编辑 / 暂停恢复 / 删除 / 插话
 │   │   │   ├── src/client/bar-geometry.ts                 # 进度条窗口与比例，活动期与冻结期同一基准

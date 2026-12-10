@@ -48,6 +48,7 @@ import type { ScheduleDockInjected } from './components/ScheduleDock.js';
 import type { ClientAttachment } from './types.js';
 import { mountSessionPresence, type ClockIconStyle, type PresenceLocaleLike, type PresenceMode } from './session-presence.js';
 import { mountBubbleMarker } from './marker-controller.js';
+import { BUTTON_PLACEMENT_SLOTS, resolveButtonPlacement } from './button-placement.js';
 import type { LocaleFaceLike } from './useSchedT.js';
 import {
   createScheduleSummaryStore,
@@ -55,9 +56,6 @@ import {
   setActiveScheduleSummaryStore,
   type ScheduleSummarySessionsLike,
 } from './schedule-summary-store.js';
-
-/** Filled slot：输入框右侧工具行。 */
-const INPUT_RIGHT_SLOT = 'conversation.input.right';
 
 /** 所需服务：插槽注册 + 会话解析（命令通道需要 session face）。设置服务另走
  *  嵌套 `ctx.inject` 双轨等待，不在此列（见文件头）。 */
@@ -533,22 +531,55 @@ function apply(ctx: Context): void {
       ),
   );
 
-  /** 输入框按钮是否已挂载：两条设置轨道只会命中一条，重复挂载会出现两颗按钮。 */
-  let composerMounted = false;
+  /**
+   * 输入框按钮**当前挂在哪个插槽**（`undefined` = 没挂）。
+   *
+   * 用插槽名而不是布尔：档位可切（`buttonPlacement`），所以要能回答「已经挂的是
+   * 不是这一档」——布尔的 `composerMounted` 只能回答「挂过没有」，切档时会变成
+   * 「拒绝重挂」，表现为开关拨了没反应。
+   */
+  let composerSlot: string | undefined;
+
+  /** 按钮条目的 dispose 句柄；切档与卸载都要走它，否则旧档位那颗按钮留在 DOM 上。 */
+  let disposeComposer: (() => void) | undefined;
+
+  /** 当前按钮条目要挂的插槽（按设置里的 `buttonPlacement`）。 */
+  const wantedComposerSlot = (): string =>
+    BUTTON_PLACEMENT_SLOTS[resolveButtonPlacement(clockIconScope?.getSnapshot() ?? { status: 'unavailable' })];
 
   /**
-   * 挂载输入框右侧按钮（其面板订阅智能时段配置，故需要设置 scope）。
+   * 按当前档位把按钮挂到宿主的工具行（其面板订阅智能时段配置，故需要设置 scope）。
+   *
+   * ## 为什么切档必须 dispose 再注册
+   *
+   * `conversation.input.left` / `.right` 是**两个不同的 list 插槽**，落点由宿主
+   * `InputBar` 里两处 `renderSlot(...)` 的调用位置决定（`skeleton/InputBar.tsx:534`
+   * 在 `css.tools`、`:540` 在 `css.trailing > css.standardControls`）。插槽条目只是
+   * 往某一处填内容，**改不了自己的父节点**——所以档位一变就得换一个插槽注册，
+   * 而同一个 `id: 'later'` 在两个插槽里各注册一份会让旧档位那颗按钮留着。
+   *
+   * ## 为什么订阅而不是只在绑定时读一次
+   *
+   * 设置页保存后不刷新页面就要生效，而 `apply` 只跑一次。形态与
+   * `syncPresenceMount`（`presence: off` 那条）一致：要的是**真的重挂**，
+   * 不是「注册后假装不在」。
+   *
    * @param scope - 本插件 namespace 的设置面（旧 `settingsScope` 或新 `configForms`）。
    */
-  const mountComposer = (scope: ClientSettingsScope | ClientConfigForm): void => {
-    if (composerMounted) return;
-    composerMounted = true;
-    ctx.slots.inject(
-      INPUT_RIGHT_SLOT,
+  const syncComposerMount = (scope: ClientSettingsScope | ClientConfigForm): void => {
+    const wanted = wantedComposerSlot();
+    if (wanted === composerSlot) return;
+    // 顺序：先撤旧的再挂新的。反过来的话，同一 id 在宿主 ledger 里会出现两份，
+    // 撤旧那一步可能把刚挂的那份摘掉（幂等假设不成立）。
+    disposeComposer?.();
+    disposeComposer = undefined;
+    composerSlot = wanted;
+    const dispose = ctx.slots.inject(
+      wanted,
       () =>
         ctx.slots.register(
           {
-            name: INPUT_RIGHT_SLOT,
+            name: wanted,
             id: 'later',
             order: 50,
             inject: () => ({ callCommand, locale, schedulerScope: scope } as SchedButtonInjected),
@@ -556,6 +587,23 @@ function apply(ctx: Context): void {
           SchedButton,
         ),
     );
+    disposeComposer = typeof dispose === 'function' ? dispose : undefined;
+  };
+
+  /**
+   * 接上按钮的两条活：按档位挂载 + 订阅档位变化。
+   *
+   * 与 `attachPresence` 分开一条 effect：那条管的是「侧栏 presence 挂不挂」，
+   * 这条管的是「按钮挂在哪一侧」——失败方式不同（前者是开关不灵，后者是位置不换），
+   * 合成一条排查时看不出是哪一半坏了。
+   */
+  const attachComposerPlacement = (scope: ClientSettingsScope | ClientConfigForm): void => {
+    ctx.effect(
+      () => scope.subscribe(() => syncComposerMount(scope)),
+      'dsh-later: button placement setting',
+    );
+    // 绑定这一刻的真实档位可能已经是 left（用户上次就选了），所以立刻重判一次。
+    syncComposerMount(scope);
   };
 
   /** 气泡标记是否已挂载：两条设置轨道只会命中一条，重复注册会占两次 priority。 */
@@ -625,7 +673,7 @@ function apply(ctx: Context): void {
      * 那正是 issue #193 要修的那一半。
      */
     attachPresence(scope);
-    mountComposer(scope);
+    attachComposerPlacement(scope);
     mountMarker(scope);
   };
 

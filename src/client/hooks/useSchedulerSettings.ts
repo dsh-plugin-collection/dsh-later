@@ -18,8 +18,13 @@
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import { sanitizeSmartWindowConfig, type SmartWindowConfig } from '../../smart-window.js';
 import { resolveBubbleMarker, type BubbleMarkerStyle } from '../bubble-marker.js';
+import {
+  DEFAULT_BUTTON_PLACEMENT,
+  resolveButtonPlacement,
+  type ButtonPlacement,
+} from '../button-placement.js';
 
-export type { BubbleMarkerStyle };
+export type { BubbleMarkerStyle, ButtonPlacement };
 
 /** 设置面需要的最小快照形状（与 dsh-client-runtime 的 SettingsScope 快照兼容）。 */
 export interface SchedulerSettingsSnapshot {
@@ -45,6 +50,8 @@ export interface ResolvedSchedulerSettings {
   ready: boolean;
   /** 是否显示输入框右侧的定时按钮（默认 true；仅显式 false 隐藏）。 */
   showButton: boolean;
+  /** 定时按钮的挂载档位（默认 'right'）。 */
+  buttonPlacement: ButtonPlacement;
   /** 定时消息气泡标记档位。 */
   bubbleMarker: BubbleMarkerStyle;
   /** 智能时段配置（非法字段已逐项回落默认）。 */
@@ -64,6 +71,7 @@ const FALLBACK_PROMPT: ResolvedPromptLimits = {
 const FALLBACK: ResolvedSchedulerSettings = {
   ready: false,
   showButton: true,
+  buttonPlacement: DEFAULT_BUTTON_PLACEMENT,
   bubbleMarker: 'left',
   smartWindow: sanitizeSmartWindowConfig(undefined),
   promptLimits: FALLBACK_PROMPT,
@@ -87,6 +95,7 @@ function resolveFromSnapshot(snap: SchedulerSettingsSnapshot): ResolvedScheduler
     return {
       ready: false,
       showButton: true,
+      buttonPlacement: DEFAULT_BUTTON_PLACEMENT,
       bubbleMarker: 'left',
       smartWindow: FALLBACK.smartWindow,
       promptLimits: FALLBACK_PROMPT,
@@ -97,6 +106,7 @@ function resolveFromSnapshot(snap: SchedulerSettingsSnapshot): ResolvedScheduler
     ready: true,
     // 仅显式 false 隐藏；缺失/非法一律回退显示（与 schema 默认 true 同源）。
     showButton: value['showButton'] !== false,
+    buttonPlacement: resolveButtonPlacement(snap),
     bubbleMarker: resolveBubbleMarker(snap),
     smartWindow: sanitizeSmartWindowConfig(
       value as Partial<Record<keyof SmartWindowConfig, unknown>>,
