@@ -476,6 +476,9 @@ test('0.2.0：Config 标了 volatile 且字段齐全（否则设置页不生成�
     'allowLongPrompts',
     'maxPromptChars',
     'showButton',
+    // 按钮挂左侧还是右侧（两档）。默认 right = 历史行为；漏进这张表的话，
+    // 0.2.0 上「设置页不生成该字段」——用户以为插件没这个选项。
+    'buttonPlacement',
     'showInGroupBadge',
     'steerDelivery',
     'confirmDelivery',

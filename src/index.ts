@@ -100,6 +100,25 @@ const configSchema: z = s.object({
   /** 是否显示输入框右侧的定时按钮（仅 GUI 显隐；提醒触发与 dock 不受影响）。 */
   showButton: s.boolean().default(true),
   /**
+   * 定时按钮挂在工具行的哪一侧。
+   *
+   * - `right`：右端、模型选择器之前（`conversation.input.right`）。默认，也是本插件
+   *   的历史行为——改这个默认值等于替用户改界面，所以它与 `showButton` 一样，
+   *   只在用户**显式**选 `left` 时才动。
+   * - `left`：左端，与宿主的 `+`、权限/模式芯片同组（`conversation.input.left`）。
+   *
+   * 两档都是宿主的**既有**插槽（`InputBar` 各有一处 `renderSlot`），代码里走的还是
+   * `slots.inject`，不是自己挪 DOM。切档必须**重新注册条目**：插槽落点由宿主
+   * `renderSlot` 的调用位置决定，CSS 的 `order` / `flex-direction` 只能排同组次序、
+   * 改不了父节点。挂载器因此按档位 dispose 旧条目再注册新的（见 `syncComposerMount`）。
+   *
+   * 只做两档：`conversation.input.activity` 是 `single` 槽、会被别的插件抢占，
+   * 不适合常驻按钮。
+   */
+  buttonPlacement: s
+    .union([s.const('right'), s.const('left')])
+    .default('right'),
+  /**
    * 是否在 dsh-group-status 的折叠分组徽标里显示「定时任务」这一格（issue #83）。
    *
    * 关闭的实现是**不向对端登记 facet**：对端 #37 把协议里的 `settingKey` 废弃之后，

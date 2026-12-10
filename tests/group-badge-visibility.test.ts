@@ -130,7 +130,10 @@ test('gate 挂在两条设置轨道上，且跟着订阅刷新（保存即生效
   for (const call of [
     'attachClockIconStyle(scope)',
     'attachBadgeVisibility(scope)',
-    'mountComposer(scope)',
+    // 按钮挂载从 `mountComposer` 改名为 `attachComposerPlacement`：它现在不只挂一次，
+    // 还要订阅 `buttonPlacement` 并在档位变化时 dispose 重注册（见 index.tsx 的注释）。
+    // 名字变了但约束不变——两条轨道都必须各接一次，否则某一代 harness 上按钮位置换不动。
+    'attachComposerPlacement(scope)',
     'mountMarker(scope)',
   ]) {
     // `(scope)` 在正则里是捕获组，必须转义成字面量，否则这条断言会永真地「不命中」。

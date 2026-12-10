@@ -48,6 +48,10 @@ interface SettingsScope<T> {
 export interface SchedulerSettings {
   showButton?: boolean;
   /**
+   * 定时按钮挂在工具行的哪一侧（`left` / `right`）。缺省 = `right`（历史行为）。
+   */
+  buttonPlacement?: 'left' | 'right';
+  /**
    * 是否在 dsh-group-status 的折叠分组徽标里显示「定时任务」这一格（issue #83）。
    * 关闭的实现是**不登记 facet**——对端 #37 废弃 `settingKey` 后，那是唯一的显隐机制。
    */
@@ -96,7 +100,7 @@ type FieldDef =
       readonly requiresEnabled?: 'allowLongPrompts';
     }
   | { readonly kind: 'time'; readonly key: 'workStart' | 'workEnd' | 'lunchStart' | 'lunchEnd' | 'eveningEnd'; readonly labelKey: string; readonly hintKey?: string }
-  | { readonly kind: 'enum'; readonly key: 'steerDelivery' | 'onUnconfirmed' | 'clockIconStyle' | 'bubbleMarker' | 'presence'; readonly labelKey: string; readonly hintKey?: string; readonly options: readonly string[]; readonly defaultValue: string };
+  | { readonly kind: 'enum'; readonly key: 'steerDelivery' | 'onUnconfirmed' | 'clockIconStyle' | 'bubbleMarker' | 'presence' | 'buttonPlacement'; readonly labelKey: string; readonly hintKey?: string; readonly options: readonly string[]; readonly defaultValue: string };
 
 
 /**
@@ -138,6 +142,22 @@ const SECTIONS: readonly SectionDef[] = [
         labelKey: 'showButtonLabel',
         hintKey: 'showButtonHint',
         defaultValue: true,
+      },
+      {
+        /**
+         * 按钮挂左侧还是右侧（两档）。
+         *
+         * 默认值必须是 `right`——那是本插件一直以来的位置，改默认等于替用户改界面。
+         * 两档对应宿主两个既有插槽（`conversation.input.left` / `.right`），切换是
+         * **重新注册**条目而不是挪 DOM：落点由宿主 `renderSlot` 的调用位置决定，
+         * CSS 只能排同组次序。挂载器 `index.tsx` 的 `syncComposerMount` 负责重挂。
+         */
+        kind: 'enum',
+        key: 'buttonPlacement',
+        labelKey: 'buttonPlacementLabel',
+        hintKey: 'buttonPlacementHint',
+        options: ['right', 'left'],
+        defaultValue: 'right',
       },
       {
         // 与 showButton 同为「纯显隐」：关掉只是不再向 dsh-group-status 登记 facet，
