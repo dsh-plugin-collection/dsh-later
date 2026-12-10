@@ -91,6 +91,15 @@ test('props 镜像里 renderFactorySlot 是可选的', () => {
   assert.match(props, /sessionId\?: string;/, '既有字段没被动到');
 });
 
-test('title 仍是原文（chip 化后没有别的途径还原整行文本）', () => {
-  assert.match(prompt, /title=\{text\}/);
+/**
+ * 全文提示从原生 `title` 换成官方 `Tooltip`（本次改动）。
+ *
+ * 这条断言**被显式改写**，不是被删：原来守的是"title 仍给原文"，而原生 title 正是
+ * 要修掉的观感问题（操作系统画的气泡 + 无条件弹）。现在守的是更强的性质——
+ * 全文必须走 `Tooltip` 且只在被裁时才弹，细节见 `tests/dock-prompt-tooltip.test.ts`。
+ */
+test('全文提示走官方 Tooltip，不再挂原生 title', () => {
+  assert.doesNotMatch(prompt, /title=\{text\}/,
+    '原生 title 已撤（它由操作系统画气泡、不受主题控制，且无条件弹）');
+  assert.match(prompt, /<Tooltip\b/, '全文走 primitives 的 Tooltip');
 });
