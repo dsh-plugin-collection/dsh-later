@@ -544,8 +544,12 @@
      锚点本身 display:contents 不产生盒子）—— 所以 B3 段的 DOM 比 B2 段多这一层包裹，
      不包就等于没验。B2 段保持 #41 当时的写法原样，作为历史基线（它不依赖这一层）。 */
   .scheme[data-scheme="B3"] [data-slot="conversation.input.dock"] > .ss-dock-root:not(:last-child) { margin-bottom: 0; }
-  .scheme[data-scheme="B3"] [data-slot="conversation.input.dock"] > .ss-dock-root:not(:first-child) .ss-dock-body { border-radius: 0; }
-  .scheme[data-scheme="B3"] [data-slot="conversation.input.dock"] > .ss-dock-root:not(:first-child) .ss-dock-body::after { border-top: none; }
+  /* issue #250：B 段判据从「上面有兄弟」改成「上面那条确实是 attach 式」。
+     `.ss-dock-attach-above` 由组件运行时测上一条的 margin-bottom 得出（负值 ⇒ attach 式），
+     demo 里直接写死这个类：本 demo 的 B3 段场景**本来就是「上面是队列条」**，
+     所以静态等价于探测结果为 true。改判据的理由与真机数据见 src/client/components/ScheduleDock.tsx。 */
+  .scheme[data-scheme="B3"] [data-slot="conversation.input.dock"] > .ss-dock-root.ss-dock-attach-above .ss-dock-body { border-radius: 0; }
+  .scheme[data-scheme="B3"] [data-slot="conversation.input.dock"] > .ss-dock-root.ss-dock-attach-above .ss-dock-body::after { border-top: none; }
 
   /* ---- B3 段的排版与判定读数（demo 自己的，不属于任何方案的几何） ---- */
   /* 每个现场一个 .b3-scene：标题 + 左右两半。左半 data-impl="B2"（沿用上面 B2 段**原有**那两条规则，

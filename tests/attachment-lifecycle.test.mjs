@@ -407,7 +407,13 @@ test('单块图片加载失败只退化该块：每块独立实例 + 独立状�
 test('三枚 DOM 探针存在且语义稳定：dock 根 / 行 / 附件带（#39-11）', () => {
   // ① dock 根：判断"到底渲不渲染"的唯一探针，也是"空列表不渲染""sessionId 缺失
   //    不渲染"两条性质最直接的观测点。已被真机验证依赖。
-  assert.match(component, /<div className="ss-dock-root" data-ss-dock="">/,
+  /*
+   * issue #250：根节点的 class 变成模板串（`ss-dock-root` + 条件追加 `ss-dock-attach-above`），
+   * 所以不能再要求 `className="ss-dock-root"` 这个字面量。判据的**目的不变**：根元素上必须
+   * 同时挂着 `data-ss-dock` 这个探针 —— 它是「整块渲不渲染」的唯一观测点。
+   */
+  // 跨行写法：`ref={rootRef}` / `className={\`ss-dock-root…\`}` / `data-ss-dock=""` 三行相邻。
+  assert.match(component, /ref={rootRef}[\s\S]{0,200}?className={\`ss-dock-root[\s\S]{0,200}?data-ss-dock=""/,
     'dock 根必须带 data-ss-dock（空列表/无会话时整块不渲染，靠它判定）');
   // ② 行：按行取样的唯一句柄；正常行与编辑行都要有，否则"编辑中"的行在真机上定位不到。
   assert.equal(
