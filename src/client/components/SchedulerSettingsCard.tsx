@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { JSX } from 'react';
-import { IconInfo } from '../primitives-compat.js';
+import { IconChevronDown, IconInfo } from '../primitives-compat.js';
 import {
   firstOrderViolation,
   isValidHhmm,
@@ -127,14 +127,35 @@ interface SectionDef {
   readonly beta?: boolean;
   /** 字段布局：grid 两列并排（对齐官方 hF0LTq_limits），stack 单列堆叠。 */
   readonly layout: 'grid' | 'stack';
+  /**
+   * 该段默认**折叠**（标题渲染成可点的折叠头，字段默认藏起，点击才展开）。
+   *
+   * 只给「调一次就不再管」的段用——外观就是这一类。判据不是「字段多不多」，
+   * 而是「用户会不会反复改它」：会反复改的（容量、时间、投递）藏起来等于每次多点一下。
+   *
+   * 形态照抄同仓 `dsh-suggest-ghost` 的 `appearanceOpen`（默认 false）：折叠头
+   * `13px/500 + label-tertiary + chevron`，展开时箭头 `rotate(180deg)`。
+   */
+  readonly collapsible?: boolean;
   readonly fields: readonly FieldDef[];
 }
 
 const SECTIONS: readonly SectionDef[] = [
   {
-    id: 'display',
-    titleKey: 'sectionDisplay',
+    /**
+     * 外观段：**默认折叠**。
+     *
+     * 这 6 个字段全是「调一次就不再管」的视觉偏好（按钮显隐与位置、徽标、图标风格、
+     * 气泡标记、侧栏状态）。常开时设置页首屏被它们占满，「容量限制」与「时间设置」
+     * 这些真正会反复调的东西被挤到下面——这正是 `dsh-suggest-ghost` 把它的外观段
+     * 默认折叠的同一个理由（见其 `settings-card.tsx` 的 `appearanceOpen` 注释）。
+     *
+     * 折叠不等于「藏起来就找不到」：标题行始终可见，点一下就展开。
+     */
+    id: 'appearance',
+    titleKey: 'sectionAppearance',
     layout: 'stack',
+    collapsible: true,
     fields: [
       {
         kind: 'boolean',
@@ -201,6 +222,22 @@ const SECTIONS: readonly SectionDef[] = [
         options: ['sidebar-and-hover', 'off'],
         defaultValue: 'sidebar-and-hover',
       },
+    ],
+  },
+  {
+    /**
+     * 容量限制：`maxSchedules` / `allowLongPrompts` / `maxPromptChars`。
+     *
+     * 这三个原本和外观项挤在同一个 `display` 段里：想调外观的人要滚过 3 个数字格，
+     * 想调配额的人要跳过 6 行开关。它们与「看起来怎样」无关，回答的是「允许多少」，
+     * 所以单独成段而不是塞回外观。
+     *
+     * **不折叠**：配额是用户会反复改的运维项，藏起来等于每次多点一下。
+     */
+    id: 'limits',
+    titleKey: 'sectionLimits',
+    layout: 'stack',
+    fields: [
       { kind: 'number', key: 'maxSchedules', labelKey: 'maxSchedulesLabel', hintKey: 'maxSchedulesHint', defaultValue: 100 },
       {
         kind: 'boolean',
@@ -412,6 +449,14 @@ function SchedulerSettingsForm({ scope, t, surface, snapshot, failed, setFailed 
   const [saving, setSaving] = useState(false);
   /** 帮助按钮展开态（对齐官方 _helpButton_：aria-expanded 切换） */
   const [helpOpen, setHelpOpen] = useState<Readonly<Record<string, boolean>>>({});
+  /**
+   * 可折叠段（`collapsible: true`）的展开态，按段 id 记。**默认全折叠**。
+   *
+   * 默认值与 `dsh-suggest-ghost` 的 `appearanceOpen` 同取 `false`：外观是
+   * 「调一次就不再管」的视觉偏好，常开会把真正会反复调的量/时/投递段挤到下面。
+   * 展开态是**纯展示态**、不参与保存，所以不放进 `pending`。
+   */
+  const [openSections, setOpenSections] = useState<Readonly<Record<string, boolean>>>({});
 
   // 「在设置中显示」开关：仅详情页显示，控制 settings.plugin.item 是否注册。
   // localStorage 非响应式，切换后需刷新页面生效。
@@ -682,8 +727,30 @@ function SchedulerSettingsForm({ scope, t, surface, snapshot, failed, setFailed 
         </section>
       )}
 
-      {SECTIONS.map((section) => (
-        <section className="ss-section" key={section.id} aria-labelledby={`ss-section-${section.id}`}>
+      {SECTIONS.map((section) => {
+        const isCollapsible = section.collapsible === true;
+        const isOpen = isCollapsible ? openSections[section.id] === true : true;
+        /**
+         * 折叠头是**按钮**而不是 `<h3>`：它要能点、要带 `aria-expanded`。
+         * `aria-labelledby` 指的那个 id 因此挂在按钮上——`aria-labelledby` 只取
+         * 该节点的文本内容，按钮里的文本节点照样能命名这一节。
+         */
+        const heading = isCollapsible ? (
+          <button
+            type="button"
+            id={`ss-section-${section.id}`}
+            className="ss-section-toggle"
+            aria-expanded={isOpen}
+            aria-controls={`ss-section-body-${section.id}`}
+            onClick={() => setOpenSections((prev) => ({ ...prev, [section.id]: !isOpen }))}
+          >
+            <span className="ss-section-toggleText">{t(section.titleKey)}</span>
+            <IconChevronDown
+              size={14}
+              className={isOpen ? 'ss-section-chevron ss-section-chevronOpen' : 'ss-section-chevron'}
+            />
+          </button>
+        ) : (
           <h3 className="ss-section-heading" id={`ss-section-${section.id}`}>
             {t(section.titleKey)}
             {section.beta === true ? (
@@ -692,7 +759,19 @@ function SchedulerSettingsForm({ scope, t, surface, snapshot, failed, setFailed 
               </span>
             ) : null}
           </h3>
-          <div className={section.layout === 'grid' ? 'ss-section-fields ss-section-fieldsGrid' : 'ss-section-fields'}>
+        );
+        return (
+        <section
+          className={isCollapsible ? 'ss-section ss-sectionCollapsible' : 'ss-section'}
+          key={section.id}
+          aria-labelledby={`ss-section-${section.id}`}
+        >
+          {heading}
+          <div
+            id={isCollapsible ? `ss-section-body-${section.id}` : undefined}
+            className={section.layout === 'grid' ? 'ss-section-fields ss-section-fieldsGrid' : 'ss-section-fields'}
+            hidden={isCollapsible && !isOpen ? true : undefined}
+          >
             {section.fields.map((field) => {
               const invalid = invalidField(field);
               const isTime = field.kind === 'time';
@@ -846,7 +925,8 @@ function SchedulerSettingsForm({ scope, t, surface, snapshot, failed, setFailed 
             </p>
           ) : null}
         </section>
-      ))}
+        );
+      })}
 
       <div className="ss-card-footer">
         {failed && (

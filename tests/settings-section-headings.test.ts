@@ -86,9 +86,35 @@ test('详情页渲染的 section 标题在 zh / en 下都互不重复', () => {
   }
 });
 
-test('开关段与显示字段段仍是两个不同的 key（改名而非删段）', () => {
+test('开关段与字段段的标题仍是不同的 key', () => {
   const dict = dictValues(dictFile(), 'zh');
-  assert.notEqual(dict.get('sectionDisplayToggle'), undefined);
-  assert.notEqual(dict.get('sectionDisplay'), undefined);
-  assert.notEqual(dict.get('sectionDisplayToggle'), dict.get('sectionDisplay'));
+  assert.notEqual(dict.get('sectionDisplayToggle'), undefined, '详情页的「设置入口」段标题必须还在');
+  /**
+   * 原断言钉的是 `sectionDisplay`（当时那一段叫「显示设置」）。分段之后那个键**被拆成**
+   * `sectionAppearance` + `sectionLimits`，所以这里不能继续钉它——钉一个已删的键只会
+   * 让「拆对了」和「删错了」都报红，失去分辨力。
+   *
+   * 判据改成**意图**：入口段与首段字段段的标题必须不同名（否则详情页顶上会连着出现
+   * 两个一样的标题，`aria-labelledby` 也失去区分度）。这正是原断言真正要守的东西。
+   */
+  const firstSection = renderedHeadingKeys()[1];
+  assert.notEqual(firstSection, undefined, '至少要有一个字段段的标题 key');
+  assert.notEqual(
+    dict.get('sectionDisplayToggle'),
+    dict.get(firstSection as string),
+    `入口段与首个字段段（${firstSection}）的标题不得同名`,
+  );
+});
+
+test('外观与容量限制已拆成两段，且两段的标题 key 都在（不是合成一段）', () => {
+  const dict = dictValues(dictFile(), 'zh');
+  assert.notEqual(dict.get('sectionAppearance'), undefined, '外观段的标题 key 必须存在');
+  assert.notEqual(dict.get('sectionLimits'), undefined, '容量限制段的标题 key 必须存在');
+  assert.notEqual(
+    dict.get('sectionAppearance'),
+    dict.get('sectionLimits'),
+    '两段必须有各自的标题——同名会让分段白做',
+  );
+  // 旧键必须**真的消失**：留着它就是僵尸键，日后有人照着它改文案会发现改了没效果。
+  assert.equal(dict.get('sectionDisplay'), undefined, '`sectionDisplay` 已随分段退役，不得残留');
 });

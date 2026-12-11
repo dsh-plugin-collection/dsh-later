@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>dsh-later · 设置卡外观折叠分段预览</title>
+<style>
+  /* 取值照抄 src/client/styles.ts 的设置表单段；折叠头样式照抄
+     dsh-suggest-ghost 的 .sgc-sectionBtn / .sgc-chevron / .sgc-collapsible
+     （同仓既有实现，不另造一套）。 */
+  :root {
+    --bg: #17181b; --card: #1e2024; --line: #2a2d33;
+    --text: #e6e9ef; --muted: #9aa2ad;
+    --layer2: #24262b; --layer3: #26282d; --borderl4: rgba(255,255,255,.10);
+    --brand: #f9fafb; --thumb: #adb2b8;
+    --tertiary: #8b929c; --secondary: #b6bdc7;
+    --accent: #7aaaff;
+    --bg2: #f5f6f7; --card2: #ffffff; --line2: #dfe2e6;
+    --text2: #0f1115; --muted2: #6b7380;
+    --layer2b: #f2f3f5; --layer3b: #f7f8f9; --borderl4b: rgba(0,0,0,.10);
+    --brand2: #0f1115;
+    --tertiary2: #7a828d; --secondary2: #4a515c;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 26px 28px 60px; background: var(--bg); color: var(--text);
+    font: 14px/1.6 system-ui, -apple-system, "Segoe UI", "PingFang SC", sans-serif;
+  }
+  body.light { background: var(--bg2); color: var(--text2); }
+  .wrap { max-width: 1240px; margin: 0 auto; }
+
+  h1 { font-size: 17px; font-weight: 600; margin: 0 0 6px; }
+  .sub { color: var(--muted); font-size: 12px; margin: 0 0 20px; }
+  body.light .sub { color: var(--muted2); }
+
+  .toggleTheme {
+    position: fixed; top: 18px; right: 22px; z-index: 10;
+    padding: 6px 14px; border-radius: 8px; cursor: pointer;
+    border: 1px solid var(--line); background: var(--card); color: inherit;
+    font: 500 12px/1.5 inherit;
+  }
+  body.light .toggleTheme { border-color: var(--line2); background: var(--card2); }
+
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: start; }
+  @media (max-width: 980px) { .cols { grid-template-columns: 1fr; } }
+
+  .pane {
+    background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+    padding: 4px 20px 18px;
+  }
+  body.light .pane { background: var(--card2); border-color: var(--line2); }
+
+  .paneHead {
+    display: flex; align-items: baseline; gap: 8px;
+    padding: 14px 0 2px; border-bottom: 1px solid var(--line); margin-bottom: 2px;
+  }
+  body.light .paneHead { border-color: var(--line2); }
+  .paneHead h2 { font-size: 13px; font-weight: 600; margin: 0; }
+  .badge { font-size: 11px; padding: 1px 8px; border-radius: 999px; background: rgba(122,170,255,.14); color: var(--accent); }
+  .badgeOld { background: rgba(154,162,173,.14); color: var(--muted); }
+  body.light .badge { background: rgba(65,118,230,.12); color: #4176e6; }
+  body.light .badgeOld { background: rgba(107,115,128,.12); color: var(--muted2); }
+
+  /* ---- 照抄 styles.ts ---- */
+  .section { padding: 16px 0; }
+  .sectionHeading { margin: 0; font-size: 13px; font-weight: 600; line-height: 1.5; }
+  .fields { display: flex; flex-direction: column; }
+  .field { display: flex; flex-direction: column; gap: 6px; padding: 12px 0; }
+
+  .toggleRow { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+  .toggleLabel { flex: 1; min-width: 0; font-size: 13px; font-weight: 500; line-height: 1.5; }
+  .switch {
+    position: relative; width: 36px; height: 20px; flex: none;
+    background: rgba(255,255,255,.12); border-radius: 999px; border: none; padding: 0; cursor: pointer;
+  }
+  body.light .switch { background: rgba(0,0,0,.12); }
+  .switch[data-on="true"] { background: var(--brand); }
+  body.light .switch[data-on="true"] { background: var(--brand2); }
+  .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 999px; background: var(--thumb); }
+  body.light .switch::after { background: #fff; }
+  .switch[data-on="true"]::after { transform: translateX(16px); background: var(--brand); }
+  body.light .switch[data-on="true"]::after { background: var(--brand2); }
+
+  .toggleDesc { margin: 0; padding: 0 0 12px; font-size: 12px; line-height: 1.6; color: var(--muted); }
+  body.light .toggleDesc { color: var(--muted2); }
+
+  .label { font-size: 13px; font-weight: 500; line-height: 1.5; }
+  .input, .select {
+    min-height: 36px; padding: 0 12px;
+    border: .5px solid var(--borderl4); border-radius: 12px;
+    background: var(--layer3); color: inherit;
+    font: inherit; font-size: 13px; line-height: 1.5; width: 100%;
+  }
+  body.light .input, body.light .select { border-color: var(--borderl4b); background: var(--layer3b); }
+
+  .ghost { opacity: .42; }
+
+  /* ---- 折叠头：照抄 dsh-suggest-ghost 的 .sgc-collapsible / .sgc-sectionBtn ---- */
+  .collapsible { display: flex; flex-direction: column; margin: 0 -8px; }
+  .sectionBtn {
+    appearance: none; width: 100%; font: inherit; background: none; border: 0; text-align: left;
+    cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    color: var(--tertiary); font-size: 13px; font-weight: 500;
+    line-height: 24px; padding: 0 8px; border-radius: 6px;
+    transition: color 100ms ease, background-color 100ms ease;
+  }
+  body.light .sectionBtn { color: var(--tertiary2); }
+  .sectionBtn:hover { color: var(--secondary); background: var(--layer2); }
+  body.light .sectionBtn:hover { color: var(--secondary2); background: var(--layer2b); }
+  .chevron { color: inherit; opacity: .65; flex: none; transition: transform .16s, opacity 100ms ease; }
+  .sectionBtn:hover .chevron { opacity: 1; }
+  .chevronOpen { transform: rotate(180deg); }
+  .sectionBtnText { min-width: 0; }
+  .collapsibleBody { padding-left: 8px; }
+
+  .legend { margin-top: 22px; font-size: 12px; line-height: 1.8; color: var(--muted); }
+  body.light .legend { color: var(--muted2); }
+  .legend b { color: inherit; font-weight: 600; }
+  .legend code { font-size: 11.5px; opacity: .85; }
+</style>
+</head>
+<body>
+<button class="toggleTheme" type="button" onclick="document.body.classList.toggle('light')">深色 / 浅色</button>
+
+<div class="wrap">
+  <h1>设置卡：外观折叠（对齐 dsh-suggest-ghost）</h1>
+  <p class="sub">
+    外观项收进一个<b>默认折叠</b>的「外观」段，下面留「容量限制 / 时间设置 / 投递设置」。
+    点折叠头可展开对比。
+  </p>
+
+  <div class="cols">
+    <!-- ================= 现状 ================= -->
+    <div class="pane">
+      <div class="paneHead">
+        <h2>现状</h2>
+        <span class="badge badgeOld">1 段 · 10 字段 · 全部常开</span>
+      </div>
+
+      <section class="section">
+        <h3 class="sectionHeading">显示设置</h3>
+        <div class="fields">
+          <div class="field">
+            <div class="toggleRow"><span class="toggleLabel">显示定时按钮</span><button class="switch" data-on="true" type="button" aria-label="显示定时按钮"></button></div>
+            <p class="toggleDesc">关闭后输入框右侧不再显示时钟按钮；已创建的提醒仍会照常触发，并在输入框下方的待发送列表中显示。</p>
+          </div>
+          <div class="field">
+            <span class="label">按钮位置</span>
+            <select class="select"><option>右侧（模型选择器之前，默认）</option><option>左侧（加号与模式芯片同组）</option></select>
+            <p class="toggleDesc">时钟按钮挂在输入框工具行的哪一侧。「右侧」是默认位置（模型选择器左边）；「左侧」与加号、权限/模式芯片同组。</p>
+          </div>
+          <div class="field">
+            <div class="toggleRow"><span class="toggleLabel">在分组徽标中显示定时任务</span><button class="switch" data-on="true" type="button" aria-label="在分组徽标中显示定时任务"></button></div>
+          </div>
+          <div class="field"><span class="label">时钟图标风格</span><select class="select"><option>自动（推荐）</option></select></div>
+          <div class="field"><span class="label">定时消息标记</span><select class="select"><option>悬停显示</option></select></div>
+          <div class="field"><span class="label">侧栏状态显示</span><select class="select"><option>显示（含悬停卡）</option></select></div>
+          <div class="field">
+            <span class="label">单会话任务上限</span>
+            <input class="input" value="100" />
+            <p class="toggleDesc">单个会话内允许创建的最大定时任务数量。</p>
+          </div>
+          <div class="field">
+            <div class="toggleRow"><span class="toggleLabel">允许长文本提醒</span><button class="switch" data-on="false" type="button" aria-label="允许长文本提醒"></button></div>
+            <p class="toggleDesc">解除默认 1000 字符的上限。</p>
+          </div>
+          <div class="field">
+            <span class="label ghost">提示字符上限</span>
+            <input class="input ghost" placeholder="1000" disabled />
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- ================= 建议 ================= -->
+    <div class="pane">
+      <div class="paneHead">
+        <h2>建议</h2>
+        <span class="badge">外观可折叠 · 其余常开</span>
+      </div>
+
+      <!-- 折叠：外观（默认收起） -->
+      <section class="section">
+        <div class="collapsible">
+          <button class="sectionBtn" type="button" aria-expanded="false"
+                  onclick="togglePane(this, 'appBody')">
+            <span class="sectionBtnText">外观</span>
+            <svg class="chevron" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round"/>
+            </svg>
+          </button>
+          <div id="appBody" class="collapsibleBody" hidden>
+            <div class="fields">
+              <div class="field">
+                <div class="toggleRow"><span class="toggleLabel">显示定时按钮</span><button class="switch" data-on="true" type="button" aria-label="显示定时按钮"></button></div>
+                <p class="toggleDesc">关闭后输入框工具行不再显示时钟按钮；已创建的提醒仍会照常触发。</p>
+              </div>
+              <div class="field">
+                <span class="label">按钮位置</span>
+                <select class="select"><option>右侧（模型选择器之前，默认）</option><option>左侧（加号与模式芯片同组）</option></select>
+                <p class="toggleDesc">时钟按钮挂在工具行哪一侧。切换即时生效，不需要刷新页面。</p>
+              </div>
+              <div class="field">
+                <div class="toggleRow"><span class="toggleLabel">在分组徽标中显示定时任务</span><button class="switch" data-on="true" type="button" aria-label="在分组徽标中显示定时任务"></button></div>
+              </div>
+              <div class="field"><span class="label">时钟图标风格</span><select class="select"><option>自动（推荐）</option></select></div>
+              <div class="field"><span class="label">定时消息标记</span><select class="select"><option>悬停显示</option></select></div>
+              <div class="field"><span class="label">侧栏状态显示</span><select class="select"><option>显示（含悬停卡）</option></select></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 常开的其余段 -->
+      <section class="section">
+        <h3 class="sectionHeading">容量限制</h3>
+        <div class="fields">
+          <div class="field">
+            <span class="label">单会话任务上限</span>
+            <input class="input" value="100" />
+            <p class="toggleDesc">单个会话内允许创建的最大定时任务数量。</p>
+          </div>
+          <div class="field">
+            <div class="toggleRow"><span class="toggleLabel">允许长文本提醒</span><button class="switch" data-on="false" type="button" aria-label="允许长文本提醒"></button></div>
+            <p class="toggleDesc">解除默认 1000 字符的上限。开启后可用「提示字符上限」自定义最大长度。</p>
+          </div>
+          <div class="field">
+            <span class="label ghost">提示字符上限</span>
+            <input class="input ghost" placeholder="1000" disabled />
+          </div>
+        </div>
+      </section>
+
+      <section class="section">
+        <h3 class="sectionHeading">时间设置</h3>
+        <div class="fields">
+          <div class="field"><span class="label">工作时间开始</span><input class="input" type="time" value="09:00" /></div>
+          <div class="field"><span class="label">工作时间结束（晚间开始）</span><input class="input" type="time" value="18:00" /></div>
+        </div>
+      </section>
+
+      <section class="section">
+        <h3 class="sectionHeading">投递设置</h3>
+        <div class="fields">
+          <div class="field"><span class="label">插话投递方式</span><select class="select"><option>独立成一轮（推荐）</option></select></div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <div class="legend">
+    <p>
+      <b>为什么折叠：</b>与 <code>dsh-suggest-ghost</code> 的「外观」段同一个理由——外观是<b>调一次就不再管</b>的视觉偏好。
+      我们用 6 个字段，常开时设置页一上来就被这 6 行占满，把「容量限制」「时间设置」这些真正会反复调的东西挤到下面。
+    </p>
+    <p>
+      <b>折叠头照抄同仓实现：</b><code>.sgc-sectionBtn</code>（13px/500、<code>label-tertiary</code>、8px 内边距、6px 圆角）、
+      <code>.sgc-chevron</code>（14px、默认 <code>opacity .65</code>、悬停到 1、展开转 180°）、
+      <code>.sgc-collapsible</code>（负 8px margin 把整行拉回原左边界）。不另造一套样式。
+    </p>
+    <p>
+      <b>为什么其余段不折叠：</b>容量、时间、投递是用户会反复改的运维项；把需要频繁调整的东西藏起来，
+      等于每次都要多点一下。
+    </p>
+    <p>
+      <b>顺带修措辞：</b>「显示定时按钮」说明里的「输入框<b>右侧</b>」已不成立（可挂左边），右栏改成「输入框工具行」。
+    </p>
+  </div>
+</div>
+
+<script>
+  function togglePane(btn, bodyId) {
+    const body = document.getElementById(bodyId);
+    const open = btn.getAttribute('aria-expanded') === 'true';
+    btn.setAttribute('aria-expanded', String(!open));
+    btn.querySelector('.chevron').classList.toggle('chevronOpen', !open);
+    body.hidden = open;
+  }
+</script>
+</body>
+</html>

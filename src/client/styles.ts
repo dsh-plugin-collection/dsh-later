@@ -634,7 +634,59 @@ const COMPONENTS = [
 '.ss-section-fields {',
 '  display: flex; flex-direction: column;',
 '}',
+/* 可折叠段（`collapsible: true`，目前只有「外观」）。
+   形态照抄同仓 dsh-suggest-ghost 的 .sgc-sectionBtn / .sgc-chevron / .sgc-collapsible：
+   - 折叠头 13px/500、label-tertiary（比段标题更弱，因为它是一行"可展开的壳"）；
+   - 悬停提到 label-secondary 并给 layer-2 底色；
+   - 箭头默认 opacity .65、悬停到 1、展开 rotate(180deg)；
+   - 负 8px margin 把整行（含悬停底色块）拉回原左边界，标题文字因此仍在原位。 */
+'.ss-sectionCollapsible {',
+'  margin: 0 -8px;',
+'}',
+'.ss-section-toggle {',
+'  appearance: none; width: 100%; font: inherit; background: none; border: 0; text-align: left;',
+'  cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 8px;',
+'  color: var(--dsw-alias-label-tertiary); font-size: 13px; font-weight: 500;',
+'  line-height: 24px; padding: 0 8px; border-radius: 6px;',
+'  transition: color 100ms ease, background-color 100ms ease;',
+'}',
+'.ss-section-toggle:hover {',
+'  color: var(--dsw-alias-label-secondary); background: var(--dsw-alias-bg-layer-2);',
+'}',
+'.ss-section-toggle:focus-visible {',
+'  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));',
+'  outline-offset: 1px;',
+'}',
+'.ss-section-toggleText { min-width: 0; }',
+'.ss-section-chevron {',
+'  color: inherit; opacity: 0.65; flex: none;',
+'  transition: transform 160ms ease, opacity 100ms ease;',
+'}',
+'.ss-section-toggle:hover .ss-section-chevron { opacity: 1; }',
+'.ss-section-chevronOpen { transform: rotate(180deg); }',
+/* 展开后的字段区要与折叠头文字左对齐：折叠头有 8px 内边距 + 容器负 8px margin，
+   所以正文补回 8px。 */
+'.ss-sectionCollapsible .ss-section-fields { padding: 0 8px; }',
+'@media (prefers-reduced-motion: reduce) {',
+'  .ss-section-toggle, .ss-section-chevron { transition: none; }',
+'}',
+
 /* 紧凑字段并排（对齐官方 hF0LTq_limits 网格：两等宽列、间距 16px） */
+/*
+ * ⚠️ `[hidden]` 必须**显式**压回 `display: none`。
+ *
+ * 浏览器对 `[hidden]` 的默认样式是 `display: none`，但它的优先级只是**元素类型选择器**
+ * 那一档；上面 `.ss-section-fields { display: flex }` 是类选择器，优先级更高，
+ * 于是 `hidden` 属性形同虚设——DOM 上 `body.hidden === true`、视觉上字段全在。
+ *
+ * 这个坑只在真机暴露：测试断言的是 `props.hidden === true`（属性确实设对了），
+ * 而截图里外观段明明是「折叠」态却列出全部 6 个字段。所以规则得补在这里，
+ * 而不是靠「记得把 hidden 加进 props」。
+ */
+'.ss-section-fields[hidden] {',
+'  display: none;',
+'}',
+
 '.ss-section-fieldsGrid {',
 '  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px;',
 '}',
