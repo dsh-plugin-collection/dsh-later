@@ -71,6 +71,12 @@
   「每行悬停都弹整段文本」——仍是官方气泡、500ms 延迟、portal 1100 层级，比原来的
   原生 title 好，但不是新版行为。
 
+### English
+
+- **Settings rows are grouped by purpose, and "Appearance" starts collapsed.** Ten fields used to sit in one "Display" section, so anyone tuning visuals had to scroll past three capacity fields and anyone tuning quotas had to skip six switches — both groups crossing fields that were not theirs. Only Appearance is collapsed, because it is a one-time visual preference; capacity and schedule windows are day-to-day operational settings and hiding them costs a click every time. The disclosure pattern is copied from `dsh-suggest-ghost`'s `appearanceOpen` rather than invented again.
+- **The schedule button can now sit on either side of the input toolbar** (`buttonPlacement`: `right` by default, or `left`). Right is the host's `conversation.input.right` slot, left joins the plus button and the permission/mode chips in `conversation.input.left`. **The default stays on the right**, so no existing user's layout changes; switching applies immediately without a page reload. Only two positions are offered: `conversation.input.activity` is a single slot that other plugins compete for, so it is unsuitable for a persistent button. Switching re-registers the slot entry rather than moving it with CSS — the two slots are distinct `renderSlot(...)` calls in the host's `InputBar`, so they have different DOM parents. Both slots exist across all 15 generations (verified per generation).
+- **Dock body hover hints now use the official Tooltip instead of the native `title`, and only show when the text is actually truncated.** The row used the browser's own box, whose delay and theme are not ours to control, while the other seven hover targets in the same dock already used the official `Tooltip`. It now goes through the official `onlyWhenClipped` prop, the same way the host gives long text a full-content hint. **Cross-generation cost**: `onlyWhenClipped` first appears in the 0.2.2 line (measured per generation: absent at or below `0.2.1-rc.*`, present from `0.2.2-alpha.2`). Older hosts silently ignore the key, so there every row pops the full text — still the official bubble, with its 500 ms delay and portal layering, but not the newer behaviour.
+
 ## 1.16.0 — 2026-12-09
 
 - **fix** **提醒的外观细节按官方 token 补齐：开关、悬浮卡、胶囊圆角**（#238–#244）。
