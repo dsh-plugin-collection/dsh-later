@@ -375,6 +375,33 @@ export const KERNEL_GENERATIONS = [
     id: '0.2.2-rc.5',
     sessionApi: 'own-events' as const,
   },
+  {
+    /**
+     * `0.3.0-rc.1` 代次（GitHub issue #14）：内核跨次版本号 0.2 → 0.3，中间夹着
+     * 0.2.3-alpha.1..4 与 0.3.0-alpha.1 一串破坏性变更。
+     *
+     * 与本插件相关的上游变化（逐条核对）：
+     * - **session 拆包**（0.2.3-alpha.3）：`@deepseek-ai/dsh-session` 不再是插件，
+     *   `ctx.sessions` 由 `dsh-session-store` 提供、数据层由 `dsh-session-data` 提供。
+     *   本插件对 `@deepseek-ai/dsh-session` 的引用**全是 `import type`**，且类型面里
+     *   `Session` / `SessionStore` 接口仍留在 `dsh-session` ⇒ 类型层零改动。
+     * - **Session 状态改由 `ctx.sessionData` 承载**（0.2.3-alpha.4）：`evaluateState` 等被删。
+     *   本插件**从未调用** `evaluateState`；投影注册走 `projection-registration.ts` 的
+     *   thenable 优先判定，alpha.2 起已兼容 `Promise<ProjectionHandle>`，本代沿用同一入口。
+     * - **`conversation.session.panel.indicator` 槽位删除**（0.2.3-alpha.3）：本插件不注册
+     *   该槽、不引用 `SessionPanelIndicatorOwnerProps`（grep 0 命中）。
+     * - **客户端 React 19**（0.2.3-alpha.2）：客户端本就以带参 `useRef<T>(…)` 书写、走共享
+     *   模块表，对 React 19 类型面无冲突（client 项目 tsc 通过）。
+     * - `dsh-schedule` 导出面在 0.2.2-rc.x → 0.3.0-rc.1 之间无新破坏：本插件依赖的
+     *   `resolveEveryOccurrence` / `renderReminderFraming` / `decodeScheduleRecord` 等仍在，
+     *   `schedule-compat.ts` 无需新增分支。
+     *
+     * 实证：`node scripts/verify-across-kernels.mjs --versions 0.3.0-rc.1 --steps
+     * mount,function,type,gate` 四面全绿（详见本次 PR 说明与 .verify 明细）。
+     */
+    id: '0.3.0-rc.1',
+    sessionApi: 'own-events' as const,
+  },
 ] as const;
 
 /**

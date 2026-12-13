@@ -38,6 +38,7 @@
 | `0.2.2-rc.3` | Supported (the `next` track of the kernel's three-track release; no new breaking change) | `dsh-later@dsh-0-2-2-rc-3` |
 | `0.2.2-rc.4` | Supported (`next` advanced to rc.4; zero runtime diff vs rc.3, covered via the `@next` channel) | — |
 | `0.2.2-rc.5` | Supported (`next` advanced once more; all 8 kernel-scoped packages are file-identical apart from versions, covered via the `@next` channel) | — |
+| `0.3.0-rc.1` | Supported (first rc of DSH 0.3.x; the session split / React 19 / projection-state moves were checked to be inert for this plugin; all four faces green in tests) | — |
 
 **Install channel** (follows the kernel's dist-tag):
 
@@ -51,7 +52,7 @@ Channel tags are derived by `npm run sync:tags` from the kernel's live dist-tags
 
 **Install handle**: a dist-tag pinned to one kernel generation, e.g. `npm i dsh-later@dsh-0-2-2-rc-3` gives the release verified on `0.2.2-rc.3`.
 
-The declaration lives in `package.json` under `engines.dsh`: `>=0.1.2-rc.1 <0.1.3-0 || >=0.1.5-rc.3 <0.1.6-0 || >=0.1.7-rc.1 <0.1.8-0 || >=0.2.0-rc.2 <0.2.1-0 || >=0.2.1-rc.2 <0.2.2-0 || >=0.2.2-alpha.2 <0.2.3-0`. Node `^22.19 || >=24`.
+The declaration lives in `package.json` under `engines.dsh`: `>=0.1.2-rc.1 <0.1.3-0 || >=0.1.5-rc.3 <0.1.6-0 || >=0.1.7-rc.1 <0.1.8-0 || >=0.2.0-rc.2 <0.2.1-0 || >=0.2.1-rc.2 <0.2.2-0 || >=0.2.2-alpha.2 <0.2.3-0 || >=0.3.0-rc.1 <0.3.1-0`. Node `^22.19 || >=24`.
 
 Two boundaries:
 
@@ -228,7 +229,7 @@ The sidebar hover card gains one status line ("3 scheduled reminder(s), next 15:
 
 ## Feature digest
 
-Set reminders for yourself inside DSH: three entry points (composer button, pending dock, `/later`), delivered server-side on time even with the page closed, shown as a "Reminder" rather than as your own words; a sidebar pixel clock shows status and next due time; the model can schedule on your behalf; works across 15 kernel generations with UI copy in 8 locales.
+Set reminders for yourself inside DSH: three entry points (composer button, pending dock, `/later`), delivered server-side on time even with the page closed, shown as a "Reminder" rather than as your own words; a sidebar pixel clock shows status and next due time; the model can schedule on your behalf; works across 16 kernel generations with UI copy in 8 locales.
 
 ## Feature overview
 
@@ -236,7 +237,7 @@ Set reminders for yourself inside DSH: three entry points (composer button, pend
 - **Pending dock**: the reminder list above the composer. Each row can be **cancelled**, **edited in place**, **paused / resumed** (for `after` timers), or **sent right now** (no waiting for the countdown, with delivery confirmation so nothing is lost silently).
 - **`/later` delayed send**: sends "what you're typing right now" later under your identity, attachments included (see [what's the difference](#reminders-vs-delayed-sends-whats-the-difference)).
 - **Sidebar status**: sessions with live reminders show a pixel clock (purple = scheduled · amber = within 5 min · red = overdue); hover reveals the task count and next due time, and "paused" when everything is paused.
-- **Works across kernel generations**: verified generation by generation from `0.1.2-rc.1` through `0.2.2-rc.5` — **15 generations**, with a real-GUI screenshot matrix; see [supported DSH kernels](#supported-dsh-kernels).
+- **Works across kernel generations**: verified generation by generation from `0.1.2-rc.1` through `0.3.0-rc.1` — **16 generations**, with a real-GUI screenshot matrix; see [supported DSH kernels](#supported-dsh-kernels).
 - **Fires with the page closed — both levels hold now**:
   - **Browser closed, server running**: reminders live server-side and arrive on time across devices.
   - **Server restarted, that session was never opened**: true now, but needs **plugin 1.12.1 or newer**. 1.12.0 carried a "wakes the session but never drives delivery" defect, so those reminders stayed silent at due time.

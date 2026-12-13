@@ -116,7 +116,7 @@ test('别的 tuple 上的预发布必须被拦住（这次收紧的实际内容�
     '0.1.7-alpha.1',   // alpha 低于 rc：同 tuple 的更早预发布也拦
     '0.2.0-rc.1',
     '0.2.3-alpha.1',   // 新 tuple：0.2.2-alpha.2 已入表，但上界照样拦到 0.2.3-0
-    '0.3.0-rc.1',
+    '0.3.0-alpha.1',   // 新 tuple：0.3.0-rc.1 已入表（DSH 0.3.x 支持），同 tuple 更早的预发布照样拦
   ];
   for (const version of rejected) {
     assert.equal(admitted(version, pkg.engines.dsh), false, `${version} 不该被判「支持」`);

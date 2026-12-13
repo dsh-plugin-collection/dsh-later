@@ -74,6 +74,16 @@
  */
 export const VERIFIED_ON = {
   /**
+   * 1.18.0：新增 DSH 0.3.x 支持（GitHub issue #14）。
+   *
+   * 在 v1.17.0 代码基础上，为 `0.3.0-rc.1` 补登记一代内核。`node scripts/verify-across-kernels.mjs
+   * --versions 0.3.0-rc.1 --steps mount,function,type,gate` 四面全绿：同源=same、投递
+   * `spliced=2 dispatch=Y`、已关闭会话同样、子会话不该投=Y、at 形状 5/5、type 换线 19 处两
+   * tsconfig 通过、gate 本代与最新均 pass。0.3.0 是新 tuple，旧 tarball 的 engines 覆盖不到，
+   * 故必须发新版，把 0.3 区间写进 engines / peer。
+   */
+  '1.18.0': ["0.1.2-rc.1","0.1.5-rc.3","0.1.7-rc.1","0.1.7-rc.2","0.2.0-rc.2","0.2.1-rc.2","0.2.1-rc.3","0.2.1-rc.4","0.2.2-alpha.2","0.2.2-alpha.3","0.2.2-rc.1","0.2.2-rc.2","0.2.2-rc.3","0.2.2-rc.4","0.2.2-rc.5","0.3.0-rc.1"],
+  /**
    * 1.15.0：当前发布版。
    *
    * 在 v1.15.0（`685af2b`）上跑 `npm run verify:kernels --steps mount,function,type,gate

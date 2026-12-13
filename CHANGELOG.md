@@ -4,6 +4,21 @@
 
 ## 未发布
 
+## 1.18.0 — 2026-12-13
+
+- **feat** **支持 DSH 0.3.x（首个 rc `0.3.0-rc.1`）。** 内核从 0.2 跨到 0.3，中间夹着
+  `0.2.3-alpha.1..4` 与 `0.3.0-alpha.1` 一串破坏性变更（session 拆包为 store/data 两层、
+  Session 状态改由 `ctx.sessionData` 承载、`conversation.session.panel.indicator` 槽位删除、
+  客户端运行时升到 React 19）。逐条核对后，本插件对 `dsh-session` 的引用**全是类型导入**、
+  从不调用被删的 `evaluateState`、不注册该槽位、客户端本就按 React 19 的类型面书写，故
+  **运行期无需改一行**；只需把 `0.3.0-rc.1` 补进兼容台账，`engines.dsh` 与 8 枚 peer 范围
+  便自动加出 `>=0.3.0-rc.1 <0.3.1-0` 一段。
+
+  跨内核回归（`node scripts/verify-across-kernels.mjs --versions 0.3.0-rc.1 --steps
+  mount,function,type,gate`）**四面全绿**：同源=same、投递 `spliced=2 dispatch=Y`、已关闭
+  会话同样、子会话(depth=1) 不该投=Y、`at` 形状 5/5、type 换线 19 处两 tsconfig 通过、
+  gate 本代与最新均 pass。详见 GitHub issue #14。
+
 ## 1.17.0 — 2026-12-11
 
 - **feat** **设置项按用途分段，「外观」默认折叠。**
