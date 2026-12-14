@@ -35,9 +35,10 @@ export const DEFAULT_BUTTON_PLACEMENT: ButtonPlacement = 'right';
  * `input.left` 在 `css.tools`、`input.right` 在 `css.trailing > css.standardControls`。
  * `order` / `flex-direction` 只能排同组内的次序，改不了 DOM 父节点。
  *
- * 两个插槽在 15 个代次里都存在（逐代实测：`dsh-client-ui-conversation` 的
+ * 两个插槽在 16 个代次里都存在（逐代实测：`dsh-client-ui-conversation` 的
  * `lib/client.js` 里 `conversation.input.left` / `.right` 各命中 2 次，0.1.2-rc.1
- * 至 0.2.3-alpha.3 全部为真），所以这一档**没有**跨代次降级问题——与
+ * 至 0.3.0-rc.1 全部为真；0.3.0-rc.1 是 2026-12-14 补测的），所以这一档**没有**
+ * 跨代次降级问题——与
  * `Tooltip` 的 `onlyWhenClipped` 那种「0.2.2 起才有」的 prop 不同。
  */
 export const BUTTON_PLACEMENT_SLOTS = {

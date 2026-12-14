@@ -1455,3 +1455,92 @@ UI 证据（四张图 + `matrix.html` / `matrix.json`）落在
 - 已支持代次的 mount / function 全量回归未重跑（本次改动是 type-only 导入路径，`lib/` 产物逐字节
   未变，`npm test` 1069 用例全过）；
 - UI 面只跑了 0.2.3-alpha.3 一代 + 上述对照，没有重跑 12 代全量矩阵。
+
+## `0.3.0-rc.1`：0.2.3 线整体改名后的换线适配（issue #255，2026-12-14）
+
+### 结论
+
+- **代码零适配，改的全是声明**：`engines.dsh` 与 8 个 `dsh-*` peer 各追加一条
+  `>=0.3.0-rc.1 <0.3.1-0`（由 `npm run sync:peers` 从代次台账推导，不手抄），
+  `KERNEL_GENERATIONS` 登记 `0.3.0-rc.1`（第 16 代），插件版本 1.17.0 → **1.18.0**。
+- **devDependencies 一并从 `0.2.2-rc.2` 升到 `0.3.0-rc.1`**（11 个包）。理由是内联：
+  `lib/client.js` 由 esbuild 把 devDependencies 那一份 client 原语包内联进产物，
+  「声明支持到末代、本仓却还编译在旧代上」的差异会以**本地绿、线上偏**的形式出现。
+  升级后重建，`lib/client.js` **逐字节未变**（`git diff --stat lib/client.js` 为空），
+  即两代之间本插件用到的那部分原语没有差异；host 侧只有 `lib/kernel-matrix.js` 与其 `.d.ts` 变了。
+- **这一条不能并给 1.17.0**：那一版的 `engines.dsh` 上界是 `<0.2.3-0`，在 `0.3.0-rc.1` 上
+  会被内核判不兼容而整块 disable——「代码零改动」不等于「那一版支持它」。
+
+### 内核侧的事实（对两棵已装好的版本树直接取证，不转抄 issue 叙述）
+
+| 取证 | 结果 |
+|---|---|
+| 主包 `dsh` 的 dependencies + peerDependencies | `0.2.2-rc.5` **91** 个包 → `0.3.0-rc.1` **99** 个 |
+| 新增的 10 个 | `dsh-timeline` / `dsh-session-persistence-sqlite` / `dsh-cua-mcp` / `dsh-read-aloud-bundle` / `dsh-session-auto-resume` / `dsh-client-ui-connectors` / `dsh-office-frame-forwarding-bundle` / `dsh-sdk-preset` / `dsh-latest-reminder` / `dsh-client-ui-exec-host` |
+| 移除的 2 个 | `dsh-personalized-recommendations` / `dsh-deepseek-chat-import` |
+| 这 12 个包名在 `src/` 里的命中数 | **逐个 grep 均 0** |
+| 删掉的子路径入口 | `dsh-session` 的 `./fork`·`./surface`·`./locale/*.json`、`dsh-llm`·`dsh-commands`·`dsh-jobs` 的 `./brand`、`dsh-tools` 的 `./presentation`；全仓 grep 零引用 |
+| 这些入口删的是不是能力 | 不是。`dsh-session` 的主入口 `lib/types/index.d.ts` 第 15 / 23-24 行仍 `export` `buildForkSeed` 与 surface 那一组 |
+| `SessionOrigin` | `0.2.2-rc.5` 的会话头是 `origin?: 'subagent'`；`0.3.0-rc.1` 是 `'subagent' \| 'side' \| 'rewind'`（`lib/types/types.d.ts:116`，`rewind` = 顶替源会话的回放子会话） |
+| Session 形状 | 仍 `ownEvents()` + `inheritedEventCount`（`lib/types/session.d.ts:27`），`sessionApi` 不变 |
+
+`SessionOrigin` 那一行是 issue 正文唯一说得不准的地方（正文写「0.3.0 沿用 `'subagent' | 'side'`」）。
+实测口径是**放宽**：0.2.2 线只有 `'subagent'`，本代多了 `side` 与 `rewind`。对本插件是好事——
+`isRootAgentShape`（`src/session-surface.ts:277`）的判据 `origin !== 'subagent' && depth === 0`
+于是把两者都判成 root：用户自己的旁挂会话、顶替源会话的回放子会话都该收到提醒。
+**无需改代码**，且本仓按 `unknown` 读 origin，联合变宽不产生类型面影响。
+
+### 五面实测（插件 1.18.0）
+
+| 面 | 命令 | 结论 |
+|---|---|---|
+| 单代四面 | `node scripts/verify-across-kernels.ts --versions 0.3.0-rc.1 --steps mount,function,type,gate` | 放开上界**前** RED（红因只有一处，见下）；放开后 **GREEN**：同源=same、投递 `spliced` dispatch=Y、已关闭会话同样、子会话(depth=1) 不该投=Y、`at` 形状 5/5、type 换线 19 处两个 tsconfig 通过、gate 本代与最新都 pass |
+| 全量四面 | `node scripts/verify-across-kernels.ts --steps mount,function,type,gate --no-install` | **绿 16 / 红 0 / 未判定 0**，明细 `.verify/across-kernels-2026-12-14T01-45-28-731Z.json` |
+| type | 含在上一行里（逐代换线跑两个 tsconfig） | 16 代全绿，每代都是「换线 19 处，两个 tsconfig 通过」 |
+| gate | 同上 | 14 代本代与最新语义都 `pass`；`0.1.2-rc.1` / `0.1.5-rc.3` 记 `absent`——那两代没有 `evaluatePluginCompatibility`，是内核的历史 |
+| UI | `PLAYWRIGHT_MODULE=… PLAYWRIGHT_CHROMIUM_PATH=… npm run verify:ui -- --versions 0.3.0-rc.1` | **通过**：按钮=Y、dock=1 行、面板=Y、badge=1（matched 15）、控制台错误=0 警告=0；四张真 GUI 截图在 `.verify/ui-255/`（会话临时产物） |
+| 回归 | `npm test` | 131 个文件、全绿（含 `support-surface` / `readme-facts` / `channel-tags` 三条矩阵护栏） |
+
+### 「被门禁挡住」与「运行时不兼容」在这套脚本里同形（#213 那条口径第二次用上）
+
+放开上界之前的那一轮 RED 里，`at 形状 0/5` 与 `装配失败：Cannot read properties of
+undefined (reading 'slice')` **都不是运行时不兼容的证据**：内核在加载前就按 `engines.dsh`
+拒绝了插件（日志原文 `Plugin dsh-later@1.17.0 is incompatible with dsh 0.3.0-rc.1`），
+插件行被 disable，于是 `/user-schedule-create` 这个命令根本不存在、命令回执为空，
+脚本随后在 `JSON.stringify(undefined).slice(...)` 上抛错。**声明被忠实执行**而已。
+放开上界后同一条命令四面全绿，即为对照。
+
+### ⚠️ `spliced=2`：本代多出来的一条 inbox 事件不是重复投递
+
+全量矩阵里只有 `0.3.0-rc.1` 报 `spliced=2`，其余 15 代都是 1。探针
+（`.verify/probe-spliced.ts`，会话临时件）把两条事件的原样打出来：**荷载逐字相同、
+插入消息的 `id` 也相同**，事件序列是
+
+```
+seq 6  agent/inbox/spliced  inserted=[提醒]        ← 到点投递
+seq 7  schedule/change      operation=dispatch
+seq 8  turn/start
+seq 9  agent/inbox/spliced  removedCount=1         ← 回合成开步、消费掉它
+seq 10 agent/inbox/spliced  inserted=[提醒]        ← 0.3.0 独有：退回队头
+seq 11 turn/end             reason=error
+```
+
+成因在 `dsh-agent-loop`：回合在开步之前就因错误结束时会调 `inbox.returnClaims()`，
+把已认领的那批消息放回 next-turn 队头。`returnClaims` 这个符号在 `0.2.2-rc.5` 的
+`dsh-agent-loop` 里**一个都没有**（`grep -c` = 0），`0.2.3-alpha.3` / `alpha.4` / `0.3.0-rc.1`
+三棵树上各有 2 处命中——也就是说它是 0.2.3 换线时进来的，与 #213 那轮在 0.2.3-alpha.3 上
+看到的 `spliced=2` 是同一件事。回归探针的会话没有 provider/model、回合一律 error，
+所以这条每代稳定出现；真实 GUI 里回合成开步，只有一条。
+
+**判据是 `> 0`，两种计数都算投出去**；但它值得写在这里，因为下一个看到「2 vs 1」的人
+只有两种反应：当成回归去查，或者当成「提醒重复了」去改——两种都错。
+
+### 尚未做的
+
+- `npm publish` 与 `npm run sync:tags --apply`：要等这一版并进 main 之后再做。
+  在 `0.3.0-rc.1` 登记之前 `sync:tags` 是**拒绝执行**的（`next` 通道指向的内核那一代
+  没有任何插件版本验证过），而它刻意不回退到 `latest`。
+- `alpha` 通道仍会是未判定：内核 `alpha` = `0.3.0-alpha.1`（12-11），它低于本代已验证的
+  `rc.1`，也不在新声明的范围里。要跟随得单独跑一遍那一代。
+- UI 面的**进仓证据**（`docs/media/ui-matrix/`）仍是 1.14.0 那一轮的全 15 代拼图，
+  本轮只跑了 `0.3.0-rc.1` 一代（截图落在会话临时目录）。
