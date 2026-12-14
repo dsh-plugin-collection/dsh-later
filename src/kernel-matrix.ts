@@ -411,6 +411,36 @@ export const KERNEL_GENERATIONS = [
     *  - `sessionApi` 仍 `own-events`：`ownEvents()` 与 `inheritedEventCount` 都还在
     *    （`lib/types/session.d.ts:27`）。
     *
+    * ## 0.2.2 → 0.3.0 之间的四处破坏性变更，逐条核过对本插件无影响
+    *
+    * 这四条是 GitHub 侧 issue #14 / PR #15（@Turroise）先提出来的，本仓复核后收进台账。
+    * 它们与上面那组「依赖面 / 子路径 / SessionOrigin」是**两个不同的问题**：那组答的是
+    * 「我们引用的东西还在吗」，这组答的是「上游改了的机制我们碰不碰」。两组都过，
+    * 「代码零适配」才不是运气。
+    *
+    *  - **session 拆包**（0.2.3-alpha.3 起）：`@deepseek-ai/dsh-session` **不再是插件**——
+    *    实测 `0.3.0-rc.1` 那棵树的 `dsh-session/lib/index.js` 里 `export const|function|default`
+    *    **0 命中**，只剩类型与纯函数；`ctx.sessions` 改由 `dsh-session-store` 提供、
+    *    数据层由 `dsh-session-data` 提供（后者的 `lib/types/data.d.ts:13` 声明
+    *    `sessionData: SessionDataService`）。本仓对 `dsh-session` 的 8 处引用**全是
+    *    `import type`**（`grep '^import ' | grep dsh-session | grep -v 'import type'` 为空），
+    *    而 `Session` / `SessionStore` 接口仍留在 `dsh-session` 的主入口 ⇒ 类型层零改动。
+    *  - **Session 状态改由 `ctx.sessionData` 承载**（0.2.3-alpha.4）：`evaluateState` 等被删。
+    *    本仓**从不调用**它（`grep -rn evaluateState src/` 0 命中）；投影注册走
+    *    `projection-registration.ts` 的 thenable 优先判定，alpha.2 起就兼容
+    *    `Promise<ProjectionHandle>`，本代沿用同一入口。
+    *  - **`conversation.session.panel.indicator` 槽位删除**（0.2.3-alpha.3）：本仓不注册该槽、
+    *    不引用 `SessionPanelIndicatorOwnerProps`（`src/` 0 命中；该符号在 `0.3.0-rc.1` 树里
+    *    只出现在 `docs/upgrade-guide/v0.2.3-alpha.3/session-panel-indicator-removed/` 那两篇
+    *    升级指南里——正好是这条变更的书面证据）。
+    *  - **客户端运行时升 React 19**（0.2.3-alpha.2）：本仓客户端本就以带参 `useRef<T>(…)`
+    *    书写，`@types/react` 也已是 `^19.2.18`，client 项目 tsc 通过。
+    *
+    * 另核一条**没有**新破坏：`dsh-schedule` 的导出面在 `0.2.2-rc.x` → `0.3.0-rc.1` 之间对本仓
+    * 用到的符号（`resolveEveryOccurrence` / `renderReminderFraming` / `decodeScheduleRecord` /
+    * `createAtScheduleRecord` / `createAfterScheduleRecord`）逐个仍在，`schedule-compat.ts`
+    * 无需新增分支。
+    *
     * 实证（`node scripts/verify-across-kernels.ts --versions 0.3.0-rc.1 --steps mount,function,type,gate`）：
     * 放开上界**之前**是 RED，且红因只有一处——门禁把插件行 disable（`/user-schedule-create`
     * 因此不存在、命令回执为空），gate 面本代与最新语义双双 `reject`；放开上界后同一条命令
