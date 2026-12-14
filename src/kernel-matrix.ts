@@ -375,6 +375,62 @@ export const KERNEL_GENERATIONS = [
     id: '0.2.2-rc.5',
     sessionApi: 'own-events' as const,
   },
+  {
+   /**
+    * `0.3.0-rc.1` 代次：**0.2.3 线整体改名后的换线代**（issue #255）。
+    *
+    * 上游把只发了 4 个 alpha（alpha.1~alpha.4，11-22 → 12-05）的 `0.2.3` 线整体跳过、
+    * 直接改叫 `0.3.0`：`alpha` = `0.3.0-alpha.1`（12-11）、`next` = `0.3.0-rc.1`（12-12），
+    * 而 `latest` 仍停在 `0.2.2-rc.5`（11-18 起冻结）。本仓的上界 `<0.2.3-0` 于是
+    * **同时挡住 0.2.3 与 0.3.0 两条线**：实测本代 gate 面判 `reject`，内核把插件行直接
+    * disable（日志原文 `Plugin dsh-later@1.17.0 is incompatible with dsh 0.3.0-rc.1`），
+    * 用户侧表现为**插件整块消失**，而不是少一个功能。这一代要做的正是放开那个上界。
+    *
+    * ## 代码零适配，逐项核过（不是"跑起来没报错"）
+    *
+    *  - **依赖面变宽但没变名**：主包 `dsh` 的 dependencies + peerDependencies
+    *    从 91 个包变成 99 个。新增 10 个（`dsh-timeline` / `dsh-session-persistence-sqlite` /
+    *    `dsh-cua-mcp` / `dsh-read-aloud-bundle` / `dsh-session-auto-resume` /
+    *    `dsh-client-ui-connectors` / `dsh-office-frame-forwarding-bundle` / `dsh-sdk-preset` /
+    *    `dsh-latest-reminder` / `dsh-client-ui-exec-host`），移除 2 个
+    *    （`dsh-personalized-recommendations` / `dsh-deepseek-chat-import`）。
+    *    这 12 个包名在 `src/` 里**逐个 grep 均 0 命中**——新包不是我们的依赖，旧包的删除也没删到谁。
+    *  - **删掉的 6 个子路径入口本仓都没用**：`dsh-session` 的 `./fork`·`./surface`、
+    *    `dsh-llm`·`dsh-commands`·`dsh-jobs` 的 `./brand`、`dsh-tools` 的 `./presentation`
+    *    （另有 `dsh-session` 的 `./locale/*.json`）。全仓 grep 零引用：`dsh-tools/presentation`
+    *    已由 #214 改走主入口，`dsh-session/surface` 由 #240 修掉。**文件本身还在、主入口仍
+    *    re-export 同名符号**（实测 `dsh-session` 的 `lib/types/index.d.ts` 第 15 / 23-24 行仍导出
+    *    `buildForkSeed` 与 surface 那一组），所以删的是入口、不是能力。
+    *  - **`SessionOrigin` 是放宽而不是沿用**（issue 正文写的是"沿用 `'subagent' | 'side'`"，
+    *    实测口径要更准）：`0.2.2-rc.5` 的会话头写的是 `origin?: 'subagent'`，本代是
+    *    `'subagent' | 'side' | 'rewind'`（`lib/types/types.d.ts:116`，`rewind` = 顶替源会话的
+    *    回放子会话）。`isRootAgentShape`（`src/session-surface.ts:277`）的判据是
+    *    `origin !== 'subagent' && depth === 0`，于是 `side`（用户自己在用的旁挂会话）与
+    *    `rewind` 都判 root ⇒ 会收到定时消息，语义正确**无需改**；本仓按 `unknown` 读 origin，
+    *    联合变宽不产生类型面影响（type 面实测两个 tsconfig 均 0 条）。
+    *  - `sessionApi` 仍 `own-events`：`ownEvents()` 与 `inheritedEventCount` 都还在
+    *    （`lib/types/session.d.ts:27`）。
+    *
+    * 实证（`node scripts/verify-across-kernels.ts --versions 0.3.0-rc.1 --steps mount,function,type,gate`）：
+    * 放开上界**之前**是 RED，且红因只有一处——门禁把插件行 disable（`/user-schedule-create`
+    * 因此不存在、命令回执为空），gate 面本代与最新语义双双 `reject`；放开上界后同一条命令
+    * **四面全绿**：同源=same、投递 `spliced` dispatch=Y、已关闭会话同样、子会话(depth=1)
+    * 不该投=Y、`at` 形状 5/5、type 换线 19 处两个 tsconfig 通过、gate 本代与最新都 pass。
+    * 全量 16 代同轮重跑：**绿 16 / 红 0 / 未判定 0**
+    * （`.verify/across-kernels-2026-12-14T01-45-28-731Z.json`）。
+    * UI 面 `npm run verify:ui -- --versions 0.3.0-rc.1`：按钮=Y、dock=1 行、面板=Y、badge=1、
+    * 错误=0 警告=0（真 GUI 实例）。
+    *
+    * ⚠️ **本代报 `spliced=2`，其余 15 代都是 1——这不是投了两次。** 第二条来自
+    * `dsh-agent-loop` 的 `returnClaims()`：回合在开步之前就因错误结束、内核把已认领的那条
+    * 消息退回 next-turn 队头，两条 `agent/inbox/spliced` 的荷载逐字相同、消息 `id` 也相同。
+    * 0.2.2 线没有这个符号（整套 claim/queues 机制是 0.3.0 才有的）。回归探针的会话没有
+    * provider/model、回合一律 error，所以它每代稳定出现；真实 GUI 里回合成开步，只有一条。
+    * 判据是 `> 0`，两种计数都算投出去——但**别把它当成回归**，也别把它当成"提醒重复了"。
+    */
+   id: '0.3.0-rc.1',
+   sessionApi: 'own-events' as const,
+  },
 ] as const;
 
 /**

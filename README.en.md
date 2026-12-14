@@ -38,6 +38,7 @@
 | `0.2.2-rc.3` | Supported (the `next` track of the kernel's three-track release; no new breaking change) | `dsh-later@dsh-0-2-2-rc-3` |
 | `0.2.2-rc.4` | Supported (`next` advanced to rc.4; zero runtime diff vs rc.3, covered via the `@next` channel) | — |
 | `0.2.2-rc.5` | Supported (`next` advanced once more; all 8 kernel-scoped packages are file-identical apart from versions, covered via the `@next` channel) | — |
+| `0.3.0-rc.1` | Supported (**the renumbered successor of the `0.2.3` line**; zero code adaptation, the ceiling simply moves — see [the note below](#why-030-deserves-its-own-note)) | — |
 
 **Install channel** (follows the kernel's dist-tag):
 
@@ -51,12 +52,29 @@ Channel tags are derived by `npm run sync:tags` from the kernel's live dist-tags
 
 **Install handle**: a dist-tag pinned to one kernel generation, e.g. `npm i dsh-later@dsh-0-2-2-rc-3` gives the release verified on `0.2.2-rc.3`.
 
-The declaration lives in `package.json` under `engines.dsh`: `>=0.1.2-rc.1 <0.1.3-0 || >=0.1.5-rc.3 <0.1.6-0 || >=0.1.7-rc.1 <0.1.8-0 || >=0.2.0-rc.2 <0.2.1-0 || >=0.2.1-rc.2 <0.2.2-0 || >=0.2.2-alpha.2 <0.2.3-0`. Node `^22.19 || >=24`.
+The declaration lives in `package.json` under `engines.dsh`: `>=0.1.2-rc.1 <0.1.3-0 || >=0.1.5-rc.3 <0.1.6-0 || >=0.1.7-rc.1 <0.1.8-0 || >=0.2.0-rc.2 <0.2.1-0 || >=0.2.1-rc.2 <0.2.2-0 || >=0.2.2-alpha.2 <0.2.3-0 || >=0.3.0-rc.1 <0.3.1-0`. Node `^22.19 || >=24`.
 
 Two boundaries:
 
 - **`0.1.1-rc.2` is not supported.** Its dependency line cannot be installed at all (`@deepseek-ai/dsh-util-workspace-path@0.1.1-rc.2` was never published), so no tool can produce a verdict.
 - **`0.1.5` is verified as `rc.3`, not `rc.1`.** `dsh@0.1.5-rc.1` depends on `^0.1.5-rc.1`, so a default install resolves the whole plugin line to `rc.3`. **What you actually get is a uniform `rc.3`**, so that is the only shape we verify.
+
+### Why 0.3.0 deserves its own note
+
+Upstream skipped the whole `0.2.3` line — four alphas between 11-22 and 12-05 — and renamed it
+`0.3.0` (`next` = `0.3.0-rc.1`, while `latest` is still `0.2.2-rc.5`). This plugin's old ceiling
+`<0.2.3-0` blocked both lines at once, and the kernel's version gate is a **hard skip**: on
+`0.3.0-rc.1` the plugin row is disabled outright, so users saw the schedule button and the dock
+disappear overnight instead of getting a readable error. 1.18.0 appends `>=0.3.0-rc.1 <0.3.1-0`.
+
+**This generation needs zero code adaptation**: the host package's dependency set grew from 91 to
+99 packages (10 added, 2 removed — none of those 12 names appears anywhere in `src/`), the six
+dropped subpath exports are unreferenced here, and the Session shape is unchanged. The one
+semantic change is `SessionOrigin` widening from `'subagent'` to
+`'subagent' | 'side' | 'rewind'`, and this plugin's `origin !== 'subagent' && depth === 0` test
+already classifies both new values as root — which is right, since a user's own side conversation
+and a rewind child that takes its source's place should both receive reminders. Per-generation
+evidence is in [`docs/verification.md`](./docs/verification.md).
 
 Old kernels come with four visible degradations. Nothing is lost, but the looks and the wording change.
 
@@ -236,7 +254,7 @@ Set reminders for yourself inside DSH: three entry points (composer button, pend
 - **Pending dock**: the reminder list above the composer. Each row can be **cancelled**, **edited in place**, **paused / resumed** (for `after` timers), or **sent right now** (no waiting for the countdown, with delivery confirmation so nothing is lost silently).
 - **`/later` delayed send**: sends "what you're typing right now" later under your identity, attachments included (see [what's the difference](#reminders-vs-delayed-sends-whats-the-difference)).
 - **Sidebar status**: sessions with live reminders show a pixel clock (purple = scheduled · amber = within 5 min · red = overdue); hover reveals the task count and next due time, and "paused" when everything is paused.
-- **Works across kernel generations**: verified generation by generation from `0.1.2-rc.1` through `0.2.2-rc.5` — **15 generations**, with a real-GUI screenshot matrix; see [supported DSH kernels](#supported-dsh-kernels).
+- **Works across kernel generations**: verified generation by generation from `0.1.2-rc.1` through `0.3.0-rc.1` — **16 generations**, with a real-GUI screenshot matrix; see [supported DSH kernels](#supported-dsh-kernels).
 - **Fires with the page closed — both levels hold now**:
   - **Browser closed, server running**: reminders live server-side and arrive on time across devices.
   - **Server restarted, that session was never opened**: true now, but needs **plugin 1.12.1 or newer**. 1.12.0 carried a "wakes the session but never drives delivery" defect, so those reminders stayed silent at due time.

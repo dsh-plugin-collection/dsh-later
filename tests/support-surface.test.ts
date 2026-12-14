@@ -116,7 +116,10 @@ test('别的 tuple 上的预发布必须被拦住（这次收紧的实际内容�
     '0.1.7-alpha.1',   // alpha 低于 rc：同 tuple 的更早预发布也拦
     '0.2.0-rc.1',
     '0.2.3-alpha.1',   // 新 tuple：0.2.2-alpha.2 已入表，但上界照样拦到 0.2.3-0
-    '0.3.0-rc.1',
+    // `0.3.0-rc.1` 曾在这一列里（issue #255 之前）：那时 0.3.0 整条线都在上界之外。
+    // 它入表后移到下面那条「同 tuple 放行」的用例里，这里补上**同 tuple 更早的预发布**——
+    // 入表的是 rc.1，alpha.1 低于它，照样拦。拦的不是 tuple，是"没验过的那一代"。
+    '0.3.0-alpha.1',
   ];
   for (const version of rejected) {
     assert.equal(admitted(version, pkg.engines.dsh), false, `${version} 不该被判「支持」`);
@@ -128,7 +131,9 @@ test('同 tuple 向后放行是**契约**而非漏洞（range 写不出白名单
   // 作为「同 tuple 更晚的版本也会被放行」的例子：放行靠的是 range 的区间语义，不是把它们
   // 塞进 engines 字符串。
   // 0.2.2-alpha.3 / 0.2.2 也是同一段：alpha.2 入表后，同 tuple 更晚的预发布与该段正式版一并放行。
-  for (const version of ['0.2.1-rc.3', '0.2.1-rc.4', '0.1.7-rc.3', '0.2.0-rc.3', '0.2.2-alpha.3', '0.2.2']) {
+  // 0.3.0 同理（issue #255）：入表的是 `0.3.0-rc.1`，于是同 tuple 更晚的 rc.2 与该段正式版
+  // 一并放行——**它们此刻都还没发布**，放行靠的正是区间语义，而不是有人去补一行声明。
+  for (const version of ['0.2.1-rc.3', '0.2.1-rc.4', '0.1.7-rc.3', '0.2.0-rc.3', '0.2.2-alpha.3', '0.2.2', '0.3.0-rc.2', '0.3.0']) {
     assert.equal(admitted(version, pkg.engines.dsh), true, `${version} 应随同 tuple 向后放行`);
   }
   // 各 tuple 的正式版同样放行——这是 range 语法的固有结果。

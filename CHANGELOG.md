@@ -4,6 +4,53 @@
 
 ## 未发布
 
+## 1.18.0 — 2026-12-14
+
+- **feat** **跟上内核 0.3.0 线：上界从 `<0.2.3-0` 放开，换线不再让插件整块消失。**
+
+  内核把只发了 4 个 alpha（11-22 → 12-05）的 `0.2.3` 线**整体跳过、直接改叫 `0.3.0`**：
+  `alpha` = `0.3.0-alpha.1`（12-11）、`next` = `0.3.0-rc.1`（12-12），而 `latest`
+  仍停在 `0.2.2-rc.5`（11-18 起冻结）。本仓 `engines.dsh` 的尾条款是
+  `>=0.2.2-alpha.2 <0.2.3-0`，那个上界**同时挡住 0.2.3 与 0.3.0 两条线**。
+
+  后果不是"少一个功能"而是**插件整块消失**：内核的 `evaluatePluginCompatibility`
+  是硬 skip 而不是警告。实测在 `0.3.0-rc.1` 上插件行被直接 disable，内核日志原文
+  `Plugin dsh-later@1.17.0 is incompatible with dsh 0.3.0-rc.1`——用户看到的是一夜之间
+  定时按钮与 dock 都没了，而不是一条能读的报错。
+
+  现在声明追加一条 `>=0.3.0-rc.1 <0.3.1-0`（`engines.dsh` 与 8 个 `dsh-*` peer 同步），
+  代次台账登记 `0.3.0-rc.1`，共 **16 代**。本地 devDependencies 一并从 `0.2.2-rc.2`
+  升到 `0.3.0-rc.1`：`lib/client.js` 里内联的是 dev 那一份 client 原语包，声明支持到
+  末代而本仓还编译在旧代上，差异会以「本地绿、线上偏」的形式出现。
+
+  **代码零适配**，逐项核过而不是"跑起来没报错"：
+
+  | 核过什么 | 结论 |
+  |---|---|
+  | 主包 `dsh` 的依赖面 | 91 → 99 个包：新增 10 个、移除 2 个，12 个包名在 `src/` 里逐个 grep **均 0 命中** |
+  | 删掉的 6 个子路径入口 | `dsh-session/fork`·`surface`、`dsh-llm`·`dsh-commands`·`dsh-jobs` 的 `brand`、`dsh-tools/presentation`：全仓零引用，且**主入口仍 re-export 同名符号**——删的是入口不是能力 |
+  | `SessionOrigin` | **是放宽不是沿用**：`0.2.2-rc.5` 的会话头是 `origin?: 'subagent'`，本代是 `'subagent' \| 'side' \| 'rewind'`。本仓判据 `origin !== 'subagent' && depth === 0` 于是把 `side`（用户自己的旁挂会话）与 `rewind`（顶替源会话的回放子会话）都判 root ⇒ 收得到提醒，语义正确无需改 |
+  | Session 形状 | 仍 `ownEvents()` + `inheritedEventCount`，`sessionApi` 不变 |
+
+  实测（`--versions 0.3.0-rc.1 --steps mount,function,type,gate`）：放开上界**之前**是红，
+  且红因只有一处（门禁 disable 插件行 ⇒ `/user-schedule-create` 不存在）；放开之后
+  同源=same、投递 `spliced` dispatch=Y、已关闭会话同样、子会话(depth=1) 不该投=Y、
+  `at` 形状 5/5、type 换线 19 处两个 tsconfig 通过、gate 本代与最新语义都 pass。
+  全量 **16 代同轮重跑：绿 16 / 红 0 / 未判定 0**。UI 面
+  `verify:ui -- --versions 0.3.0-rc.1`：按钮=Y、dock=1 行、面板=Y、badge=1、
+  错误=0 警告=0（真 GUI 截图，来源 real-gui）。
+
+  ⚠️ 有一处**不是回归**的计数差别，记下来免得下次被当成坏了：0.3.0 上到点投递会多出
+  第二条 `agent/inbox/spliced`（`spliced=2`，其余 15 代都是 1）。第二条来自
+  `dsh-agent-loop` 的 `returnClaims()`——**回合在开步之前就因错误结束**时，内核把已认领
+  的那条消息退回 next-turn 队头，两条事件的荷载逐字相同、消息 `id` 也相同。0.2.2 线
+  根本没有这个符号（整套 claim/queues 机制是 0.3.0 才有的）。回归脚本的探针会话没有
+  provider/model、回合一律 error，所以它每代稳定出现；真实 GUI 里回合成开步，只有一条。
+
+### English
+
+- **The kernel's 0.3.0 line is now supported: the `engines.dsh` ceiling moves off `<0.2.3-0`, so the renumbered line no longer drops the plugin entirely.** Upstream skipped the whole `0.2.3` line (four alphas between 11-22 and 12-05) and renamed it `0.3.0`: `alpha` = `0.3.0-alpha.1` (12-11), `next` = `0.3.0-rc.1` (12-12), while `latest` stays on `0.2.2-rc.5`. This plugin's ceiling `>=0.2.2-alpha.2 <0.2.3-0` blocked **both** lines at once. The kernel's `evaluatePluginCompatibility` is a hard skip, not a warning, so the symptom was the plugin vanishing overnight — measured on `0.3.0-rc.1`, the plugin row is disabled outright (`Plugin dsh-later@1.17.0 is incompatible with dsh 0.3.0-rc.1`). Declarations now append `>=0.3.0-rc.1 <0.3.1-0` (engines plus all eight `dsh-*` peers), the generation ledger registers `0.3.0-rc.1` (**16 generations**), and local devDependencies move from `0.2.2-rc.2` to `0.3.0-rc.1` — `lib/client.js` inlines the dev copy of the client primitives, so claiming support up to the newest generation while still compiling against an older one shows up as "green locally, off in production". **Zero code adaptation**, checked item by item: the host package's dependency set grew 91 → 99 (10 added, 2 removed) and none of those 12 names appears anywhere in `src/`; the six dropped subpath exports are unreferenced here and still re-exported from the main entry; `SessionOrigin` widened from `'subagent'` to `'subagent' | 'side' | 'rewind'`, and the existing `origin !== 'subagent' && depth === 0` test classifies both new values as root, which is the behaviour we want; the Session shape is unchanged. Four faces green on `0.3.0-rc.1`, and a full re-run across all **16** generations came back 16 green / 0 red / 0 undetermined; the UI face passes on the real GUI (button present, one dock row, panel opens, sidebar badge, zero console errors). One count difference worth recording so nobody reads it as a regression: on 0.3.0 a delivered reminder produces a **second** `agent/inbox/spliced` event. It comes from `dsh-agent-loop`'s `returnClaims()`, which returns the claimed inbox batch when a turn ends before opening a step — a mechanism that does not exist at all in the 0.2.2 line. The regression probe's agent has no provider/model, so its turn always errors and the event appears every run; in a real GUI the turn opens a step and only one event is written.
+
 ## 1.17.0 — 2026-12-11
 
 - **feat** **设置项按用途分段，「外观」默认折叠。**

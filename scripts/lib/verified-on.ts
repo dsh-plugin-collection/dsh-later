@@ -74,6 +74,28 @@
  */
 export const VERIFIED_ON = {
   /**
+   * 1.18.0：当前发布版（issue #255 的 0.3.0 换线适配）。
+   *
+   * 2026-12-14 实跑四面全量：`node scripts/verify-across-kernels.ts --steps
+   * mount,function,type,gate --no-install` → **绿 16 / 红 0 / 未判定 0**，明细
+   * `.verify/across-kernels-2026-12-14T01-45-28-731Z.json`。逐代均 `spliced≥1 dispatch=Y`、
+   * 已关闭会话同样、子会话(depth=1) 不该投=Y、`at` 形状 5/5、type 换线 19 处两个 tsconfig 通过、
+   * gate 本代与最新语义都 pass（`0.1.2-rc.1` / `0.1.5-rc.3` 两代没有
+   * `evaluatePluginCompatibility`，记 `absent`，是内核的历史而不是本插件的缺陷）。
+   *
+   * ⚠️ 只有 `0.3.0-rc.1` 这一代报 `spliced=2`，其余 15 代都是 1。**那不是投了两次**：
+   * 第二条来自 `dsh-agent-loop` 的 `returnClaims()`（回合在开步前就 error 结束时把已认领的
+   * 消息退回队头），0.2.2 线没有这个机制。回归探针的会话没有 provider/model、回合一律 error，
+   * 所以它每代稳定出现。判据是 `> 0`，两种计数都算投出去。
+   *
+   * UI 面另有 `npm run verify:ui -- --versions 0.3.0-rc.1`：按钮=Y、dock=1 行、面板=Y、
+   * badge=1、错误=0 警告=0（真 GUI 实例，来源 real-gui）。
+   *
+   * ⚠️ 这一行**不能**并给 1.17.0：那一版的 `engines.dsh` 上界是 `<0.2.3-0`，在
+   * `0.3.0-rc.1` 上会被内核判不兼容而整块 disable——"代码零改动"不等于"那一版支持它"。
+   */
+  '1.18.0': ["0.1.2-rc.1","0.1.5-rc.3","0.1.7-rc.1","0.1.7-rc.2","0.2.0-rc.2","0.2.1-rc.2","0.2.1-rc.3","0.2.1-rc.4","0.2.2-alpha.2","0.2.2-alpha.3","0.2.2-rc.1","0.2.2-rc.2","0.2.2-rc.3","0.2.2-rc.4","0.2.2-rc.5","0.3.0-rc.1"],
+  /**
    * 1.15.0：当前发布版。
    *
    * 在 v1.15.0（`685af2b`）上跑 `npm run verify:kernels --steps mount,function,type,gate

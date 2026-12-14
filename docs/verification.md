@@ -1455,3 +1455,125 @@ UI 证据（四张图 + `matrix.html` / `matrix.json`）落在
 - 已支持代次的 mount / function 全量回归未重跑（本次改动是 type-only 导入路径，`lib/` 产物逐字节
   未变，`npm test` 1069 用例全过）；
 - UI 面只跑了 0.2.3-alpha.3 一代 + 上述对照，没有重跑 12 代全量矩阵。
+
+## `0.3.0-rc.1`：0.2.3 线整体改名后的换线适配（issue #255，2026-12-14）
+
+### 结论
+
+- **代码零适配，改的全是声明**：`engines.dsh` 与 8 个 `dsh-*` peer 各追加一条
+  `>=0.3.0-rc.1 <0.3.1-0`（由 `npm run sync:peers` 从代次台账推导，不手抄），
+  `KERNEL_GENERATIONS` 登记 `0.3.0-rc.1`（第 16 代），插件版本 1.17.0 → **1.18.0**。
+- **devDependencies 一并从 `0.2.2-rc.2` 升到 `0.3.0-rc.1`**（11 个包）。理由是内联：
+  `lib/client.js` 由 esbuild 把 devDependencies 那一份 client 原语包内联进产物，
+  「声明支持到末代、本仓却还编译在旧代上」的差异会以**本地绿、线上偏**的形式出现。
+  升级后重建，`lib/client.js` **逐字节未变**（`git diff --stat lib/client.js` 为空），
+  即两代之间本插件用到的那部分原语没有差异；host 侧只有 `lib/kernel-matrix.js` 与其 `.d.ts` 变了。
+- **这一条不能并给 1.17.0**：那一版的 `engines.dsh` 上界是 `<0.2.3-0`，在 `0.3.0-rc.1` 上
+  会被内核判不兼容而整块 disable——「代码零改动」不等于「那一版支持它」。
+
+### 内核侧的事实（对两棵已装好的版本树直接取证，不转抄 issue 叙述）
+
+| 取证 | 结果 |
+|---|---|
+| 主包 `dsh` 的 dependencies + peerDependencies | `0.2.2-rc.5` **91** 个包 → `0.3.0-rc.1` **99** 个 |
+| 新增的 10 个 | `dsh-timeline` / `dsh-session-persistence-sqlite` / `dsh-cua-mcp` / `dsh-read-aloud-bundle` / `dsh-session-auto-resume` / `dsh-client-ui-connectors` / `dsh-office-frame-forwarding-bundle` / `dsh-sdk-preset` / `dsh-latest-reminder` / `dsh-client-ui-exec-host` |
+| 移除的 2 个 | `dsh-personalized-recommendations` / `dsh-deepseek-chat-import` |
+| 这 12 个包名在 `src/` 里的命中数 | **逐个 grep 均 0** |
+| 删掉的子路径入口 | `dsh-session` 的 `./fork`·`./surface`·`./locale/*.json`、`dsh-llm`·`dsh-commands`·`dsh-jobs` 的 `./brand`、`dsh-tools` 的 `./presentation`；全仓 grep 零引用 |
+| 这些入口删的是不是能力 | 不是。`dsh-session` 的主入口 `lib/types/index.d.ts` 第 15 / 23-24 行仍 `export` `buildForkSeed` 与 surface 那一组 |
+| `SessionOrigin` | `0.2.2-rc.5` 的会话头是 `origin?: 'subagent'`；`0.3.0-rc.1` 是 `'subagent' \| 'side' \| 'rewind'`（`lib/types/types.d.ts:116`，`rewind` = 顶替源会话的回放子会话） |
+| Session 形状 | 仍 `ownEvents()` + `inheritedEventCount`（`lib/types/session.d.ts:27`），`sessionApi` 不变 |
+
+`SessionOrigin` 那一行是 issue 正文唯一说得不准的地方（正文写「0.3.0 沿用 `'subagent' | 'side'`」）。
+实测口径是**放宽**：0.2.2 线只有 `'subagent'`，本代多了 `side` 与 `rewind`。对本插件是好事——
+`isRootAgentShape`（`src/session-surface.ts:277`）的判据 `origin !== 'subagent' && depth === 0`
+于是把两者都判成 root：用户自己的旁挂会话、顶替源会话的回放子会话都该收到提醒。
+**无需改代码**，且本仓按 `unknown` 读 origin，联合变宽不产生类型面影响。
+
+### 五面实测（插件 1.18.0）
+
+| 面 | 命令 | 结论 |
+|---|---|---|
+| 单代四面 | `node scripts/verify-across-kernels.ts --versions 0.3.0-rc.1 --steps mount,function,type,gate` | 放开上界**前** RED（红因只有一处，见下）；放开后 **GREEN**：同源=same、投递 `spliced` dispatch=Y、已关闭会话同样、子会话(depth=1) 不该投=Y、`at` 形状 5/5、type 换线 19 处两个 tsconfig 通过、gate 本代与最新都 pass |
+| 全量四面 | `node scripts/verify-across-kernels.ts --steps mount,function,type,gate --no-install` | **绿 16 / 红 0 / 未判定 0**，明细 `.verify/across-kernels-2026-12-14T01-45-28-731Z.json` |
+| type | 含在上一行里（逐代换线跑两个 tsconfig） | 16 代全绿，每代都是「换线 19 处，两个 tsconfig 通过」 |
+| gate | 同上 | 14 代本代与最新语义都 `pass`；`0.1.2-rc.1` / `0.1.5-rc.3` 记 `absent`——那两代没有 `evaluatePluginCompatibility`，是内核的历史 |
+| UI（本代） | `PLAYWRIGHT_MODULE=… PLAYWRIGHT_CHROMIUM_PATH=… npm run verify:ui -- --versions 0.3.0-rc.1` | **通过**：按钮=Y、dock=1 行、面板=Y、badge=1（matched 15）、控制台错误=0 警告=0 |
+| UI（全量） | 同上加 `--evidence docs/media/ui-matrix`（16 代） | **15/16 通过**；进仓证据已刷新（`pluginVersion 1.18.0 / commit 3b5c42b`）。唯一不通过的是 `0.1.2-rc.1`，见下面那一节 |
+| 回归 | `npm test` | 131 个文件、全绿（含 `support-surface` / `readme-facts` / `channel-tags` 三条矩阵护栏） |
+
+### 「被门禁挡住」与「运行时不兼容」在这套脚本里同形（#213 那条口径第二次用上）
+
+放开上界之前的那一轮 RED 里，`at 形状 0/5` 与 `装配失败：Cannot read properties of
+undefined (reading 'slice')` **都不是运行时不兼容的证据**：内核在加载前就按 `engines.dsh`
+拒绝了插件（日志原文 `Plugin dsh-later@1.17.0 is incompatible with dsh 0.3.0-rc.1`），
+插件行被 disable，于是 `/user-schedule-create` 这个命令根本不存在、命令回执为空，
+脚本随后在 `JSON.stringify(undefined).slice(...)` 上抛错。**声明被忠实执行**而已。
+放开上界后同一条命令四面全绿，即为对照。
+
+### ⚠️ `spliced=2`：本代多出来的一条 inbox 事件不是重复投递
+
+全量矩阵里只有 `0.3.0-rc.1` 报 `spliced=2`，其余 15 代都是 1。探针
+（`.verify/probe-spliced.ts`，会话临时件）把两条事件的原样打出来：**荷载逐字相同、
+插入消息的 `id` 也相同**，事件序列是
+
+```
+seq 6  agent/inbox/spliced  inserted=[提醒]        ← 到点投递
+seq 7  schedule/change      operation=dispatch
+seq 8  turn/start
+seq 9  agent/inbox/spliced  removedCount=1         ← 回合成开步、消费掉它
+seq 10 agent/inbox/spliced  inserted=[提醒]        ← 0.3.0 独有：退回队头
+seq 11 turn/end             reason=error
+```
+
+成因在 `dsh-agent-loop`：回合在开步之前就因错误结束时会调 `inbox.returnClaims()`，
+把已认领的那批消息放回 next-turn 队头。`returnClaims` 这个符号在 `0.2.2-rc.5` 的
+`dsh-agent-loop` 里**一个都没有**（`grep -c` = 0），`0.2.3-alpha.3` / `alpha.4` / `0.3.0-rc.1`
+三棵树上各有 2 处命中——也就是说它是 0.2.3 换线时进来的，与 #213 那轮在 0.2.3-alpha.3 上
+看到的 `spliced=2` 是同一件事。回归探针的会话没有 provider/model、回合一律 error，
+所以这条每代稳定出现；真实 GUI 里回合成开步，只有一条。
+
+**判据是 `> 0`，两种计数都算投出去**；但它值得写在这里，因为下一个看到「2 vs 1」的人
+只有两种反应：当成回归去查，或者当成「提醒重复了」去改——两种都错。
+
+### ⚠️ 全量 UI 矩阵里 `0.1.2-rc.1` 不通过：版本树漂了，不是插件
+
+那一代的 GUI 实例报「按钮缺 / dock 0 行 / 面板未开 / badge 0」，控制台**零错误**、5 条警告，
+五条全是同一句：
+
+```
+agent-preset/invalid: agent-presets: preset "standard" failed to mount:
+Cannot read properties of undefined (reading 'parent')
+```
+
+两步取证：
+
+1. **先撞上的是 hmr 的版本**。那棵 `~/dsh-versions/0.1.2-rc.1` 树在 12-09 被重新解析过，
+   `@deepseek-ai/cordis-plugin-hmr` 从 1.0.17 漂到 **1.1.0**，而 1.0.18 起删了 `registerConfig`
+   ——`dsh-app-boot@0.1.2-rc.1` 的 peer 写的是 `^1.0.17`，caret 自然把树带到最新。UI 引导必须
+   **显式开启** hmr（0.1.2 的 `watchUserPatches()` 缺 hmr 服务直接抛），于是实例启动即崩。
+   pin 回 1.0.17 后实例能起来。
+2. **起来之后才露出第二层**：`dsh-agent-presets@0.1.2-rc.1` 的 `withinFiber()` 顺着
+   `fiber.parent.fiber` 往上走，在 **cordis 4.1.0**（同一棵树的 `@deepseek-ai/cordis`，peer `^4.0.2`）
+   上某一步拿到 `undefined`，`standard` 预设挂载失败 ⇒ 建不出会话 ⇒ composer 停在
+   「选择一个工作区开始」，按钮与 dock 自然都不出现。把 cordis 压回 4.0.2 反而更糟
+   （24 个插件解析不出来），所以**没有**继续压版本——这条 GUI 路径的结论按现状记。
+
+**为什么不算本插件的回归**：同一棵树在四面（mount / function / type / gate）上全绿
+（`0.1.2-rc.1` 那一行就在上面的全量表里），而 `lib/client.js` 这一轮**逐字节未变**；
+失败发生在宿主建会话这一步，插件的代码一行都没跑到。上一轮全 15 代 UI 全绿是 2026-11-20，
+早于那次树重解析。
+
+失败态截图**留在进仓证据里**（`docs/media/ui-matrix/0.1.2-rc.1-dock.png`，空 composer），
+与 15 张通过项并排——只交成功的那几张，等于把「1 代有问题」报成「全部通过」。
+
+### 尚未做的
+
+- `npm publish` 与 `npm run sync:tags --apply`：要等这一版并进 main 之后再做。
+  在 `0.3.0-rc.1` 登记之前 `sync:tags` 是**拒绝执行**的（`next` 通道指向的内核那一代
+  没有任何插件版本验证过），而它刻意不回退到 `latest`。
+- `alpha` 通道仍会是未判定：内核 `alpha` = `0.3.0-alpha.1`（12-11），它低于本代已验证的
+  `rc.1`，也不在新声明的范围里。要跟随得单独跑一遍那一代。
+- `0.1.2-rc.1` 的 UI 面仍是红的（见上一节）。要让它转绿得动**版本树**而不是本仓：
+  要么把 `dsh-agent-presets` 换成与 cordis 4.1.0 相配的那一版（代价是那一代不再"纯 0.1.2"），
+  要么整棵树按 11-20 那时的组合重建。两者都超出 #255 的范围，故如实记红。

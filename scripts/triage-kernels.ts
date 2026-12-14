@@ -63,7 +63,7 @@ export interface TriageVerdict {
  */
 export function triage(code: number | null | undefined): TriageVerdict {
   if (code === 0) {
-    return { verdict: VERDICTS.GREEN, exitCode: 0, message: '跨内核回归全绿（15 代 mount/function 都通过）。' };
+    return { verdict: VERDICTS.GREEN, exitCode: 0, message: '跨内核回归全绿（16 代 mount/function 都通过）。' };
   }
   if (code === 1) {
     return {
