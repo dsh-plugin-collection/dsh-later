@@ -6,7 +6,7 @@
 
 ## 1.18.0 — 2026-12-14
 
-- **feat** **跟上内核 0.3.0 线：上界从 `<0.2.3-0` 放开，换线不再让插件整块消失。**
+- **feat** **跟上内核 0.3.0 线，换线不再让插件整块消失**（上界从 `<0.2.3-0` 放开到 `>=0.3.0-rc.1 <0.3.1-0`）**。**
 
   内核把只发了 4 个 alpha（11-22 → 12-05）的 `0.2.3` 线**整体跳过、直接改叫 `0.3.0`**：
   `alpha` = `0.3.0-alpha.1`（12-11）、`next` = `0.3.0-rc.1`（12-12），而 `latest`
@@ -49,7 +49,7 @@
 
 ### English
 
-- **The kernel's 0.3.0 line is now supported: the `engines.dsh` ceiling moves off `<0.2.3-0`, so the renumbered line no longer drops the plugin entirely.** Upstream skipped the whole `0.2.3` line (four alphas between 11-22 and 12-05) and renamed it `0.3.0`: `alpha` = `0.3.0-alpha.1` (12-11), `next` = `0.3.0-rc.1` (12-12), while `latest` stays on `0.2.2-rc.5`. This plugin's ceiling `>=0.2.2-alpha.2 <0.2.3-0` blocked **both** lines at once. The kernel's `evaluatePluginCompatibility` is a hard skip, not a warning, so the symptom was the plugin vanishing overnight — measured on `0.3.0-rc.1`, the plugin row is disabled outright (`Plugin dsh-later@1.17.0 is incompatible with dsh 0.3.0-rc.1`). Declarations now append `>=0.3.0-rc.1 <0.3.1-0` (engines plus all eight `dsh-*` peers), the generation ledger registers `0.3.0-rc.1` (**16 generations**), and local devDependencies move from `0.2.2-rc.2` to `0.3.0-rc.1` — `lib/client.js` inlines the dev copy of the client primitives, so claiming support up to the newest generation while still compiling against an older one shows up as "green locally, off in production". **Zero code adaptation**, checked item by item: the host package's dependency set grew 91 → 99 (10 added, 2 removed) and none of those 12 names appears anywhere in `src/`; the six dropped subpath exports are unreferenced here and still re-exported from the main entry; `SessionOrigin` widened from `'subagent'` to `'subagent' | 'side' | 'rewind'`, and the existing `origin !== 'subagent' && depth === 0` test classifies both new values as root, which is the behaviour we want; the Session shape is unchanged. Four faces green on `0.3.0-rc.1`, and a full re-run across all **16** generations came back 16 green / 0 red / 0 undetermined; the UI face passes on the real GUI (button present, one dock row, panel opens, sidebar badge, zero console errors). One count difference worth recording so nobody reads it as a regression: on 0.3.0 a delivered reminder produces a **second** `agent/inbox/spliced` event. It comes from `dsh-agent-loop`'s `returnClaims()`, which returns the claimed inbox batch when a turn ends before opening a step — a mechanism that does not exist at all in the 0.2.2 line. The regression probe's agent has no provider/model, so its turn always errors and the event appears every run; in a real GUI the turn opens a step and only one event is written.
+- **Support for the kernel's 0.3.0 line, so a renumbered line no longer drops the plugin entirely.** The ceiling moves off `<0.2.3-0` and gains `>=0.3.0-rc.1 <0.3.1-0`.
 
 ## 1.17.0 — 2026-12-11
 

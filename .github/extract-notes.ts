@@ -111,17 +111,33 @@ if (!ver) {
  * 保留首句 —— 否则会得到「**跨内核**」这种什么也没说的条目。
  */
 function shortLine(text: string): string {
-  // releaseLine 的产出形如 `- **标题**：首句`（前缀 `- ` 已经在里面），先摘掉
+  // **输入是 `releaseLine` 的产出**，类型前缀 `**feat**` 已经在那边剥掉了，
+  // 到这里只剩 `- **标题句：解释首句**` 一段。
   const m = /^-\s+\*\*([^*]+)\*\*(.*)$/.exec(text);
   if (!m) return text;
 
   const title = (m[1] ?? '').trim();
   const rest = (m[2] ?? '').replace(/^[：:]\s*/, '').trim();
 
-  // 标题够长就单独成条；太短则保留解释的首句 —— 否则会得到「**跨内核**」这种
-  // 什么也没说的条目（判据 12 字，取自 later 各版条目标题的分布）
+  // 标题够长就单独成条；太短则保留解释的首句（判据 12 字）。
+  // **判据按「有效字数」而不是 `length`**：汉字算 1，ASCII 字母/数字算 0.5。
+  const weight = (t: string): number =>
+    [...t].reduce((n, ch) => {
+      if (/\s/.test(ch)) return n;
+      if (/[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/.test(ch)) return n + 1;
+      if (/[0-9A-Za-z]/.test(ch)) return n + 0.5;
+      return n;
+    }, 0);
+
+  // 超过 200 有效字的「标题」其实是整段正文（英文半偶尔是一条两千多字符的
+  // 单行、没有全角冒号），截到第一个分句；正常标题远不到这个量级。
+  const LONG = 200;
   let out: string;
-  if (!rest || title.length >= 12) {
+  if (weight(title) > LONG) {
+    const stop = title.search(/[.;!?。；！？]/);
+    const first = (stop > 0 ? title.slice(0, stop) : title).trim();
+    out = `**${first}**`;
+  } else if (!rest || weight(title) >= 12) {
     out = `**${title}**`;
   } else {
     const cut = rest.search(/[，；。]/);
