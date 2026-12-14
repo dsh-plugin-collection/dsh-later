@@ -67,6 +67,7 @@ npm run verify:ui -- --evidence docs/media/ui-matrix
 | `.bin/dsh` 形态 | npm 树是**指向 JS 的软链**，pnpm 树是 **POSIX shell 脚本**；`node .bin/dsh` 喂后者 → `SyntaxError: Invalid or unexpected token` | 软链走 `node <realpath>`，实体脚本**直接执行** |
 | 模块回退清单 | `dsh-app-boot` 的 `healProfilesModuleFallback()` 读 `<dsh 包>/node_modules/package.json`，缺了抛 `ENOENT`（0.1.5 的 npm 树） | 补一个 `{}` 占位清单（不改变任何解析结果） |
 | `cordis.patch.yml` 的 hmr | 0.1.2 的 `watchUserPatches()` 在 hmr 服务缺失时直接 `Error: user patch-layer watching requires the Cordis HMR service` | 引导里**显式开启** hmr（不写 config） |
+| hmr 的**版本** | 开启之后还要 `registerConfig` 存在，否则启动即 `TypeError: hmr.registerConfig is not a function`（`cordis-plugin-hmr` **1.0.18 起删了它**，而 `dsh-app-boot` 的 peer 写的是 `^1.0.17`，caret 会把树带到最新） | 版本树里把 `@deepseek-ai/cordis-plugin-hmr` **pin 到 1.0.17**（2026-12-14 实测：`0.1.2-rc.1` 那棵树漂到 1.1.0，实例直接起不来） |
 
 这三条都是实测出来的，也都进不了"读代码就能发现"的范围 —— 所以它们各有一条结构测试钉住。
 
@@ -80,6 +81,7 @@ npm run verify:ui -- --evidence docs/media/ui-matrix
 | 2026-11-02 | `main@33c76b3`（#118 已合并，未发版） | `0.1.2-rc.1` / `0.1.7-rc.2` / `0.2.1-rc.2` | **3/3 通过**：按钮=Y · dock=1 · 面板=Y · badge=1 · `consoleErrors`=0 · 警告=0，`npm run verify:ui -- --versions 0.1.2-rc.1,0.1.7-rc.2,0.2.1-rc.2` exit **0**。这轮**不是新功能的 UI 验证**，而是回归确认：#118 改的是**所有代次共用**的投影注册路径，而上一轮六代 UI 矩阵跑在改动之前，所以挑最早 / 中间 / dev 基线三代重跑，确认注册改成 awaited effect 之后 dock 与面板照旧画得出来。`0.1.5-rc.3` / `0.1.7-rc.1` / `0.2.0-rc.2` / `0.2.1-rc.3` / `rc.4` **未重跑**，它们的 UI 结论仍是 10-28 那轮（改动前） | `.verify/ui-matrix/matrix.json`（gitignore，复跑上面那条命令即得）；副本缺陷见 §10 |
 
 | 2026-11-20 | `main@7a2df88` + `chore/kernel-0-2-2-rc-5@2adb027`（插件 1.14.0） | `KERNEL_GENERATIONS` **全 15 代** | **15/15 通过**：每代 按钮=Y · dock=1 行（正文含代次） · 面板=Y · badge=1 · `consoleErrors`=0 · 警告=0，`npm run verify:ui` exit **0**。这是首次把**全表**跑满的一轮（此前最多 6 代，且 `0.2.2-rc.3/rc.4` 各自单代跑过）。同时用 `--evidence docs/media/ui-matrix` 刷新了进仓证据：拼图 + 15 张 dock 缩略图 + 清单（`pluginVersion 1.14.0 / commit 2adb027`）。**来源是 real-gui**：真内核起 `dsh web`、真会话、真命令通道 | [`docs/media/ui-matrix/manifest.json`](../media/ui-matrix/manifest.json) + `matrix.png` + 每代 `-dock.png`；原始件在 `.verify/ui-matrix/`（gitignore，可复跑） |
+| 2026-12-14 | `chore/kernel-0-3-0-rc-1@3b5c42b`（插件 1.18.0，issue #255 的 0.3.0 换线适配） | `KERNEL_GENERATIONS` **全 16 代** | **15/16 通过**：15 代都是 按钮=Y · dock=1 行（正文含代次） · 面板=Y · badge=1 · `consoleErrors`=0 · 警告=0。**唯一不通过的是 `0.1.2-rc.1`，而且不是插件的事**：那棵版本树 12-09 被重新解析过，`cordis-plugin-hmr` 从 1.0.17 漂到 1.1.0（`registerConfig` 已删）→ 实例根本起不来；pin 回 1.0.17 后实例能起，但 `dsh-agent-presets@0.1.2-rc.1` 的 `withinFiber()` 在 cordis **4.1.0** 上顺着 `fiber.parent` 往上走时拿到 `undefined`，`standard` 预设挂载失败 ⇒ 建不出会话 ⇒ composer 停在「选择一个工作区开始」、按钮与 dock 都不出现（5 条警告全是这一条）。**同一棵树在四面（mount / function / type / gate）上是绿的**——只有走 `dsh web` + 开 hmr 的这条 GUI 路径会撞上它 | [`docs/media/ui-matrix/manifest.json`](../media/ui-matrix/manifest.json)（`pluginVersion 1.18.0 / commit 3b5c42b`） + `matrix.png` + 每代 `-dock.png`；`0.1.2-rc.1` 那张是**失败态**（空 composer），与通过项并排留着 |
 
 > 更早一次（2026-10-26 上午）的临时脚本只跑到 **5/6**：0.1.5 的 GUI 起不来（就是上面第 2 条
 > 模块回退清单那个 `ENOENT`，加上启动器形态那条）。那次结论没有进仓，因为脚本本身不可复跑；

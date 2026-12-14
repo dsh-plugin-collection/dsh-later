@@ -1498,7 +1498,8 @@ UI 证据（四张图 + `matrix.html` / `matrix.json`）落在
 | 全量四面 | `node scripts/verify-across-kernels.ts --steps mount,function,type,gate --no-install` | **绿 16 / 红 0 / 未判定 0**，明细 `.verify/across-kernels-2026-12-14T01-45-28-731Z.json` |
 | type | 含在上一行里（逐代换线跑两个 tsconfig） | 16 代全绿，每代都是「换线 19 处，两个 tsconfig 通过」 |
 | gate | 同上 | 14 代本代与最新语义都 `pass`；`0.1.2-rc.1` / `0.1.5-rc.3` 记 `absent`——那两代没有 `evaluatePluginCompatibility`，是内核的历史 |
-| UI | `PLAYWRIGHT_MODULE=… PLAYWRIGHT_CHROMIUM_PATH=… npm run verify:ui -- --versions 0.3.0-rc.1` | **通过**：按钮=Y、dock=1 行、面板=Y、badge=1（matched 15）、控制台错误=0 警告=0；四张真 GUI 截图在 `.verify/ui-255/`（会话临时产物） |
+| UI（本代） | `PLAYWRIGHT_MODULE=… PLAYWRIGHT_CHROMIUM_PATH=… npm run verify:ui -- --versions 0.3.0-rc.1` | **通过**：按钮=Y、dock=1 行、面板=Y、badge=1（matched 15）、控制台错误=0 警告=0 |
+| UI（全量） | 同上加 `--evidence docs/media/ui-matrix`（16 代） | **15/16 通过**；进仓证据已刷新（`pluginVersion 1.18.0 / commit 3b5c42b`）。唯一不通过的是 `0.1.2-rc.1`，见下面那一节 |
 | 回归 | `npm test` | 131 个文件、全绿（含 `support-surface` / `readme-facts` / `channel-tags` 三条矩阵护栏） |
 
 ### 「被门禁挡住」与「运行时不兼容」在这套脚本里同形（#213 那条口径第二次用上）
@@ -1535,6 +1536,37 @@ seq 11 turn/end             reason=error
 **判据是 `> 0`，两种计数都算投出去**；但它值得写在这里，因为下一个看到「2 vs 1」的人
 只有两种反应：当成回归去查，或者当成「提醒重复了」去改——两种都错。
 
+### ⚠️ 全量 UI 矩阵里 `0.1.2-rc.1` 不通过：版本树漂了，不是插件
+
+那一代的 GUI 实例报「按钮缺 / dock 0 行 / 面板未开 / badge 0」，控制台**零错误**、5 条警告，
+五条全是同一句：
+
+```
+agent-preset/invalid: agent-presets: preset "standard" failed to mount:
+Cannot read properties of undefined (reading 'parent')
+```
+
+两步取证：
+
+1. **先撞上的是 hmr 的版本**。那棵 `~/dsh-versions/0.1.2-rc.1` 树在 12-09 被重新解析过，
+   `@deepseek-ai/cordis-plugin-hmr` 从 1.0.17 漂到 **1.1.0**，而 1.0.18 起删了 `registerConfig`
+   ——`dsh-app-boot@0.1.2-rc.1` 的 peer 写的是 `^1.0.17`，caret 自然把树带到最新。UI 引导必须
+   **显式开启** hmr（0.1.2 的 `watchUserPatches()` 缺 hmr 服务直接抛），于是实例启动即崩。
+   pin 回 1.0.17 后实例能起来。
+2. **起来之后才露出第二层**：`dsh-agent-presets@0.1.2-rc.1` 的 `withinFiber()` 顺着
+   `fiber.parent.fiber` 往上走，在 **cordis 4.1.0**（同一棵树的 `@deepseek-ai/cordis`，peer `^4.0.2`）
+   上某一步拿到 `undefined`，`standard` 预设挂载失败 ⇒ 建不出会话 ⇒ composer 停在
+   「选择一个工作区开始」，按钮与 dock 自然都不出现。把 cordis 压回 4.0.2 反而更糟
+   （24 个插件解析不出来），所以**没有**继续压版本——这条 GUI 路径的结论按现状记。
+
+**为什么不算本插件的回归**：同一棵树在四面（mount / function / type / gate）上全绿
+（`0.1.2-rc.1` 那一行就在上面的全量表里），而 `lib/client.js` 这一轮**逐字节未变**；
+失败发生在宿主建会话这一步，插件的代码一行都没跑到。上一轮全 15 代 UI 全绿是 2026-11-20，
+早于那次树重解析。
+
+失败态截图**留在进仓证据里**（`docs/media/ui-matrix/0.1.2-rc.1-dock.png`，空 composer），
+与 15 张通过项并排——只交成功的那几张，等于把「1 代有问题」报成「全部通过」。
+
 ### 尚未做的
 
 - `npm publish` 与 `npm run sync:tags --apply`：要等这一版并进 main 之后再做。
@@ -1542,5 +1574,6 @@ seq 11 turn/end             reason=error
   没有任何插件版本验证过），而它刻意不回退到 `latest`。
 - `alpha` 通道仍会是未判定：内核 `alpha` = `0.3.0-alpha.1`（12-11），它低于本代已验证的
   `rc.1`，也不在新声明的范围里。要跟随得单独跑一遍那一代。
-- UI 面的**进仓证据**（`docs/media/ui-matrix/`）仍是 1.14.0 那一轮的全 15 代拼图，
-  本轮只跑了 `0.3.0-rc.1` 一代（截图落在会话临时目录）。
+- `0.1.2-rc.1` 的 UI 面仍是红的（见上一节）。要让它转绿得动**版本树**而不是本仓：
+  要么把 `dsh-agent-presets` 换成与 cordis 4.1.0 相配的那一版（代价是那一代不再"纯 0.1.2"），
+  要么整棵树按 11-20 那时的组合重建。两者都超出 #255 的范围，故如实记红。
