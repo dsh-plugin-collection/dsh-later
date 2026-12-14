@@ -1,0 +1,761 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>dsh-later · 窄面板 + 翻页切换</title>
+<style>
+  /* 这一页回答两件事：
+     ① 太宽 —— 官方弹层到底多宽？三档宽度各让掉多少尺子分辨率？
+     ② 翻页 —— 官方那两个 tab 控件长什么样，翻页时哪些东西必须常驻。
+     颜色是照 token 抄的常量（页面在 app 外拿不到宿主 CSS），真装进插件全换成 var(--dsw-alias-*)。 */
+
+  :root {
+    --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
+      'Hiragino Sans GB', 'Microsoft YaHei', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+
+    --page: rgb(21,21,23);
+    --layer1: rgb(35,35,36);
+    --layer2: rgb(44,44,46);
+    --layer3: rgb(53,54,56);
+    --module: rgb(53,54,56);
+    --label1: rgb(249,250,251);
+    --label2: rgb(207,211,214);
+    --label3: rgb(173,178,184);
+    --l1: rgba(255,255,255,.06);
+    --l2: rgba(255,255,255,.12);
+    --l3: rgba(255,255,255,.16);
+    --l4: rgba(255,255,255,.20);
+    --hover: rgba(255,255,255,.08);
+    --active: rgba(255,255,255,.14);
+    --brand: rgb(249,250,251);
+    --brandHover: rgb(235,238,242);
+    --fg: rgb(15,17,21);
+    --business: rgb(122,170,255);
+    --ghostFill: rgb(67,69,74);
+    --ghostBorder: rgb(129,133,140);
+    --warn: rgb(247,173,49);
+  }
+  body[data-theme="light"] {
+    --page: rgb(255,255,255);
+    --layer1: rgb(255,255,255);
+    --layer2: rgb(255,255,255);
+    --layer3: rgb(255,255,255);
+    --module: rgb(249,250,251);
+    --label1: rgb(15,17,21);
+    --label2: rgb(97,102,107);
+    --label3: rgb(129,133,140);
+    --l1: rgba(0,0,0,.04);
+    --l2: rgba(0,0,0,.10);
+    --l3: rgba(0,0,0,.12);
+    --l4: rgba(0,0,0,.16);
+    --hover: rgba(38,49,72,.06);
+    --active: rgba(38,49,72,.10);
+    --brand: rgb(15,17,21);
+    --brandHover: rgb(67,69,74);
+    --fg: rgb(255,255,255);
+    --business: rgb(65,118,230);
+    --ghostFill: rgb(235,238,242);
+    --ghostBorder: rgb(151,157,166);
+    --warn: rgb(180,83,9);
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 30px 24px 70px; background: var(--page); color: var(--label1);
+    font: 14px/1.6 var(--font); -webkit-font-smoothing: antialiased;
+  }
+  .page { max-width: 960px; margin: 0 auto; }
+  h1 { font-size: 26px; line-height: 1.3; margin: 0 0 12px; letter-spacing: -.01em; }
+  h2 { font-size: 15px; margin: 0 0 4px; display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+  h3 { font-size: 14px; margin: 26px 0 10px; }
+  .lede { color: var(--label2); margin: 0 0 20px; max-width: 790px; }
+  code { font: 12px/1.5 var(--mono); background: var(--layer2); border: .5px solid var(--l2); border-radius: 4px; padding: 1px 5px; }
+  .bar {
+    position: sticky; top: 0; z-index: 9; display: flex; flex-wrap: wrap; align-items: center; gap: 16px;
+    padding: 10px 14px; margin: 0 0 22px;
+    background: var(--layer2); border-radius: 12px;
+    box-shadow: 0 0 0 .5px var(--l3), 0 3px 8px 0 rgba(0,0,0,.04);
+  }
+  .seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: 14px; background: var(--module); }
+  .seg button {
+    height: 30px; padding: 0 12px; border: 0; border-radius: 12px; background: transparent;
+    color: var(--label2); font: 500 13px/20px var(--font); cursor: pointer;
+  }
+  .seg button[aria-pressed="true"] { background: var(--layer3); color: var(--label1); box-shadow: inset 0 0 0 .5px var(--l3); }
+  .seg button:focus-visible { outline: 2px solid var(--business); outline-offset: -1px; }
+  .lbl { font-size: 12px; color: var(--label3); }
+
+  .stage {
+    display: grid; place-items: start center; padding: 28px 0 30px;
+    background: var(--page); border-radius: 16px;
+  }
+  .cap { font-size: 12px; color: var(--label3); margin: 10px 0 0; }
+  .cap b { color: var(--label1); }
+
+  /* ---- 面板：宽度由 --pw 决定，变化时整块重排 ---- */
+  .p {
+    --pw: 300px;
+    width: var(--pw); max-width: 100%;
+    display: flex; flex-direction: column;
+    background: var(--layer2);
+    border: 0; border-radius: 16px;
+    box-shadow: 0 0 0 .5px var(--l3), 0 3px 8px 0 rgba(0,0,0,.04), 0 0 16px 0 rgba(0,0,0,.02);
+    overflow: hidden; color: var(--label1);
+    transition: width 180ms ease;
+  }
+  .p[data-w="280"] { --pw: 280px; }
+  .p[data-w="300"] { --pw: 300px; }
+  .p[data-w="340"] { --pw: 340px; }
+  .p-head { display: flex; align-items: center; justify-content: space-between; min-height: 40px; padding: 0 12px; }
+  .p-title { font-size: 14px; line-height: 1.6; }
+  .p-close { width: 24px; height: 24px; display: grid; place-items: center; border: 0; border-radius: 999px;
+    background: transparent; color: var(--label3); cursor: pointer; font-size: 13px; line-height: 1; padding: 0; }
+  .p-close:hover { background: var(--hover); color: var(--label2); }
+  .p-close:focus-visible { outline: 2px solid var(--business); outline-offset: -2px; }
+
+  /* ---- tab 两种：官方 SegmentedTabs(sm) / 官方下划线 tab ---- */
+  .tabsSeg { display: grid; margin: 0 12px 10px; padding: 2px; border-radius: 14px; background: var(--module); }
+  .tabsSeg .ind { position: relative; }
+  .tabsSeg .t {
+    height: 30px; border: 0; border-radius: 12px; background: transparent;
+    color: var(--label2); font: 500 13px/20px var(--font); cursor: pointer;
+  }
+  .tabsSeg .t[aria-selected="true"] { background: var(--layer3); color: var(--label1); box-shadow: inset 0 0 0 .5px var(--l3); }
+  .tabsUl { display: flex; align-items: flex-end; gap: 36px; min-height: 37px;
+    margin: 0 12px; padding-bottom: 1px; margin-bottom: -1px; overflow-x: auto; scrollbar-width: none; }
+  .tabsUl::-webkit-scrollbar { display: none; }
+  .tabsUl .t {
+    position: relative; flex: none; padding: 0 0 13px; border: 0; background: transparent;
+    font: 500 13px/16px var(--font); color: var(--label3); cursor: pointer;
+  }
+  .tabsUl .t::after { content: ''; position: absolute; right: 0; bottom: -1px; left: 0; height: 2px; border-radius: 2px; background: transparent; }
+  .tabsUl .t[aria-selected="true"] { color: var(--business); }
+  .tabsUl .t[aria-selected="true"]::after { background: var(--business); }
+  .tabsUl .t:focus-visible { outline: none; text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1px; }
+  .divider { height: .5px; background: var(--l3); }
+
+  /* ---- 内容区：可滚动，两端固定 ---- */
+  /* 两页等高：翻页时面板总高不许变，否则整块会上下跳一下。
+     高度按「更高的那一页」定（第 2 页 = 两行值面 + 一行快捷芯片），
+     第 1 页多出来的空间靠 .body 的 align-content 居中吃掉，不用各算各的。 */
+  .body { display: flex; flex-direction: column; justify-content: center;
+    padding: 12px; height: 132px; max-height: 132px; overflow-y: auto; }
+  .body::-webkit-scrollbar { width: 9px; }
+  .body::-webkit-scrollbar-thumb { background: var(--l3); border-radius: 999px; border: 2px solid transparent; background-clip: content-box; }
+
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; }
+  .rowL { flex: none; font-size: 14px; color: var(--label1); }
+  .rowV { font-size: 14px; color: var(--label1); font-variant-numeric: tabular-nums; }
+
+  .stepper { position: relative; display: inline-flex; align-items: center; justify-content: center;
+    min-width: 72px; height: 36px; border-radius: 18px; background: var(--module); }
+  .stepper input { width: 3ch; min-width: 72px; height: 100%; padding: 0 26px; border: 0; border-radius: inherit;
+    background: transparent; color: var(--label1); font: 14px/22px var(--font);
+    font-variant-numeric: tabular-nums; text-align: center; appearance: textfield; outline: none; }
+  .stepper input::-webkit-inner-spin-button, .stepper input::-webkit-outer-spin-button { margin: 0; appearance: none; }
+  .arr { position: absolute; right: 8px; display: flex; flex-direction: column; gap: 2px; opacity: 0; }
+  @media (hover: hover) { .stepper:hover .arr { opacity: 1; } }
+  .stepper:focus-within .arr { opacity: 1; }
+  @media (hover: none) { .arr { opacity: 1; } }
+  .arr button { width: 17px; height: 12px; padding: 0; border: 0; border-radius: 4px;
+    background: color-mix(in srgb, var(--layer1) 75%, transparent); color: var(--label1);
+    font: 9px/1 var(--font); cursor: pointer; }
+  .arr button:hover:not(:disabled) { background: var(--layer1); }
+
+  .trackWrap { position: relative; padding-top: 15px; margin-top: 4px; }
+  .track { position: relative; height: 36px; border-radius: 999px;
+    background: var(--module); border: .5px solid var(--l3); cursor: grab; touch-action: none; outline: none; }
+  .track:focus-visible { outline: 2px solid var(--business); outline-offset: 2px; }
+  .track.dragging { cursor: grabbing; }
+  .track .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px 0 0 999px;
+    background: color-mix(in srgb, var(--brand) 16%, transparent); border-right: .5px solid var(--brand); pointer-events: none; }
+  .track .thumb { position: absolute; top: 50%; width: 22px; height: 22px; margin: -11px 0 0 -11px;
+    border-radius: 50%; background: var(--brand); border: 2px solid var(--layer2);
+    box-shadow: 0 0 0 .5px var(--l4); pointer-events: none; }
+  .track .tk { position: absolute; top: -13px; transform: translateX(-50%); font: 10px/1 var(--font); color: var(--label3); white-space: nowrap; }
+
+  .pills { display: flex; gap: 6px; }
+  .pill { display: inline-flex; align-items: center; height: 24px; padding: 0 8px; border: 0; border-radius: 999px;
+    background: var(--module); color: var(--label2); font: 12px/18px var(--font); cursor: pointer; }
+  .pill:hover { background: var(--hover); }
+  .pill[aria-pressed="true"] { color: var(--label1); background: var(--ghostFill); box-shadow: inset 0 0 0 1px var(--ghostBorder); }
+  .pill:focus-visible { outline: 2px solid var(--business); outline-offset: 1px; }
+
+  /* 官方 TaskEditorFields 的日期/时间是「值面 + 触发器」，不是裸 input：
+     .ruleValueFace 是 32px 高、18px 圆角、只做 hover 填充的一个面。
+     这里用一个铺满值面的透明原生 input 来同时满足「显示格式化文本」和「能真改」。 */
+  .faceRow { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 34px;
+    border-bottom: .5px solid var(--l3); }
+  .faceRow:last-of-type { border-bottom: 0; }
+  .faceL { flex: none; font-size: 13px; color: var(--label2); }
+  .face { position: relative; display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px;
+    min-height: 32px; padding: 0 8px; margin-right: -8px; border-radius: 18px;
+    font: 14px/22px var(--font); color: var(--label1); font-variant-numeric: tabular-nums; cursor: pointer; }
+  .face:hover { background: var(--hover); }
+  .face .ico { flex: none; color: var(--label3); font-size: 12px; }
+  .face .raw { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0;
+    font-size: 16px; /* 让原生选择器点在哪儿都好点 */ }
+  .face:focus-within { outline: 2px solid var(--business); outline-offset: 1px; }
+
+  .chips { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px; }
+  .chip { height: 30px; border: 0; border-radius: 12px; background: var(--module);
+    box-shadow: inset 0 0 0 .5px var(--l2); color: var(--label2); font: 13px/1 var(--font); cursor: pointer; }
+  .chip:hover { background: var(--hover); color: var(--label1); }
+  .chip[aria-pressed="true"] { background: var(--ghostFill); color: var(--label1); box-shadow: inset 0 0 0 1px var(--ghostBorder); }
+
+  /* ---- 常驻底：落点 + CTA ---- */
+  .foot { padding: 8px 12px 10px; border-top: .5px solid var(--l3); }
+  .land { display: flex; align-items: baseline; gap: 5px; font-size: 12px; color: var(--label3); margin-bottom: 6px;
+    font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .land b { color: var(--label1); font-weight: 500; }
+  .land .mode { color: var(--label3); }
+  .cta { width: 100%; height: 36px; border: 0; border-radius: 12px; cursor: pointer;
+    background: var(--brand); color: var(--fg); font: 14px/22px var(--font); }
+  .cta:hover:not(:disabled) { background: var(--brandHover); }
+  .cta:disabled { opacity: .4; cursor: not-allowed; }
+  .cta:focus-visible { outline: 2px solid var(--business); outline-offset: 1px; }
+  .hint { margin: 6px 0 0; text-align: center; font-size: 12px; line-height: 1.5; color: var(--label3); }
+
+  table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 12px; }
+  th, td { border-bottom: .5px solid var(--l2); padding: 9px 10px; text-align: left; vertical-align: top; }
+  th { color: var(--label3); font-weight: 500; background: var(--layer2); }
+  .mono { font-family: var(--mono); font-size: 11px; }
+  .bad { color: #f2777a; } .good { color: #56d364; } .mid { color: #f0b429; }
+  .ondata { font-variant-numeric: tabular-nums; }
+
+  .note { margin-top: 12px; padding: 11px 13px; border-left: 2px solid var(--business);
+    background: var(--layer2); border-radius: 0 12px 12px 0; font-size: 12px; color: var(--label2); }
+  .note b { color: var(--label1); }
+  .note.warn { border-left-color: var(--warn); }
+  .note.bd { border-left-color: #f2777a; }
+
+  .cols { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 26px; }
+  .lbl2 { font-size: 12px; color: var(--label3); margin: 0 0 10px; }
+</style>
+</head>
+<body data-theme="dark">
+<div class="page">
+  <h1>窄一点，并且能翻页</h1>
+  <p class="lede">
+    上一版（<code>34-drag-official.html</code>）那块面板是 340px 宽，而且一屏塞了尺子、大数字、三颗开关、落点卡、主按钮和一行说明——
+    所以既宽又高。这一页只做两件事：<b>把宽度压到官方弹层那一档</b>，并且<b>用官方真有的 tab 控件把它拆成两页</b>，
+    同时守住一条：<b>翻页时落点和主按钮不许跟着翻走</b>。
+  </p>
+
+  <div class="bar">
+    <div class="seg" id="wseg" role="group" aria-label="面板宽度">
+      <button data-w="280" aria-pressed="false">280</button>
+      <button data-w="300" aria-pressed="true">300</button>
+      <button data-w="340" aria-pressed="false">340</button>
+    </div>
+    <div class="seg" id="tseg" role="group" aria-label="tab 样式">
+      <button data-t="seg" aria-pressed="false">胶囊 tab（官方 sm）</button>
+      <button data-t="ul" aria-pressed="true">下划线 tab（官方任务页）</button>
+    </div>
+    <div class="seg" id="pseg" role="group" aria-label="页">
+      <button data-pg="0" aria-pressed="true">第 1 页</button>
+      <button data-pg="1" aria-pressed="false">第 2 页</button>
+    </div>
+    <button class="pill" id="theme">深色 / 浅色</button>
+    <span class="lbl" id="dims"></span>
+  </div>
+
+  <div class="stage">
+    <div class="p" id="p" data-w="300">
+      <div class="p-head"><span class="p-title">定时提醒</span><button class="p-close" aria-label="关闭">✕</button></div>
+
+      <!-- tab：两种官方样式，同一份页状态 -->
+      <div id="tabsHost"></div>
+      <div class="divider" id="tabsLine" hidden></div>
+
+      <div class="body" id="body" role="tabpanel"></div>
+
+      <!-- 常驻底：翻页时不动 -->
+      <div class="foot">
+        <div class="land">
+          <b id="landAt">12/1 周二 10:44</b>
+          <span class="mode" id="landMode">· after_seconds 2700 · 只提醒，不替你发言</span>
+        </div>
+        <button class="cta" id="cta">定时提醒 · 10:44 到点</button>
+      </div>
+    </div>
+  </div>
+  <p class="cap" id="stageCap"></p>
+
+  <h3>① 宽度：官方弹层到底多宽</h3>
+  <table>
+    <thead><tr><th style="width:26%">宿主里的东西</th><th style="width:26%">宽度</th><th style="width:48%">出处</th></tr></thead>
+    <tbody>
+      <tr><th>composer 弹层（命令行、@ 引用）</th>
+        <td class="mono"><code>min-width: min(220px, 100%)</code><br><code>max-width: 100%</code></td>
+        <td class="mono"><code>dsh-client-ui-commands/src/client/PopupSelectView.module.css:15-18</code><br>
+        注释原文：<b>Never wider than the composer card</b>（永不比输入框宽）</td></tr>
+      <tr><th>通用 Modal</th>
+        <td class="mono"><code>width: min(380px, 100%)</code></td>
+        <td class="mono"><code>dsh-client-ui-primitives/src/Modal.module.css:40</code></td></tr>
+      <tr><th>本插件面板（现状）</th>
+        <td class="mono"><code>min(340px, calc(100vw - 24px))</code></td>
+        <td class="mono"><code>src/client/styles.ts:357</code>。<b>既不是 composer 那一档（≤220 起），也不是 Modal 那一档（380）</b></td></tr>
+    </tbody>
+  </table>
+  <div class="note warn">
+    <b>340 的处境：</b>官方两种弹层分别是「贴着输入框、最多和输入框一样宽」和「380 的对话框」，340 落在中间，没有先例。
+    它不是错，但确实是<b>一个自己定的数</b>——上面那条 <code>100vw - 24px</code> 还留着它当初按屏幕宽拍的痕迹。
+  </div>
+
+  <h3>② 窄下去要付多少精度（实测换算）</h3>
+  <p class="lede" style="margin-bottom:8px">
+    尺子越窄，同样的对数刻度上每像素装的时间越多。下表按「面板宽 - 24px 内边距」作为轨道宽度算：
+  </p>
+  <table>
+    <thead><tr><th>面板宽</th><th>轨道宽</th><th>45 分处</th><th>24h 处</th><th>30–60 分整段</th></tr></thead>
+    <tbody id="wtab"></tbody>
+  </table>
+  <div class="note">
+    <b>结论：窄到 280 也是能用的。</b>45 分附近从 1.39 分/px 变成 1.72 分/px，30–60 分那一段从 22px 缩到 18px——
+    差距在「吸不吸得准」上几乎看不出来（那一段本来就是靠吸附，不是靠手拖）。真正变粗的是远端，而远端本来就得靠数字框。
+    所以<b>宽度可以放心降到 280–300</b>，不用为精度守 340。
+  </div>
+
+  <h3>③ 翻页：官方真有两个 tab 控件</h3>
+  <div class="cols">
+    <div>
+      <p class="lbl2">A · 胶囊 tab（<code>SegmentedTabs</code> 的 <code>size="sm"</code>，34px 高）</p>
+      <div class="stage" style="padding:16px 0 4px">
+        <div class="p" data-w="300" id="demoA" style="pointer-events:none">
+          <div class="p-head"><span class="p-title">定时提醒</span><button class="p-close">✕</button></div>
+          <div class="tabsSeg" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+            <button class="t" aria-selected="true">多久之后</button>
+            <button class="t" aria-selected="false">具体时刻</button>
+          </div>
+        </div>
+      </div>
+      <p class="cap">
+        <code>SegmentedTabs.module.css:52-59</code>：inset <code>2px</code>、tab 高 <code>30px</code>、外框圆角
+        <code>calc(radius-md + 2px) = 14px</code>、指示器 <code>.5px border-l3</code> + <code>bg-layer-3</code>。
+        <b>占 34px 竖高。</b>
+      </p>
+    </div>
+    <div>
+      <p class="lbl2">B · 下划线 tab（官方任务详情页用的那个，37px 高）</p>
+      <div class="stage" style="padding:16px 0 4px">
+        <div class="p" data-w="300" id="demoB" style="pointer-events:none">
+          <div class="p-head"><span class="p-title">定时提醒</span><button class="p-close">✕</button></div>
+          <div class="tabsUl">
+            <button class="t" aria-selected="true">多久之后</button>
+            <button class="t" aria-selected="false">具体时刻</button>
+          </div>
+          <div class="divider"></div>
+        </div>
+      </div>
+      <p class="cap">
+        <code>TaskManagerPage.module.css:679-708</code>：<code>13px/16px</code>、<code>gap 36px</code>、
+        选中走 <code>state-business-primary</code>、下划线 <code>2px</code> 圆角、条高 <code>37px</code>。
+        <b>占 37px，但没有胶囊底，视觉更轻。</b>
+      </p>
+    </div>
+  </div>
+  <div class="note">
+    <b>两个都是官方真在用的：</b>胶囊 tab 出现在 <code>PresetGuideDialog</code> 与插件管理页；
+    下划线 tab 就在 <b>官方任务面板</b>（<code>TaskDetail.tsx:312</code>）里，用来切「规则 / 记录」。
+    所以这不是发明，是<b>照搬了一个已有的切换控件</b>。
+  </div>
+  <div class="note warn">
+    <b>面板高 320px 时，建议选下划线那版。</b>胶囊 tab 自身 34px、还带 <code>margin: 0 12px 10px</code> 的横向留白，
+    在 280–300 宽的面板里，两个 13px 标签 + 12px 内缩已经很挤；下划线版只用 37px 且没有横向缩进，<b>同样高度下内容区多出约 43px</b>
+    （= 34 + 10 - 1，见下面实测表）。
+  </div>
+
+  <h3>④ 翻页时哪些必须常驻</h3>
+  <div class="note">
+    <b>键盘也照官方的：</b>tab 上 <code>← → Home End</code> 切页并把焦点带过去（<code>SegmentedTabs</code> 的
+    <code>onKeyDown</code> 与 <code>TaskDetail.tsx:316-324</code> 都是这套）；尺子上仍是 <code>← →</code> 调 1 分钟、
+    <code>Shift</code> 翻 6 倍。<b>两组方向键各在各的焦点上，不打架</b>——tab 是 <code>role="tab"</code>，尺子是 <code>role="slider"</code>。
+  </div>
+  <div class="note bd">
+    <b>落点和主按钮不进页里。</b>上面这块面板把「到点 X」和 CTA 钉在 <code>.foot</code>，
+    切到第 2 页时它们<b>原地不动</b>——因为用户翻页是为了改「怎么定义时间」，不是为了重新确认一遍落点；
+    让落点跟着翻走，等于每次切页都要重新读一遍。这条是分页能不能用的前提。
+  </div>
+  <div class="note">
+    <b>第 2 页只放「绝对时刻」。</b>第 1 页（多久之后：步进器 + 尺子）与第 2 页（具体时刻：日期 + 时钟）语义本来就不同，
+    而现在它们是<b>同一个 2×3 芯片网格里的邻居</b>，这才是「六枚芯片不是一套定义面」的根。分页把这两种语义物理隔开，
+    顺手也解决了 30 页里那个「相对芯片和墙钟芯片混在一起」的问题。
+  </div>
+  <div class="note warn">
+    <b>第三页先别做。</b>如果将来要放「重复」（<code>every_seconds</code>），注意<b>面板现在提交不了它</b>：
+    <code>CreateCommandPayload</code>（<code>src/client/types.ts:85-89</code>）只有 <code>prompt</code> / <code>at</code> / <code>after_seconds</code>。
+    要加第三页，得先补这条创建路径，否则就是一个点了没反应的 tab。
+  </div>
+
+  <h3>⑤ 六枚芯片怎么分家（这就是「兼容」的具体含义）</h3>
+  <table>
+    <thead><tr><th style="width:24%">现在的芯片（<code>SchedPanel.tsx:191-215</code>）</th><th style="width:14%">类型</th><th style="width:12%">去哪一页</th><th style="width:50%">为什么</th></tr></thead>
+    <tbody>
+      <tr><th>10 分钟后</th><td class="mono">after 600</td><td class="good">第 1 页</td>
+        <td>相对值。<b>不再画成芯片，而是步进器上的一格</b>——步进器本来就能到任何分钟数，不需要一枚占 30px 的快捷。</td></tr>
+      <tr><th>1 小时后</th><td class="mono">after 3600</td><td class="good">第 1 页</td>
+        <td>同上。而且尺子上 <code>1h</code> 就是个吸附刻度，比芯片更直接。</td></tr>
+      <tr><th>今天 18:00</th><td class="mono">at</td><td class="mid">第 2 页</td>
+        <td>墙钟时刻。和日期/时间同页，<b>不再和「10 分钟后」挤在一个网格里</b>。</td></tr>
+      <tr><th>明天 09:00</th><td class="mono">at</td><td class="mid">第 2 页</td>
+        <td>同上。<b>这两个值都来自设置页的时段配置</b>，仍要跟着 <code>smartWindow</code> 实时算。</td></tr>
+      <tr><th>智能时段</th><td class="mono">smart → at</td><td class="mid">第 2 页</td>
+        <td>它算出来的仍是一个绝对时刻，只是 <code>epoch</code> 由 <code>nextSmartAt</code> 决定。</td></tr>
+      <tr><th>自定义</th><td class="mono">custom</td><td class="good">就是第 2 页</td>
+        <td>「自定义」原本要展开一个日期+时间表单，<b>现在那一页本身就是它</b>，这枚芯片可以删掉。</td></tr>
+    </tbody>
+  </table>
+  <div class="note">
+    <b>芯片从 6 枚变 2 枚。</b>删掉的是「自定义」（变成一整页）和「10 分钟后 / 1 小时后」（变成步进器上的值）。
+    留下的「今天 18:00 / 明天 09:00」在第 2 页和日期时间同一页，语义一致。
+    <b>这不是砍功能，是让每枚芯片回到它该在的那一页。</b>
+  </div>
+
+  <h3>⑥ 与现状的兼容</h3>
+  <div class="note">
+    <b>外壳一个字节都不动。</b>仍是 <code>.ss-panel</code>（<code>styles.ts:354</code>）：同一个 CSS 锚点定位
+    （<code>PANEL_ANCHOR_BACKEND</code> 三档）、同一个 <code>--dsw-elevation-prominent</code> 三件套、同一个 <code>z-index</code>。
+    变的只有两处：<b>宽度</b>（<code>340 → 300/280</code>）和<b>中间内容区</b>（芯片网格 → tab + 页）。
+    锚点、关闭、Esc、点外面收起、无障碍名全部沿用。
+  </div>
+  <div class="note">
+    <b>宽度不要写死成 300。</b>它是 <code>min(300px, calc(100vw - 24px))</code> 那个形状里的第一个数——
+    窄屏兜底那半段必须留着（<code>dsh-client-ui-commands</code> 的 <code>max-width: 100%</code> 就是同一个意思）。
+    另外 280 / 300 之间不必纠结：两者对尺子精度的差别只有 0.11 分/px（见上表），
+    <b>定 300 更好，因为它让 6 枚变 4 枚的芯片仍能排成两列不换行。</b>
+  </div>
+
+  <p class="cap" style="margin-top:24px">
+    页面所有几何都从宿主包里读出来抄成常量（<code>Modal.module.css</code>、<code>PopupSelectView.module.css</code>、
+    <code>SegmentedTabs.module.css</code>、<code>TaskManagerPage.module.css</code>、<code>base.css</code>、<code>gradient-shadow-text.css</code>）；
+    真装进插件时全部换成 <code>var(--dsw-*)</code>，一个常量都不写死。模拟时钟：2026-12-01（周二），Asia/Shanghai。
+  </p>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var WK = ['周日','周一','周二','周三','周四','周五','周六'];
+  var BASE = new Date(2026, 11, 1, 0, 0, 0, 0).getTime();
+  var now = BASE + 584 * 60000;          // 09:44
+  var MIN_SEC = 5, MAX_SEC = 86400;
+  var LA = Math.log(MIN_SEC), LB = Math.log(MAX_SEC);
+
+  var sec = 2700, snapOn = true;
+  var page = 0, tabStyle = 'ul', width = 300;
+  var custom = { date: '2026-12-01', time: '10:44' };
+
+  function pad(n){ return String(n).padStart(2, '0'); }
+  function clock(ms){ var d = new Date(ms); return pad(d.getHours()) + ':' + pad(d.getMinutes()); }
+  function dayClock(ms){ var d = new Date(ms); return (d.getMonth()+1) + '/' + d.getDate() + ' ' + WK[d.getDay()] + ' ' + clock(ms); }
+  function human(s){
+    if (s < 60) return { v: Math.round(s), u: '秒' };
+    if (s < 3600) { var m = s/60; return { v: m >= 10 ? Math.round(m) : Math.round(m*10)/10, u: '分钟' }; }
+    var h = s/3600; return { v: h >= 10 ? Math.round(h) : Math.round(h*10)/10, u: '小时' };
+  }
+  function logToV(t){ return Math.exp(LA + t*(LB-LA)); }
+  function vToLog(v){ return (Math.log(Math.max(MIN_SEC,v))-LA)/(LB-LA); }
+  var TICKS = [5,10,15,20,30,45,60,90,120,180,300,420,600,900,1200,1800,2100,2400,2700,3000,3600,5400,7200,10800,14400,21600,28800,43200,57600,86400];
+  function snap(v){ var b=TICKS[0], bd=Infinity, i;
+    for (i=0;i<TICKS.length;i++){ var d=Math.abs(Math.log(TICKS[i])-Math.log(v)); if(d<bd){bd=d;b=TICKS[i];} }
+    return b; }
+  function fineStep(v){ return v<60?5:v<600?30:v<3600?60:300; }
+  function stepText(s){ return s<60? s+' 秒' : s<3600? (s/60)+' 分' : (s/3600)+' 小时'; }
+
+  /* ---------- 常驻落的落点 ---------- */
+  function target(){
+    if (page === 0) return { epoch: now + sec*1000, field: 'after_seconds: ' + Math.round(sec) };
+    var ms = new Date(custom.date + 'T' + custom.time + ':00').getTime();
+    if (!Number.isFinite(ms)) return { epoch: NaN, field: 'at' };
+    return { epoch: ms, field: 'at' };
+  }
+  function renderFoot(){
+    var t = target();
+    if (!Number.isFinite(t.epoch)) {
+      document.getElementById('landAt').textContent = '时刻无效';
+      document.getElementById('landMode').textContent = '· 检查日期与时间';
+      document.getElementById('cta').disabled = true;
+      document.getElementById('cta').textContent = '定时提醒';
+      return;
+    }
+    var past = t.epoch <= now;
+    document.getElementById('landAt').textContent = dayClock(t.epoch);
+    var rel = page === 0 ? ' · ' + human(sec).v + ' ' + human(sec).u + '后' : '';
+    document.getElementById('landMode').textContent = '· ' + t.field + rel + (past ? ' · 已过' : '');
+    var cta = document.getElementById('cta');
+    cta.disabled = past;
+    cta.textContent = past ? '该时刻已过' : ('定时提醒 · ' + clock(t.epoch) + ' 到点');
+  }
+
+  /* ---------- 两页内容 ---------- */
+  function pageOne(){
+    // 落点与提交字段由常驻底负责，这里不再重复一遍大数字——
+    // 页内只放「怎么定义」：一个步进器 + 一把尺子 + 两颗开关。
+    return '' +
+      // 页内不再重复写「多久之后」（tab 已经写了）。三行：
+      // ① 步进器（精确值，官方那颗 36px 矮胶囊） ② 尺子（粗调） ③ 两颗 Pill 开关
+      '<div class="row" style="justify-content:flex-end;min-height:0">' +
+        '<span class="stepper"><input id="num" type="number" min="1" value="' + Math.round(sec/60) + '" aria-label="分钟数">' +
+        '<span class="arr"><button id="up" aria-label="加一分钟">▲</button><button id="dn" aria-label="减一分钟">▼</button></span></span>' +
+      '</div>' +
+      '<div class="trackWrap"><div class="track" id="tr" role="slider" tabindex="0" aria-label="延迟（对数刻度）" ' +
+        'aria-valuemin="5" aria-valuemax="86400" aria-valuenow="' + Math.round(sec) + '">' +
+        '<div class="fill"></div><div class="thumb"></div>' +
+      '</div></div>' +
+      '<div class="pills" style="margin-left:0;margin-top:2px">' +
+        '<button class="pill" id="pSnap" aria-pressed="' + (snapOn?'true':'false') + '">吸附刻度</button>' +
+        '<button class="pill" id="pIn">直接输入</button>' +
+      '</div>';
+  }
+  function pageTwo(){
+    var tonight = new Date(now); tonight.setHours(18,0,0,0);
+    var morrow = new Date(now); morrow.setDate(morrow.getDate()+1); morrow.setHours(9,0,0,0);
+    var d = new Date(custom.date + 'T00:00:00');
+    var dateText = (d.getMonth()+1) + '/' + d.getDate() + ' ' + WK[d.getDay()];
+    return '' +
+      '<div class="faceRow"><span class="faceL">日期</span>' +
+        '<span class="face"><span id="dFace">' + dateText + '</span><span class="ico">▦</span>' +
+          '<input class="raw" id="dIn" type="date" value="' + custom.date + '" aria-label="日期"></span></div>' +
+      '<div class="faceRow"><span class="faceL">时间</span>' +
+        '<span class="face"><span id="tFace">' + custom.time + '</span><span class="ico">◷</span>' +
+          '<input class="raw" id="tIn" type="time" value="' + custom.time + '" aria-label="时间"></span></div>' +
+      '<div class="chips">' +
+        '<button class="chip" data-q="eve">今天 ' + clock(tonight.getTime()) + '</button>' +
+        '<button class="chip" data-q="morn">明天 ' + clock(morrow.getTime()) + '</button>' +
+      '</div>';
+  }
+
+  function renderTabs(){
+    var items = [{ v:'0', label:'多久之后' }, { v:'1', label:'具体时刻' }];
+    var host = document.getElementById('tabsHost');
+    if (tabStyle === 'seg') {
+      host.innerHTML = '<div class="tabsSeg" role="tablist" aria-label="定义方式" ' +
+        'style="grid-template-columns:repeat(2,minmax(0,1fr))">' +
+        items.map(function(it){
+          return '<button class="t" role="tab" data-p="' + it.v + '" aria-selected="' + (String(page) === it.v) + '" ' +
+            'tabindex="' + (String(page) === it.v ? 0 : -1) + '">' + it.label + '</button>';
+        }).join('') + '</div>';
+    } else {
+      host.innerHTML = '<div class="tabsUl" role="tablist" aria-label="定义方式">' +
+        items.map(function(it){
+          return '<button class="t" role="tab" data-p="' + it.v + '" aria-selected="' + (String(page) === it.v) + '" ' +
+            'tabindex="' + (String(page) === it.v ? 0 : -1) + '">' + it.label + '</button>';
+        }).join('') + '</div>';
+    }
+    document.getElementById('tabsLine').hidden = tabStyle !== 'ul';
+    host.querySelectorAll('[data-p]').forEach(function(b){
+      b.addEventListener('click', function(){ setPage(Number(b.getAttribute('data-p'))); });
+      // 方向键在 tab 之间移动：官方两种 tab 都这么做（SegmentedTabs 的 onKeyDown、
+      // TaskDetail 的 button onKeyDown 都是 ←/→/Home/End），这里照搬并顺手把焦点带过去。
+      b.addEventListener('keydown', function(e){
+        if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+        var n = -1;
+        if (e.key === 'ArrowLeft') n = 0;
+        else if (e.key === 'ArrowRight') n = 1;
+        else if (e.key === 'Home') n = 0;
+        else if (e.key === 'End') n = 1;
+        if (n < 0) return;
+        e.preventDefault(); e.stopPropagation();
+        setPage(n);
+        var btn = host.querySelectorAll('[data-p]')[n];
+        if (btn) btn.focus();
+      });
+    });
+  }
+
+  function paintTrack(){
+    var tr = document.getElementById('tr');
+    if (!tr) return;
+    var w = tr.clientWidth, PAD = 12, p = vToLog(sec);
+    var x = PAD + (w - PAD*2) * p;
+    tr.querySelector('.fill').style.width = x + 'px';
+    tr.querySelector('.thumb').style.left = x + 'px';
+    tr.setAttribute('aria-valuenow', String(Math.round(sec)));
+    // 刻度
+    var olds = tr.querySelectorAll('.tk'); for (var i=0;i<olds.length;i++) olds[i].remove();
+    [30,300,3600,21600,86400].forEach(function(v){
+      var t = vToLog(v), px = PAD + (w - PAD*2) * t;
+      var el = document.createElement('div');
+      el.className = 'tk';
+      el.style.left = Math.max(14, Math.min(w-14, px)) + 'px';
+      el.textContent = v < 60 ? v+'s' : v < 3600 ? (v/60)+'m' : (v/3600)+'h';
+      tr.appendChild(el);
+    });
+  }
+
+  function renderBody(){
+    var body = document.getElementById('body');
+    body.innerHTML = page === 0 ? pageOne() : pageTwo();
+    body.setAttribute('aria-label', page === 0 ? '多久之后' : '具体时刻');
+
+    if (page === 0) {
+      paintTrack();
+      var tr = document.getElementById('tr');
+      var dragging = false;
+      function apply(x){
+        var r = tr.getBoundingClientRect(), PAD = 12;
+        var t = Math.max(0, Math.min(1, (x - r.left - PAD) / (r.width - PAD*2)));
+        var v = logToV(t);
+        sec = Math.max(MIN_SEC, Math.min(MAX_SEC, Math.round(snapOn ? snap(v) : v)));
+        paintTrack(); syncReadout(); renderFoot();
+      }
+      tr.addEventListener('pointerdown', function(e){
+        dragging = true; tr.classList.add('dragging');
+        try { tr.setPointerCapture(e.pointerId); } catch(_){}
+        apply(e.clientX); e.preventDefault();
+      });
+      tr.addEventListener('pointermove', function(e){ if(!dragging) return; apply(e.clientX); e.preventDefault(); });
+      function end(e){ if(!dragging) return; dragging=false; tr.classList.remove('dragging');
+        try { tr.releasePointerCapture(e.pointerId); } catch(_){} }
+      tr.addEventListener('pointerup', end);
+      tr.addEventListener('pointercancel', end);
+      tr.addEventListener('keydown', function(e){
+        var d = e.key==='ArrowRight'||e.key==='ArrowUp' ? 1 : (e.key==='ArrowLeft'||e.key==='ArrowDown' ? -1 : 0);
+        if (!d) return;
+        sec = Math.max(MIN_SEC, Math.min(MAX_SEC, sec + d*fineStep(sec)*(e.shiftKey?6:1)));
+        paintTrack(); syncReadout(); renderFoot(); e.preventDefault();
+      });
+
+      var num = document.getElementById('num');
+      num.addEventListener('change', function(){
+        var v = Number(num.value);
+        if (!Number.isFinite(v) || v <= 0) { num.value = String(Math.round(sec/60)); return; }
+        sec = Math.max(MIN_SEC, Math.min(MAX_SEC, Math.round(v*60)));
+        paintTrack(); syncReadout(); renderFoot();
+      });
+      document.getElementById('up').addEventListener('click', function(){
+        sec = Math.min(MAX_SEC, (Math.round(sec/60)+1)*60); paintTrack(); syncReadout(); renderFoot();
+      });
+      document.getElementById('dn').addEventListener('click', function(){
+        sec = Math.max(MIN_SEC, (Math.round(sec/60)-1)*60); paintTrack(); syncReadout(); renderFoot();
+      });
+      document.getElementById('pSnap').addEventListener('click', function(){
+        snapOn = !snapOn; this.setAttribute('aria-pressed', snapOn?'true':'false');
+      });
+      document.getElementById('pIn').addEventListener('click', function(){
+        var raw = window.prompt('多少分钟之后？（5 秒 – 24 小时）', String(Math.round(sec/60)));
+        if (raw === null) return;
+        var m = /^(\d+(?:\.\d+)?)$/.exec(String(raw).trim());
+        if (!m) return;
+        sec = Math.max(MIN_SEC, Math.min(MAX_SEC, Math.round(Number(m[1])*60)));
+        paintTrack(); syncReadout(); renderFoot();
+      });
+    } else {
+      var dIn = document.getElementById('dIn'), tIn = document.getElementById('tIn');
+      function faceDate(){
+        var d = new Date(custom.date + 'T00:00:00');
+        var f = document.getElementById('dFace');
+        if (f) f.textContent = (d.getMonth()+1) + '/' + d.getDate() + ' ' + WK[d.getDay()];
+      }
+      dIn.addEventListener('change', function(){
+        if (!dIn.value) { dIn.value = custom.date; return; }
+        custom.date = dIn.value; faceDate(); renderFoot();
+      });
+      tIn.addEventListener('change', function(){
+        custom.time = tIn.value || '00:00';
+        var f = document.getElementById('tFace'); if (f) f.textContent = custom.time;
+        renderFoot();
+      });
+      body.querySelectorAll('[data-q]').forEach(function(b){
+        b.addEventListener('click', function(){
+          var q = b.getAttribute('data-q');
+          var d = new Date(now);
+          if (q === 'morn') d.setDate(d.getDate()+1);
+          d.setHours(q === 'eve' ? 18 : 9, 0, 0, 0);
+          custom.date = [d.getFullYear(), pad(d.getMonth()+1), pad(d.getDate())].join('-');
+          custom.time = clock(d.getTime());
+          dIn.value = custom.date; tIn.value = custom.time;
+          var f1 = document.getElementById('dFace');
+          if (f1) f1.textContent = (d.getMonth()+1) + '/' + d.getDate() + ' ' + WK[d.getDay()];
+          var f2 = document.getElementById('tFace'); if (f2) f2.textContent = custom.time;
+          renderFoot();
+        });
+      });
+    }
+  }
+  /** 页内没有大数字块了：相对值只出现在步进器里，落点只出现在常驻底。 */
+  function syncReadout(){ renderFoot(); }
+  function setPage(n){
+    page = n;
+    renderTabs(); renderBody(); renderFoot();
+    document.querySelectorAll('#pseg button').forEach(function(b){
+      b.setAttribute('aria-pressed', String(Number(b.getAttribute('data-pg')) === n));
+    });
+  }
+
+  /* ---------- 顶栏 ---------- */
+  document.querySelectorAll('#wseg button').forEach(function(b){
+    b.addEventListener('click', function(){
+      width = Number(b.getAttribute('data-w'));
+      document.getElementById('p').setAttribute('data-w', String(width));
+      document.querySelectorAll('#wseg button').forEach(function(x){
+        x.setAttribute('aria-pressed', String(x === b));
+      });
+      setTimeout(function(){ paintTrack(); measure(); }, 200);
+    });
+  });
+  document.querySelectorAll('#tseg button').forEach(function(b){
+    b.addEventListener('click', function(){
+      tabStyle = b.getAttribute('data-t');
+      document.querySelectorAll('#tseg button').forEach(function(x){
+        x.setAttribute('aria-pressed', String(x === b));
+      });
+      renderTabs(); measure();
+    });
+  });
+  document.querySelectorAll('#pseg button').forEach(function(b){
+    b.addEventListener('click', function(){ setPage(Number(b.getAttribute('data-pg'))); setTimeout(measure, 20); });
+  });
+  document.getElementById('theme').addEventListener('click', function(){
+    var b = document.body;
+    b.setAttribute('data-theme', b.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+    measure();
+  });
+
+  /* ---------- 实测 ---------- */
+  function measure(){
+    var p = document.getElementById('p');
+    var tabs = document.querySelector('#tabsHost > div');
+    var body = document.getElementById('body');
+    var foot = p.querySelector('.foot');
+    var r = p.getBoundingClientRect();
+    var h = p.scrollHeight;
+    var th = tabs ? tabs.getBoundingClientRect().height : 0;
+    var bh = body.getBoundingClientRect().height;
+    var fh = foot.getBoundingClientRect().height;
+    document.getElementById('dims').textContent =
+      '面板 ' + Math.round(r.width) + '×' + Math.round(h) + ' · tab ' + Math.round(th) +
+      ' · 内容区 ' + Math.round(bh) + ' · 底 ' + Math.round(fh);
+    document.getElementById('stageCap').innerHTML =
+      '当前：<b>' + width + 'px</b> 宽、<b>' + (tabStyle === 'seg' ? '胶囊 tab（官方 sm）' : '下划线 tab') + '</b>、第 <b>' + (page+1) +
+      '</b> 页。面板总高 <b>' + Math.round(h) + 'px</b>，其中 tab 条 ' + Math.round(th) +
+      'px、内容区 ' + Math.round(bh) + 'px、常驻底 ' + Math.round(fh) + 'px。';
+  }
+
+  /* 宽度换算表 */
+  (function(){
+    function row(W){
+      var track = W - 24;
+      var p45 = 2700*(LB-LA)/track/60;
+      var p24 = 86400*(LB-LA)/track/60;
+      var span = (Math.log(2)/(LB-LA))*track;
+      return '<tr><th>' + W + 'px' + (W === 300 ? '（建议）' : '') + '</th>' +
+        '<td class="mono">' + track + 'px</td>' +
+        '<td class="mono ondata">' + p45.toFixed(2) + ' 分/px</td>' +
+        '<td class="mono ondata">' + p24.toFixed(1) + ' 分/px</td>' +
+        '<td class="mono ondata">' + span.toFixed(0) + 'px</td></tr>';
+    }
+    document.getElementById('wtab').innerHTML = [340,300,280,260].map(row).join('');
+  })();
+
+  setPage(0);
+  renderTabs();
+  measure();
+  window.addEventListener('resize', function(){ paintTrack(); measure(); });
+})();
+</script>
+</body>
+</html>

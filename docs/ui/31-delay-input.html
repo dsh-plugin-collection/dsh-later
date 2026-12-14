@@ -1,0 +1,811 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>dsh-later · 延迟定义的四种入口</title>
+<style>
+  :root {
+    --bg: #0f1115; --card: #171a20; --card2: #1c2027; --line: #262b33;
+    --text: #e6e9ef; --muted: #9aa2ad; --faint: #6b7380;
+    --accent: #6ea8fe; --accent-weak: rgba(110, 168, 254, .14);
+    --ok: #56d364; --ok-weak: rgba(86, 211, 100, .13);
+    --warn: #f0b429; --warn-weak: rgba(240, 180, 41, .13);
+    --bad: #f2777a; --bad-weak: rgba(242, 119, 122, .13);
+    --radius: 10px;
+    --font: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  }
+  body[data-theme="light"] {
+    --bg: #f4f5f7; --card: #ffffff; --card2: #f8f9fb; --line: #e2e5ea;
+    --text: #1b1f26; --muted: #5c646f; --faint: #8b939e;
+    --accent: #2f6fd0; --accent-weak: rgba(47, 111, 208, .09);
+    --ok: #1f8f3a; --ok-weak: rgba(31, 143, 58, .09);
+    --warn: #97650a; --warn-weak: rgba(151, 101, 10, .1);
+    --bad: #c22b2f; --bad-weak: rgba(194, 43, 47, .09);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 28px 24px 60px;
+    background: var(--bg); color: var(--text); font: 14px/1.6 var(--font);
+    -webkit-font-smoothing: antialiased;
+  }
+  .page { max-width: 940px; margin: 0 auto; }
+  h1 { font-size: 26px; line-height: 1.3; margin: 0 0 10px; letter-spacing: -.01em; }
+  h2 { font-size: 15px; margin: 0 0 2px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  h3 { font-size: 14px; margin: 22px 0 8px; color: var(--text); }
+  .lede { color: var(--muted); margin: 0 0 18px; max-width: 760px; }
+  code { font: 12px/1.5 var(--mono); background: var(--card2); border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px; }
+  .bar {
+    position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 14px;
+    padding: 10px 14px; margin: 0 0 20px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+  }
+  .grp { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+  .btn {
+    font: 12px/1 var(--font); color: var(--text); background: var(--card2); border: 1px solid var(--line);
+    border-radius: 7px; padding: 7px 10px; cursor: pointer;
+  }
+  .btn:hover { border-color: var(--accent); }
+  .btn[aria-pressed="true"] { background: var(--accent-weak); border-color: var(--accent); color: var(--accent); }
+  .clock { font: 12px/1 var(--mono); color: var(--text); }
+  input[type="range"] { width: 220px; accent-color: var(--accent); }
+
+  .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 26px; margin-bottom: 8px; }
+  .col { min-width: 0; }
+  .head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+  .pill { font-size: 11px; padding: 1px 7px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+  .pill.good { color: var(--ok); border-color: var(--ok); background: var(--ok-weak); }
+  .pill.mid { color: var(--warn); border-color: var(--warn); background: var(--warn-weak); }
+  .pill.bad { color: var(--bad); border-color: var(--bad); background: var(--bad-weak); }
+  .stage {
+    min-height: 300px; padding: 16px 12px; border: 1px dashed var(--line); border-radius: var(--radius);
+    background: linear-gradient(180deg, var(--card2), transparent 70%);
+  }
+  .cap { font-size: 12px; color: var(--faint); margin: 8px 0 0; }
+
+  /* ---- 面板外壳：与 SchedPanel 同尺寸（340px / padding 12 / radius lg） ---- */
+  .p {
+    width: 340px; max-width: 100%; margin: 0 auto; padding: 12px;
+    background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, .28);
+  }
+  .p-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+  .p-title { font-size: 13px; font-weight: 600; }
+  .p-close { font-size: 12px; color: var(--faint); background: none; border: 0; cursor: pointer; padding: 2px 4px; }
+  .lbl { font-size: 11px; color: var(--muted); margin: 10px 0 6px; text-transform: none; }
+
+  .chip {
+    font: 12px/1 var(--font); color: var(--text); background: var(--card2);
+    border: 1px solid var(--line); border-radius: 8px; height: 30px; padding: 0 8px;
+    cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+  }
+  .chip:hover { border-color: var(--accent); }
+  .chip.on { border-color: var(--accent); background: var(--accent-weak); color: var(--accent); }
+  .chip.dim { opacity: .45; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .grid2 .wide { grid-column: span 2; }
+
+  .number-line {
+    display: flex; align-items: center; justify-content: center; gap: 14px;
+    padding: 10px 0 4px;
+  }
+  .round {
+    width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--line);
+    background: var(--card2); color: var(--text); font-size: 17px; line-height: 1; cursor: pointer;
+  }
+  .round:hover { border-color: var(--accent); color: var(--accent); }
+  .big { font-size: 26px; font-weight: 650; letter-spacing: -.02em; min-width: 116px; text-align: center; }
+  .big small { font-size: 13px; font-weight: 400; color: var(--muted); margin-left: 3px; }
+  .nudge { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 8px; }
+  .nudge .chip { justify-content: center; padding: 0; }
+  .direct {
+    display: flex; align-items: center; gap: 6px; margin-top: 8px;
+    border: 1px solid var(--line); border-radius: 8px; background: var(--card2); padding: 0 8px; height: 30px;
+  }
+  .direct span { font-size: 11px; color: var(--muted); white-space: nowrap; }
+  .direct input {
+    flex: 1; min-width: 0; background: none; border: 0; outline: none; color: var(--text);
+    font: 12px/1 var(--mono);
+  }
+  .direct input::placeholder { color: var(--faint); }
+
+  .land {
+    margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: var(--card2);
+    border: 1px solid var(--line); font-size: 12px; color: var(--muted);
+  }
+  .land b { color: var(--text); font-weight: 600; }
+  .land .row { margin-top: 3px; }
+  .land.bad { border-color: var(--bad); background: var(--bad-weak); color: var(--bad); }
+  /* 真实面板里那行是 ss-hint：12px 三级色、无边框无底色 */
+  .land.hintonly { background: none; border-color: transparent; padding: 2px 2px 0; font-size: 12px; }
+  .land.ok { border-color: var(--ok); }
+  .tag {
+    display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--muted);
+    border: 1px solid var(--line); border-radius: 99px; padding: 1px 7px; margin-top: 6px;
+  }
+  .tag.good { color: var(--ok); border-color: var(--ok); }
+  .cta {
+    width: 100%; height: 34px; margin-top: 10px; border-radius: 8px; cursor: pointer;
+    border: 1px solid var(--accent); background: var(--accent); color: #fff;
+    font: 12px/1 var(--font); display: flex; align-items: center; justify-content: center; gap: 6px;
+  }
+  .cta:disabled { background: var(--card2); border-color: var(--line); color: var(--faint); cursor: not-allowed; }
+  .foot { font-size: 11px; color: var(--faint); margin-top: 6px; text-align: center; }
+
+  /* P2：一行输入 */
+  .line {
+    display: flex; align-items: center; gap: 6px; border: 1px solid var(--accent);
+    border-radius: 8px; background: var(--card2); padding: 0 8px; height: 34px;
+  }
+  .line input { flex: 1; min-width: 0; background: none; border: 0; outline: none; color: var(--text); font: 13px/1 var(--mono); }
+  .sugg { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+  .sugg .chip { height: 24px; font: 11px/1 var(--mono); padding: 0 7px; }
+
+  /* 拒绝项 */
+  .reject .stage { background: none; border-style: solid; border-color: var(--line); min-height: 0; }
+  .dbar { position: relative; height: 34px; margin: 18px 4px 10px; border-radius: 99px; background: var(--card2); border: 1px solid var(--line); }
+  .dfill { position: absolute; inset: 0 66% 0 0; border-radius: 99px 0 0 99px; background: var(--accent-weak); border-right: 1px solid var(--accent); }
+  .dhandle { position: absolute; left: 33%; top: -9px; transform: translateX(-50%); font: 11px/1 var(--mono); background: var(--accent); color: #fff; border-radius: 99px; padding: 3px 8px; }
+  .marks { display: flex; justify-content: space-between; font: 10px/1 var(--mono); color: var(--faint); }
+
+  table { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 12px; }
+  th, td { border-bottom: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { color: var(--muted); font-weight: 500; background: var(--card2); }
+  td b { font-weight: 600; }
+  .yes { color: var(--ok); } .no { color: var(--bad); } .part { color: var(--warn); }
+
+  .note {
+    margin-top: 10px; padding: 10px 12px; border-left: 2px solid var(--accent);
+    background: var(--card2); border-radius: 0 8px 8px 0; font-size: 12px; color: var(--muted);
+  }
+  .note b { color: var(--text); }
+  .note.warn { border-left-color: var(--warn); }
+  .note.bad { border-left-color: var(--bad); }
+</style>
+</head>
+<body data-theme="dark">
+<div class="page">
+  <h1>延迟定义：四条更直接的入口</h1>
+  <p class="lede">
+    上一页（<code>30-sched-panel-optimize.html</code>）改的是<b>同一个芯片面板</b>的毛病。这一页换题目：
+    面板那六枚芯片在<b>定义「多久之后」</b>这件事上根本不是一个定义面——两枚相对（10 分钟 / 1 小时），
+    两枚是墙钟，一枚智能，一枚要你再挑日期和时间。想要「45 分钟后」，只能走「自定义」，而自定义会把
+    你的<b>延迟</b>翻译成一个<b>绝对时刻</b>再交出去，于是「从现在起 45 分钟」这个意图在数据里就丢了。
+    下面四条是四种不同的答案，同一个模拟时钟、同一份 340px 面板尺寸，可直接点。
+  </p>
+
+  <div class="bar">
+    <div class="grp"><label>模拟时刻</label>
+      <input id="slider" type="range" min="0" max="1439" value="584" /><span class="clock" id="clock">09:44</span></div>
+    <div class="grp"><button class="btn" id="play" aria-pressed="false">▶ 播放 60×</button></div>
+    <div class="grp"><button class="btn" id="lunch">跳到 12:30</button></div>
+    <div class="grp"><button class="btn" id="theme">深色 / 浅色</button></div>
+  </div>
+
+  <div class="grid">
+    <!-- ============ P0 现状 ============ -->
+    <div class="col">
+      <div class="head"><h2>P0 · 现状<span class="pill mid">基准</span></h2></div>
+      <div class="stage">
+        <div class="p" id="p0">
+          <div class="p-head"><span class="p-title">定时提醒</span><button class="p-close" aria-label="关闭">✕</button></div>
+          <div class="grid2" id="p0chips"></div>
+          <div class="land" id="p0land"></div>
+          <button class="cta" id="p0cta">加入 · 定时提醒</button>
+          <div class="foot" id="p0foot"></div>
+        </div>
+      </div>
+      <p class="cap">
+        相对只有两档、芯片本身不写落点；<code>自定义</code> 走 <code>at</code>，把「45 分钟后」变成墙钟。
+        要到 45 分钟：点「自定义」→ 点日期 → 点时间 → 键入时刻 → 确认，<b>4 次点按 + 1 次键入，且意图被改写</b>。
+      </p>
+    </div>
+
+    <!-- ============ P1 步进延迟 ============ -->
+    <div class="col">
+      <div class="head"><h2>P1 · 从现在起 N<span class="pill good">推荐</span></h2></div>
+      <div class="stage">
+        <div class="p" id="p1">
+          <div class="p-head"><span class="p-title">定时提醒</span><button class="p-close" aria-label="关闭">✕</button></div>
+          <div class="number-line">
+            <button class="round" id="p1minus" aria-label="减">−</button>
+            <div class="big" id="p1big">10<small>分钟</small></div>
+            <button class="round" id="p1plus" aria-label="加">＋</button>
+          </div>
+          <div class="nudge">
+            <button class="chip" data-n="-15">−15 分</button>
+            <button class="chip" data-n="-5">−5 分</button>
+            <button class="chip" data-n="5">＋5 分</button>
+            <button class="chip" data-n="15">＋15 分</button>
+          </div>
+          <div class="direct"><span>按分钟</span><input id="p1in" type="text" inputmode="numeric" placeholder="直接输入 45" /></div>
+          <div class="land" id="p1land"></div>
+          <button class="cta" id="p1cta">定时提醒</button>
+          <div class="foot">到点只提醒，不替你发言</div>
+        </div>
+      </div>
+      <p class="cap">
+        唯一语义就是「从现在起多久」，连续可调、可细可粗；始终提交 <code>after_seconds</code>，
+        因此<b>可暂停</b>，且进度条的起点天然就是「你按下那一刻」（<code>window_seconds</code>）。
+        <code>at</code> 也能画条，但起点只能拿创建时刻凑——它不记得你要的是「多久」。
+      </p>
+    </div>
+
+    <!-- ============ P2 一行 ============ -->
+    <div class="col">
+      <div class="head"><h2>P2 · 一行说清<span class="pill mid">需共用一个解析器</span></h2></div>
+      <div class="stage">
+        <div class="p" id="p2">
+          <div class="p-head"><span class="p-title">定时提醒</span><button class="p-close" aria-label="关闭">✕</button></div>
+          <div class="line">
+            <input id="p2in" type="text" value="+45m" spellcheck="false" aria-label="时间写法" />
+          </div>
+          <div class="land ok" id="p2land"></div>
+          <div class="lbl">试试这些（点一下填进输入行）</div>
+          <div class="sugg" id="p2sugg"></div>
+          <div class="tag" id="p2tag"></div>
+          <button class="cta" id="p2cta">定时提醒</button>
+          <div class="foot">到点只提醒，不替你发言</div>
+        </div>
+      </div>
+      <p class="cap">
+        宿主 <code>/later</code> 早就认这套写法（<code>+45m</code>、<code>半小时后</code>、<code>+1h*3</code>…），
+        面板却一个都不认。一行输入 + 实时回声，等价于「把已有语法搬上界面」。
+      </p>
+    </div>
+
+    <!-- ============ P3 芯片加微调 ============ -->
+    <div class="col">
+      <div class="head"><h2>P3 · 芯片 ＋ 微调<span class="pill good">改动最小</span></h2></div>
+      <div class="stage">
+        <div class="p" id="p3">
+          <div class="p-head"><span class="p-title">定时提醒</span><button class="p-close" aria-label="关闭">✕</button></div>
+          <div class="grid2" id="p3chips"></div>
+          <div class="nudge" style="grid-template-columns:repeat(3,1fr)">
+            <button class="chip" id="p3m5">−5 分</button>
+            <span class="chip" style="justify-content:center;cursor:default;opacity:.7" id="p3step">±5 分</span>
+            <button class="chip" id="p3p5">＋5 分</button>
+          </div>
+          <div class="direct"><span>按分钟</span><input id="p3in" type="text" inputmode="numeric" placeholder="直接输入 45" /></div>
+          <div class="land" id="p3land"></div>
+          <button class="cta" id="p3cta">定时提醒</button>
+          <div class="foot">到点只提醒，不替你发言</div>
+        </div>
+      </div>
+      <p class="cap">
+        芯片原样保留（熟手感、能在 1 次点按里给出「今晚 18:00」这种墙钟），每枚补上落点，
+        相对芯片再用 ±5 分 / 直接输入续到任意值。<b>是 P0 的超集</b>，不用新解析器。
+      </p>
+    </div>
+  </div>
+
+  <h3>四条路摆在一起</h3>
+  <table>
+    <thead>
+      <tr>
+        <th style="width:16%">—</th><th style="width:21%">P0 现状</th><th style="width:21%">P1 从现在起 N</th>
+        <th style="width:21%">P2 一行说清</th><th style="width:21%">P3 芯片＋微调</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><th>能定义的延迟</th>
+        <td>{10 分, 1 小时} 两档，其余靠墙钟倒推</td>
+        <td class="yes">连续：1 秒 ~ 100 年（<code>MAX_AFTER_SECONDS</code>）</td>
+        <td class="yes">`+45m` / `半小时后` / `+1h20m` / `+1h*3` 一次成</td>
+        <td class="part">{两档} ± 任意 5 分步进 / 直接输入</td></tr>
+      <tr><th>到「45 分钟后」</th>
+        <td class="no">4 步，且变成 <code>at</code></td>
+        <td class="yes">3 次点按（＋15 ＋15 ＋5），或 1 次输入</td>
+        <td class="yes">打 4 个字符</td>
+        <td class="part">3 次点按或 1 次输入</td></tr>
+      <tr><th>提交字段</th>
+        <td><code>after_seconds</code> / <code>at</code></td>
+        <td class="yes">恒为 <code>after_seconds</code></td>
+        <td>两者都可能是（<code>*N</code> 会展开多条）</td>
+        <td>相对→<code>after_seconds</code>，墙钟→<code>at</code></td></tr>
+      <tr><th>可暂停</th>
+        <td class="part">仅那两枚相对芯片</td>
+        <td class="yes">是（<code>after</code> 是唯一可暂停的 kind）</td>
+        <td class="part">相对写法是，墙钟写法不是</td>
+        <td class="part">相对那几枚是</td></tr>
+      <tr><th>进度条起点</th>
+        <td class="part">相对：你按下那刻；墙钟：创建时刻</td>
+        <td class="yes">你按下那刻（<code>window_seconds</code>）</td>
+        <td class="part">同上，随写法变</td>
+        <td class="part">同上</td></tr>
+      <tr><th>新增依赖</th>
+        <td>—</td>
+        <td class="yes">无（只是把 <code>after_seconds</code> 交出去）</td>
+        <td class="no">要把解析器搬进客户端（见下方硬账）</td>
+        <td class="yes">无</td></tr>
+      <tr><th>多语言</th>
+        <td>跟 <code>ui.ts</code> 走，已有 8 语</td>
+        <td class="yes">只多几个量词，跟 <code>ui.ts</code> 走</td>
+        <td class="no">8 语各一套语法要客户端也认</td>
+        <td class="yes">跟 <code>ui.ts</code> 走</td></tr>
+    </tbody>
+  </table>
+
+  <h3>P1 为什么放在首选</h3>
+  <p class="lede" style="margin-bottom:8px">
+    问题不在「芯片太少」，而在<b>用离散预设去表达连续量</b>。补芯片永远补不完（10 分、30 分、45 分、1 小时、2 小时…），
+    而「从现在起」这个语义只需要一个连续控件就能覆盖全集，且落点、倒计时、暂停都天然成立。
+    芯片不是被删掉，而是降级成 P1 上的「＋15 分 / ＋5 分」这种一次性加速键——点它仍然只改数字，不改变语义。
+  </p>
+  <div class="note">
+    <b>与既有实现的关系：</b> P1 的面板宽度、圆角、内边距沿用 <code>styles.ts</code> 的 <code>.ss-panel</code>（340px / 12px / radius-lg）；
+    提交走同一个 <code>CreateCommandPayload.after_seconds</code>。也就是说这一条<b>不需要宿主加任何能力</b>，
+    只需要 <code>SchedPanel.tsx</code> 把 <code>quickOptions</code> 换成步进状态。
+  </div>
+
+  <h3>三条硬账（P2 尤其要看）</h3>
+  <div class="note warn">
+    <b>1 · 解析器现在到不了浏览器。</b> <code>parseScheduleInput</code> 住在 <code>src/commands.ts:936</code>，
+    而 <code>tsconfig.client.json</code> 的 include 只有 <code>src/client/**</code>、<code>smart-window.ts</code>、
+    <code>time-utils.ts</code>、<code>domain.ts</code>、<code>locale-id.ts</code>——<code>commands.ts</code> 不在里面。
+    它还有 40 处 <code>tr()</code>、16 处 <code>tf()</code> 把错误文案指到宿主字典，<code>time-utils.ts:77</code> 自己就写着
+    「在这里 import 8 门宿主字典会给 client 白搭约 118KB」。所以 P2 的实时回声，<b>必须先抽一个共享模块</b>
+    （例如 <code>src/delay-expr.ts</code>，host 与 client 都 import，客户端 tsconfig 加一行），否则就是两套语法各写一遍、
+    迟早漂移——这是本仓最忌讳的。
+  </div>
+  <div class="note warn">
+    <b>2 · 解析结果没法从命令通道回传。</b> <code>callCommand</code>（<code>client/index.tsx:326-343</code>）只回
+    <code>{ matched }</code>，业务文本落在会话记录里。想「边打边回显」再去读会话事件，等于为一行提示写脏数据。
+    所以回声只能是<b>客户端自己算</b>——这又把上一条的共享模块变成硬前置。
+  </div>
+  <div class="note bad">
+    <b>3 · <code>*N</code> 在面板里塞不进一次提交。</b> <code>+1h*3</code> 展开成 3 条独立任务
+    （<code>MAX_OCCURRENCES = 10</code>，相邻 ≥ <code>MIN_OCCURRENCE_INTERVAL_SECONDS = 60</code> 秒）。
+    面板的创建路径一次只发一条 <code>/user-schedule-create</code>，要做多条就得循环 N 次、逐条处理失败。
+    P2 的输入行能<b>识别</b>并如实显示「这是 3 条」，但<b>本轮不建议</b>让它一次建多条。
+  </div>
+
+  <h3>顺带说一下拖拽那条</h3>
+  <div class="col reject" style="max-width:520px">
+    <div class="head"><h2>R · 拖拽时间轴<span class="pill mid">已重做，结论改了</span></h2></div>
+    <div class="stage">
+      <div class="dbar"><span class="dfill"></span><span class="dhandle">10 分</span></div>
+      <div class="marks"><span>0</span><span>12h</span><span>24h</span></div>
+    </div>
+    <p class="cap">
+      <b>本页先前那句「1px ≈ 4.8 分钟、拖不到 45 分」只对「整尺线性铺满 24 小时」成立。</b>
+      把它真做出来之后（<code>32-drag-timeline.html</code>：对数刻度 + 吸附 + 键盘 + 撤销 + 数字锚），
+      45 分是能拖到的，5 秒到 24 小时也全覆盖——但代价换成<b>远端粒度 48 分钟/px</b>，
+      且非刻度值仍要数字框。所以它不是替代，是<b>粗排层</b>：拖到附近，数字框定准。
+    </p>
+  </div>
+
+  <h3>一条与方案无关、但每份文案都得记住的</h3>
+  <div class="note">
+    面板与工具这两条通道建出来的提醒是 <code>delivery: 'context'</code>：到点它是<b>把提醒注入会话</b>，
+    不是以用户身份发言。只有人亲手敲的 <code>/later</code> 才是真的延迟发送（<code>trustedDelivery: 'user'</code>，
+    而且能带输入框里的附件）。所以上面四份 CTA 都写「定时提醒」，都带一行「到点只提醒，不替你发言」——
+    写成「发送」就是一句兑现不了的承诺。（P0 现状那枚按钮的文案正是「加入 · … 发送」。）
+  </div>
+
+  <p class="cap" style="margin-top:24px">
+    模拟时钟：2026-12-01（周二），<code>Asia/Shanghai</code>。<code>工作时间</code> 与
+    <code>今天 18:00 / 明天 09:00</code> 的取值跟随 <code>DEFAULT_SMART_WINDOW</code>
+    （09:00 / 12:00–14:00 / 18:00）；午餐时段（12:00–14:00）按 <code>nextSmartTarget</code> 的现有行为回「现在 +2 分钟」，
+    这一处要不要改是产品决策，本页<b>不改</b>。
+  </p>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var WK = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+  var BASE = new Date(2026, 11, 1, 0, 0, 0, 0).getTime();
+  var WORK_START = 9, WORK_END = 18, LUNCH_START = 12, LUNCH_END = 14, SMART_MIN = 120; // 秒
+  var MIN_SEC = 5, MAX_SEC = 100 * 365.25 * 86400;
+
+  var mod = 584;            // 09:44
+  var now = BASE + mod * 60000;
+  var playing = false, timer = null;
+
+  var p = function (n) { return String(n).padStart(2, '0'); };
+  function fields(ms) {
+    var x = new Date(ms);
+    return { y: x.getFullYear(), mo: x.getMonth() + 1, dd: x.getDate(), wd: WK[x.getDay()], hh: x.getHours(), mi: x.getMinutes() };
+  }
+  function clock(ms) { var f = fields(ms); return p(f.hh) + ':' + p(f.mi); }
+  function dayLabel(ms) { var f = fields(ms); return f.mo + '/' + f.dd + ' ' + f.wd; }
+  function dayClock(ms) { return dayLabel(ms) + ' ' + clock(ms); }
+  function ago(ms) {
+    if (ms <= 0) return '该时刻已过';
+    var s = ms / 1000;
+    if (s < 60) return '约 ' + Math.round(s) + ' 秒后';
+    if (s < 3600) return '约 ' + Math.round(s / 60) + ' 分钟后';
+    if (s < 86400) { var h = s / 3600; return '约 ' + (h >= 10 ? Math.round(h) : Math.round(h * 10) / 10) + ' 小时后'; }
+    var d = s / 86400;
+    return '约 ' + (d >= 10 ? Math.round(d) : Math.round(d * 10) / 10) + ' 天后';
+  }
+  function span(sec) {
+    var units = [[86400, '天'], [3600, '小时'], [60, '分钟'], [1, '秒']];
+    for (var i = 0; i < units.length; i++) {
+      var u = units[i];
+      if (sec % u[0] === 0 && sec / u[0] >= 1) {
+        return { v: sec / u[0], u: u[1] };
+      }
+    }
+    return { v: Math.round(sec / 60), u: '分钟' };
+  }
+  function smartTarget(from) {
+    var f = fields(from);
+    if (f.hh >= LUNCH_START && f.hh < LUNCH_END) return from + SMART_MIN * 1000;
+    var cands = [WORK_START, LUNCH_END, WORK_END].map(function (h) {
+      var x = new Date(from); x.setHours(h, 0, 0, 0); return x.getTime();
+    }).filter(function (e) { return e > from; });
+    if (cands.length) return Math.min.apply(null, cands);
+    var n = new Date(from); n.setDate(n.getDate() + 1); n.setHours(WORK_START, 0, 0, 0); return n.getTime();
+  }
+  function todayAt(h) {
+    var x = new Date(now); x.setHours(h, 0, 0, 0); return x.getTime();
+  }
+  function tomorrowAt(h) {
+    var x = new Date(now); x.setDate(x.getDate() + 1); x.setHours(h, 0, 0, 0); return x.getTime();
+  }
+
+  /* ---------- P0 现状 ---------- */
+  var p0sel = 'after-600';
+  var p0land = document.getElementById('p0land');
+  var p0chips = document.getElementById('p0chips');
+  var p0foot = document.getElementById('p0foot');
+  var p0cta = document.getElementById('p0cta');
+
+  function p0options() {
+    var list = [
+      { key: 'after-600', label: '10分钟后', sec: 600 },
+      { key: 'after-3600', label: '1小时后', sec: 3600 }
+    ];
+    var eve = todayAt(WORK_END);
+    if (eve > now) list.push({ key: 'at-eve', label: '今天 ' + WORK_END + ':00', at: eve });
+    var morn = tomorrowAt(WORK_START);
+    if (morn > now) list.push({ key: 'at-morn', label: '明天 ' + p(WORK_START) + ':00', at: morn });
+    var s = smartTarget(now);
+    if (s > now) list.push({ key: 'smart', label: '工作时间', at: s });
+    list.push({ key: 'custom', label: '自定义…' });
+    return list;
+  }
+  function p0target() {
+    var opts = p0options(), o = null, i;
+    for (i = 0; i < opts.length; i++) if (opts[i].key === p0sel) o = opts[i];
+    if (!o || o.key === 'custom') return null;
+    if (o.sec !== undefined) return { epoch: now + o.sec * 1000, field: 'after_seconds' };
+    return { epoch: o.at, field: 'at' };
+  }
+  function renderP0() {
+    var opts = p0options(), html = '', i, o;
+    for (i = 0; i < opts.length; i++) {
+      o = opts[i];
+      html += '<button class="chip' + (o.key === p0sel ? ' on' : '') + (o.key === 'custom' && opts.length % 2 === 1 && i === opts.length - 1 ? ' wide' : '') + '" data-k="' + o.key + '">' + o.label + '</button>';
+    }
+    p0chips.innerHTML = html;
+    var t = p0target();
+    if (p0sel === 'custom') {
+      p0land.className = 'land';
+      p0land.innerHTML = '<div class="row">「自定义…」展开是<b>日期 + 时间</b>两个输入框</div><div class="row">提交字段：<b>at</b>（你能表达「45 分钟后」，但数据里存的是一个墙钟时刻）</div>';
+      p0cta.textContent = '加入 · 定时提醒';
+      p0foot.textContent = '';
+    } else if (t) {
+      p0land.className = 'land hintonly';
+      p0land.innerHTML = '<div class="row"><b>' + dayClock(t.epoch) + '</b> · ' + ago(t.epoch - now) + '</div>' +
+        '<div class="row">这几行小字是 <code>targetLabel</code> 那行提示——<b>芯片本位不显示落点</b>，选中之后才出现</div>';
+      p0cta.textContent = '加入 · ' + clock(t.epoch) + ' 发送';
+      p0foot.textContent = '文案写「发送」，但这条通道到点是提醒，不是替你发言';
+    } else {
+      p0land.className = 'land';
+      p0land.innerHTML = '没有可用的落点';
+      p0cta.textContent = '加入 · 定时提醒';
+      p0foot.textContent = '';
+    }
+  }
+  p0chips.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-k]');
+    if (!b) return;
+    p0sel = b.getAttribute('data-k');
+    renderP0();
+  });
+
+  /* ---------- P1 步进 ---------- */
+  var p1sec = 600;
+  var p1big = document.getElementById('p1big');
+  var p1land = document.getElementById('p1land');
+  var p1cta = document.getElementById('p1cta');
+  var p1in = document.getElementById('p1in');
+
+  function p1stepSec() {
+    if (p1sec < 3600) return 300;
+    if (p1sec < 86400) return 1800;
+    return 86400;
+  }
+  function renderP1() {
+    var s = span(p1sec);
+    p1big.innerHTML = s.v + '<small>' + s.u + '</small>';
+    var epoch = now + p1sec * 1000;
+    p1land.innerHTML = '<div class="row">落点 <b>' + dayClock(epoch) + '</b> · ' + ago(p1sec * 1000) + '</div>' +
+      '<div class="row"><span class="tag good">可暂停 · 进度条从此刻起算</span></div>' +
+      '<div class="row">提交 <b>after_seconds: ' + p1sec + '</b></div>';
+    p1cta.disabled = false;
+    p1cta.textContent = '定时提醒 · ' + clock(epoch) + ' 到点';
+  }
+  function bump(sec) {
+    p1sec = Math.max(MIN_SEC, Math.min(MAX_SEC, Math.round(sec)));
+    renderP1();
+  }
+  document.getElementById('p1plus').addEventListener('click', function () { bump(p1sec + p1stepSec()); });
+  document.getElementById('p1minus').addEventListener('click', function () { bump(p1sec - p1stepSec()); });
+  Array.prototype.forEach.call(document.querySelectorAll('#p1 .nudge .chip'), function (b) {
+    b.addEventListener('click', function () { bump(p1sec + Number(b.getAttribute('data-n')) * 60); });
+  });
+  p1in.addEventListener('input', function () {
+    var raw = p1in.value.trim();
+    if (!raw) return;
+    var m = /^(\d+(?:\.\d+)?)$/.exec(raw);
+    if (!m) { p1land.className = 'land bad'; p1land.innerHTML = '只收分钟数字，例如 45'; p1cta.disabled = true; return; }
+    var mins = Number(m[1]);
+    if (!(mins > 0)) { p1land.className = 'land bad'; p1land.innerHTML = '分钟数要大于 0'; p1cta.disabled = true; return; }
+    p1land.className = 'land';
+    p1sec = Math.min(MAX_SEC, Math.round(mins * 60));
+    renderP1();
+  });
+
+  /* ---------- P2 一行 ---------- */
+  var p2in = document.getElementById('p2in');
+  var p2land = document.getElementById('p2land');
+  var p2tag = document.getElementById('p2tag');
+  var p2cta = document.getElementById('p2cta');
+  var p2sugg = document.getElementById('p2sugg');
+
+  var CN_UNIT = { '秒': 1, '秒钟': 1, '分': 60, '分钟': 60, '小时': 3600, '个小时': 3600, '钟头': 3600, '天': 86400, '日': 86400, '周': 604800 };
+  var EN_UNIT = { s: 1, sec: 1, secs: 1, second: 1, seconds: 1, m: 60, min: 60, mins: 60, minute: 60, minutes: 60, h: 3600, hr: 3600, hrs: 3600, hour: 3600, hours: 3600, d: 86400, day: 86400, days: 86400, w: 604800, week: 604800, weeks: 604800 };
+
+  function parseDelay(raw, at) {
+    var s = raw.trim();
+    if (!s) return null;
+    var m, n, u;
+    // +45m / +1h20m / +30s
+    if (/^\+/.test(s)) {
+      var rest = s.slice(1), total = 0, got = false, end = 0;
+      var re = /(\d+(?:\.\d+)?)\s*([a-zA-Z]+|秒钟|秒|分钟|个小时|小时|钟头|天|日|周)/g;
+      while ((m = re.exec(rest))) {
+        n = Number(m[1]); u = m[2].toLowerCase();
+        var unit = CN_UNIT[m[2]] !== undefined ? CN_UNIT[m[2]] : EN_UNIT[u];
+        if (unit === undefined) return null;
+        total += n * unit; got = true;
+        end = re.lastIndex;   // exec 返回 null 时 lastIndex 已归零，得自己记
+      }
+      if (!got || end !== rest.length) {
+        // 也可能只是 +45 这种裸数字 → 分钟
+        m = /^(\d+(?:\.\d+)?)$/.exec(rest);
+        if (!m) return null;
+        total = Number(m[1]) * 60;
+      }
+      return { sec: total };
+    }
+    // 半小时后 / 半小时
+    if (/^半\s*(个)?\s*小时(后)?$/.test(s)) return { sec: 1800 };
+    // 30分钟后 / 45 分钟 / 两小时后（只认阿拉伯数字）
+    m = /^(\d+(?:\.\d+)?)\s*(秒钟|秒|分钟|分|个小时|小时|钟头|天|日|周)?\s*(后|以后)?$/.exec(s);
+    if (m && m[2]) return { sec: Number(m[1]) * CN_UNIT[m[2]] };
+    // in 30 minutes
+    m = /^in\s+(\d+(?:\.\d+)?)\s*([a-zA-Z]+)$/i.exec(s);
+    if (m) { var eu = EN_UNIT[m[2].toLowerCase()]; if (eu !== undefined) return { sec: Number(m[1]) * eu }; }
+    // 裸数字 → 分钟（与 +45 同义，容错）
+    m = /^(\d{1,3})$/.exec(s);
+    if (m) return { sec: Number(m[1]) * 60 };
+    // 明天9点 / 今晚18:00 / 今天18:00
+    m = /^(明天|今日|今天|今晚|明早)\s*(\d{1,2})(?::(\d{2}))?(?:点|时)?(?::(\d{2}))?$/.exec(s);
+    if (m) {
+      var hh = Number(m[2]), mm = Number(m[3] || m[4] || 0);
+      if (hh > 23 || mm > 59) return null;
+      var d = new Date(now);
+      if (m[1] === '明天' || m[1] === '明早') d.setDate(d.getDate() + 1);
+      d.setHours(hh, mm, 0, 0);
+      var e = d.getTime();
+      if (e <= now) return { epoch: e, past: true };
+      return { epoch: e };
+    }
+    // 9点半 / 9:30 / 1532
+    m = /^(\d{1,2})点半$/.exec(s);
+    if (m) return atToday(Number(m[1]), 30);
+    m = /^(\d{1,2}):(\d{2})$/.exec(s);
+    if (m) { if (Number(m[1]) > 23 || Number(m[2]) > 59) return null; return atToday(Number(m[1]), Number(m[2])); }
+    m = /^(\d{1,2})点$/.exec(s);
+    if (m) return atToday(Number(m[1]), 0);
+    m = /^(\d{4})$/.exec(s);
+    if (m) { var v = m[1]; return atToday(Number(v.slice(0, 2)), Number(v.slice(2))); }
+    return null;
+
+    function atToday(h, mi) {
+      if (h > 23) return null;
+      var d2 = new Date(now); d2.setHours(h, mi, 0, 0);
+      var ep = d2.getTime();
+      if (ep <= now) return atTomorrow(h, mi);
+      return { epoch: ep };
+    }
+  }
+  function atTomorrow(h, mi) {
+    var d = new Date(now); d.setDate(d.getDate() + 1); d.setHours(h, mi, 0, 0);
+    return { epoch: d.getTime() };
+  }
+  function parseAll(raw) {
+    var s = raw.trim();
+    var m = /^(.+?)\s*[*×x]\s*(\d+)\s*(次)?$/.exec(s);
+    if (m) {
+      var base = parseDelay(m[1], now), n = Number(m[2]);
+      if (base && base.sec) {
+        if (n > 10) return { error: '一次最多 10 条（MAX_OCCURRENCES）' };
+        if (base.sec < 60) return { error: '多条时相邻间隔不得低于 60 秒' };
+        return { repeat: { base: base.sec, count: n } };
+      }
+    }
+    var r = parseDelay(s, now);
+    if (!r) return null;
+    return r;
+  }
+  function renderP2() {
+    var raw = p2in.value;
+    var r = parseAll(raw);
+    p2tag.textContent = '';
+    p2tag.className = 'tag';
+    if (r === null) {
+      p2land.className = 'land bad';
+      p2land.innerHTML = '<div class="row">认不出「' + (raw.trim() ? raw.trim() : '空') + '」</div><div class="row">试试 +45m、30分钟后、半小时后、9点半、明天9点</div>';
+      p2cta.disabled = true; p2cta.textContent = '定时提醒';
+      return;
+    }
+    if (r.error) {
+      p2land.className = 'land bad';
+      p2land.innerHTML = r.error;
+      p2cta.disabled = true; p2cta.textContent = '定时提醒';
+      return;
+    }
+    if (r.past) {
+      p2land.className = 'land bad';
+      p2land.innerHTML = '<div class="row">「' + raw.trim() + '」是 <b>' + dayClock(r.epoch) + '</b>，已经过了</div><div class="row">换成具体日期，或改说明天的时刻</div>';
+      p2cta.disabled = true; p2cta.textContent = '定时提醒';
+      return;
+    }
+    if (r.repeat) {
+      var pts = [], i;
+      for (i = 1; i <= r.repeat.count; i++) pts.push(clock(now + r.repeat.base * 1000 * i));
+      p2land.className = 'land ok';
+      p2land.innerHTML = '<div class="row">识别为 <b>' + r.repeat.count + ' 条独立任务</b>：' + pts.join(' · ') + '</div>' +
+        '<div class="row">每条都能单独取消 / 暂停 / 改内容（<code>*N</code> 在宿主侧就是展开成 N 条 one-shot）</div>';
+      p2tag.className = 'tag';
+      p2tag.textContent = '本轮不建议：面板一次只提交一条';
+      p2cta.disabled = true; p2cta.textContent = '定时提醒（多条待定）';
+      return;
+    }
+    var epoch, extra;
+    if (r.sec) { epoch = now + r.sec * 1000; extra = '从现在起 <b>' + span(r.sec).v + ' ' + span(r.sec).u + '</b> → 提交 <code>after_seconds: ' + Math.round(r.sec) + '</code>'; }
+    else { epoch = r.epoch; extra = '墙钟时刻 → 提交 <code>at</code>'; }
+    var isAfter = r.sec !== undefined;
+    p2land.className = 'land ok';
+    p2land.innerHTML = '<div class="row">落点 <b>' + dayClock(epoch) + '</b> · ' + ago(epoch - now) + '</div>' +
+      '<div class="row">' + extra + '</div>';
+    p2tag.className = 'tag' + (isAfter ? ' good' : '');
+    p2tag.textContent = isAfter ? '可暂停 · 进度条从此刻起算' : '墙钟时刻：不可暂停（进度条起点取创建时刻）';
+    p2cta.disabled = false;
+    p2cta.textContent = '定时提醒 · ' + clock(epoch) + ' 到点';
+  }
+  p2in.addEventListener('input', renderP2);
+  var SUGG = ['+45m', '+5m', '+1h', '+1h20m', '30分钟后', '半小时后', '+1h*3', '9点半', '明天9点', '1532'];
+  p2sugg.innerHTML = SUGG.map(function (s) { return '<button class="chip" data-s="' + s + '">' + s + '</button>'; }).join('');
+  p2sugg.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-s]');
+    if (!b) return;
+    p2in.value = b.getAttribute('data-s');
+    renderP2();
+  });
+
+  /* ---------- P3 芯片＋微调 ---------- */
+  var p3sel = 'after-600';
+  var p3sec = 600;
+  var p3chips = document.getElementById('p3chips');
+  var p3land = document.getElementById('p3land');
+  var p3cta = document.getElementById('p3cta');
+  var p3in = document.getElementById('p3in');
+  var p3stepEl = document.getElementById('p3step');
+
+  function p3options() {
+    var list = [
+      { key: 'after-600', label: '10 分钟', sec: 600, rel: true },
+      { key: 'after-3600', label: '1 小时', sec: 3600, rel: true }
+    ];
+    var eve = todayAt(WORK_END);
+    if (eve > now) list.push({ key: 'at-eve', label: '今天 ' + WORK_END + ':00', at: eve });
+    var morn = tomorrowAt(WORK_START);
+    if (morn > now) list.push({ key: 'at-morn', label: '明天 ' + p(WORK_START) + ':00', at: morn });
+    var s = smartTarget(now);
+    if (s > now) list.push({ key: 'smart', label: '工作时间', at: s });
+    return list;
+  }
+  function p3target() {
+    var opts = p3options(), i, o = null;
+    for (i = 0; i < opts.length; i++) if (opts[i].key === p3sel) o = opts[i];
+    if (!o) return null;
+    if (o.sec !== undefined) return { epoch: now + p3sec * 1000, after: true };
+    return { epoch: o.at, after: false };
+  }
+  function renderP3() {
+    var opts = p3options(), html = '', i, o, t;
+    for (i = 0; i < opts.length; i++) {
+      o = opts[i];
+      // 选中那枚用当前微调值，未选中的按自己的原始秒数算——否则每枚都显示同一个时刻
+      var sec = o.sec !== undefined ? (o.key === p3sel ? p3sec : o.sec) : undefined;
+      var ep = sec !== undefined ? now + sec * 1000 : o.at;
+      html += '<button class="chip' + (o.key === p3sel ? ' on' : '') + '" data-k="' + o.key + '">' + o.label +
+        '<span style="opacity:.6;font:11px/1 var(--mono)">' + clock(ep) + '</span></button>';
+    }
+    html += '<button class="chip wide" data-k="custom" style="justify-content:center">自定义…</button>';
+    p3chips.innerHTML = html;
+    t = p3target();
+    var relSel = (function () { var l = p3options(); for (var j = 0; j < l.length; j++) if (l[j].key === p3sel) return !!l[j].rel; return false; })();
+    p3stepEl.style.opacity = relSel ? '1' : '.4';
+    if (!relSel) { p3cta.disabled = true; p3cta.textContent = '定时提醒'; p3land.className = 'land'; p3land.innerHTML = '墙钟芯片不可微调——换成相对芯片再用 ±'; return; }
+    var s = span(p3sec);
+    p3land.className = 'land';
+    p3land.innerHTML = '<div class="row">落点 <b>' + dayClock(t.epoch) + '</b> · ' + ago(t.epoch - now) + '</div>' +
+      '<div class="row">提交 <b>after_seconds: ' + p3sec + '</b>（' + s.v + ' ' + s.u + '）</div>' +
+      '<div class="row"><span class="tag good">可暂停 · 进度条从此刻起算</span></div>';
+    p3cta.disabled = false;
+    p3cta.textContent = '定时提醒 · ' + clock(t.epoch) + ' 到点';
+  }
+  p3chips.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-k]');
+    if (!b) return;
+    var k = b.getAttribute('data-k');
+    p3sel = k;
+    if (k === 'after-600') p3sec = 600;
+    if (k === 'after-3600') p3sec = 3600;
+    renderP3();
+  });
+  document.getElementById('p3p5').addEventListener('click', function () { p3sec = Math.min(MAX_SEC, p3sec + 300); renderP3(); });
+  document.getElementById('p3m5').addEventListener('click', function () { p3sec = Math.max(MIN_SEC, p3sec - 300); renderP3(); });
+  p3in.addEventListener('input', function () {
+    var m = /^(\d+(?:\.\d+)?)$/.exec(p3in.value.trim());
+    if (!m) return;
+    p3sec = Math.min(MAX_SEC, Math.round(Number(m[1]) * 60));
+    renderP3();
+  });
+
+  /* ---------- 时钟 ---------- */
+  function renderAll() {
+    document.getElementById('clock').textContent = clock(now);
+    document.getElementById('slider').value = String(mod);
+    renderP0(); renderP1(); renderP2(); renderP3();
+  }
+  var slider = document.getElementById('slider');
+  function setMod(v) {
+    mod = Math.max(0, Math.min(1439, Math.round(v)));
+    now = BASE + mod * 60000;
+    // 落点已经过的芯片要自动退场（与 SchedPanel 的 epoch > now 过滤一致）
+    var opts = p0options();
+    var ok = false, i;
+    for (i = 0; i < opts.length; i++) if (opts[i].key === p0sel) ok = true;
+    if (!ok) p0sel = 'after-600';
+    renderAll();
+  }
+  slider.addEventListener('input', function () { setMod(Number(slider.value)); });
+  document.getElementById('lunch').addEventListener('click', function () { setMod(750); });
+  var play = document.getElementById('play');
+  play.addEventListener('click', function () {
+    playing = !playing;
+    play.setAttribute('aria-pressed', String(playing));
+    play.textContent = playing ? '⏸ 暂停' : '▶ 播放 60×';
+    if (playing) {
+      timer = setInterval(function () { setMod(mod + 1); }, 1000);
+    } else { clearInterval(timer); timer = null; }
+  });
+  document.getElementById('theme').addEventListener('click', function () {
+    var b = document.body;
+    b.setAttribute('data-theme', b.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+  });
+
+  renderAll();
+})();
+</script>
+</body>
+</html>

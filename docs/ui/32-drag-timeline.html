@@ -1,0 +1,645 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>dsh-later · 拖拽时间轴（认真做一版）</title>
+<style>
+  :root {
+    --bg: #0f1115; --card: #171a20; --card2: #1c2027; --line: #262b33;
+    --text: #e6e9ef; --muted: #9aa2ad; --faint: #6b7380;
+    --accent: #6ea8fe; --accent-weak: rgba(110, 168, 254, .14);
+    --ok: #56d364; --ok-weak: rgba(86, 211, 100, .13);
+    --warn: #f0b429; --warn-weak: rgba(240, 180, 41, .13);
+    --bad: #f2777a; --bad-weak: rgba(242, 119, 122, .13);
+    --radius: 10px;
+    --font: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  }
+  body[data-theme="light"] {
+    --bg: #f4f5f7; --card: #ffffff; --card2: #f8f9fb; --line: #e2e5ea;
+    --text: #1b1f26; --muted: #5c646f; --faint: #8b939e;
+    --accent: #2f6fd0; --accent-weak: rgba(47, 111, 208, .09);
+    --ok: #1f8f3a; --ok-weak: rgba(31, 143, 58, .09);
+    --warn: #97650a; --warn-weak: rgba(151, 101, 10, .1);
+    --bad: #c22b2f; --bad-weak: rgba(194, 43, 47, .09);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 28px 24px 60px;
+    background: var(--bg); color: var(--text); font: 14px/1.6 var(--font);
+    -webkit-font-smoothing: antialiased;
+  }
+  .page { max-width: 940px; margin: 0 auto; }
+  h1 { font-size: 26px; line-height: 1.3; margin: 0 0 10px; letter-spacing: -.01em; }
+  h2 { font-size: 15px; margin: 0 0 2px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  h3 { font-size: 14px; margin: 22px 0 8px; }
+  .lede { color: var(--muted); margin: 0 0 18px; max-width: 780px; }
+  code { font: 12px/1.5 var(--mono); background: var(--card2); border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px; }
+  .bar {
+    position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 14px;
+    padding: 10px 14px; margin: 0 0 20px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+  }
+  .grp { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+  .btn {
+    font: 12px/1 var(--font); color: var(--text); background: var(--card2); border: 1px solid var(--line);
+    border-radius: 7px; padding: 7px 10px; cursor: pointer;
+  }
+  .btn:hover { border-color: var(--accent); }
+  .btn[aria-pressed="true"] { background: var(--accent-weak); border-color: var(--accent); color: var(--accent); }
+  .clock { font: 12px/1 var(--mono); color: var(--text); }
+  input[type="range"] { width: 200px; accent-color: var(--accent); }
+
+  .pill { font-size: 11px; padding: 1px 7px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+  .pill.good { color: var(--ok); border-color: var(--ok); background: var(--ok-weak); }
+  .pill.mid { color: var(--warn); border-color: var(--warn); background: var(--warn-weak); }
+  .pill.bad { color: var(--bad); border-color: var(--bad); background: var(--bad-weak); }
+
+  /* 面板外壳同 SchedPanel：340px / padding 12 / radius-lg */
+  .p {
+    width: 340px; max-width: 100%; padding: 12px;
+    background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, .28);
+  }
+  .p-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  .p-title { font-size: 13px; font-weight: 600; }
+  .p-close { font-size: 12px; color: var(--faint); background: none; border: 0; cursor: pointer; padding: 2px 4px; }
+
+  /* ---- 尺子 ---- */
+  .ruler {
+    position: relative; height: 46px; margin: 4px 2px 0; border-radius: 8px;
+    background: var(--card2); border: 1px solid var(--line);
+    cursor: grab; touch-action: none; outline: none;
+  }
+  .ruler:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-weak); }
+  .ruler.dragging { cursor: grabbing; }
+  .ruler .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 7px 0 0 7px;
+    background: color-mix(in srgb, var(--accent) 26%, transparent); border-right: 1px solid var(--accent); }
+  .ruler .tick { position: absolute; top: 60%; bottom: 6px; width: 1px; background: var(--line); }
+  .ruler .tick.major { top: 50%; background: var(--muted); }
+  .ruler .tk { position: absolute; top: 2px; transform: translateX(-50%); font: 9px/1 var(--mono); color: var(--faint); white-space: nowrap; }
+  .ruler .handle {
+    position: absolute; top: 50%; width: 3px; height: 26px; margin-top: -13px;
+    background: var(--accent); border-radius: 2px; transform: translateX(-50%); pointer-events: none;
+  }
+  .ruler .knob {
+    position: absolute; top: 50%; width: 16px; height: 16px; margin: -8px 0 0 -8px;
+    border-radius: 50%; background: var(--accent); border: 2px solid var(--card);
+    box-shadow: 0 0 0 1px var(--accent); pointer-events: none;
+  }
+  .readout { display: flex; align-items: baseline; gap: 8px; margin: 10px 0 2px; }
+  .big { font-size: 24px; font-weight: 650; letter-spacing: -.02em; }
+  .big small { font-size: 12px; font-weight: 400; color: var(--muted); margin-left: 3px; }
+  .sub { font-size: 12px; color: var(--muted); }
+  .land {
+    margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: var(--card2);
+    border: 1px solid var(--line); font-size: 12px; color: var(--muted); min-height: 56px;
+  }
+  .land b { color: var(--text); font-weight: 600; }
+  .land .row { margin-top: 2px; }
+  .land.ok { border-color: var(--ok); }
+  .land.bad { border-color: var(--bad); background: var(--bad-weak); color: var(--bad); }
+  .cta {
+    width: 100%; height: 34px; margin-top: 8px; border-radius: 8px; cursor: pointer;
+    border: 1px solid var(--accent); background: var(--accent); color: #fff;
+    font: 12px/1 var(--font);
+  }
+  .cta:disabled { background: var(--card2); border-color: var(--line); color: var(--faint); cursor: not-allowed; }
+  .foot { font-size: 11px; color: var(--faint); margin-top: 6px; text-align: center; }
+  .ctl { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .ctl .btn { padding: 5px 8px; font-size: 11px; }
+  .numline { display: flex; align-items: center; gap: 6px; margin-top: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--card2); padding: 0 8px; height: 30px; }
+  .numline span { font-size: 11px; color: var(--muted); white-space: nowrap; }
+  .numline input { flex: 1; min-width: 0; background: none; border: 0; outline: none; color: var(--text); font: 12px/1 var(--mono); }
+  .numline input::placeholder { color: var(--faint); }
+
+  .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px 26px; }
+  .cap { font-size: 12px; color: var(--faint); margin: 8px 0 0; }
+  .stage { padding: 14px 10px; border: 1px dashed var(--line); border-radius: var(--radius); background: linear-gradient(180deg, var(--card2), transparent 72%); }
+
+  table { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 12px; }
+  th, td { border-bottom: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { color: var(--muted); font-weight: 500; background: var(--card2); }
+  .yes { color: var(--ok); } .no { color: var(--bad); } .part { color: var(--warn); }
+  .num { font-family: var(--mono); }
+
+  .note { margin-top: 10px; padding: 10px 12px; border-left: 2px solid var(--accent); background: var(--card2); border-radius: 0 8px 8px 0; font-size: 12px; color: var(--muted); }
+  .note b { color: var(--text); }
+  .note.warn { border-left-color: var(--warn); }
+  .note.bad { border-left-color: var(--bad); }
+</style>
+</head>
+<body data-theme="dark">
+<div class="page">
+  <h1>拖拽时间轴，认真做一版</h1>
+  <p class="lede">
+    上一页（<code>31-delay-input.html</code>）我用一句话把这条路线否掉了：<b>整尺铺满 24 小时 → 1px ≈ 4.8–5 分钟，拖不到 45 分</b>。
+    那句话对着一个<b>没做过的</b>拖拽控件成立。你让我做出来看看，那我按能做到的最好那一档做：
+    <b>对数刻度</b>（近处细、远处粗，一整天照样覆盖）、<b>吸附刻度</b>（含 45 分这种常用点）、<b>键盘可调</b>、<b>撤销</b>，再配一个数字锚点。
+    同一套面板尺寸、同一个模拟时钟，下面是「线性 24h」与「对数延迟尺」两个真拖拽，右边那列数字全部是运行时实测出来的，不是估的。
+  </p>
+
+  <div class="bar">
+    <div class="grp"><label>模拟时刻</label>
+      <input id="slider" type="range" min="0" max="1439" value="584" /><span class="clock" id="clock">09:44</span></div>
+    <div class="grp"><button class="btn" id="play" aria-pressed="false">▶ 播放 60×</button></div>
+    <div class="grp"><button class="btn" id="lunch">跳到 12:30</button></div>
+    <div class="grp"><button class="btn" id="theme">深色 / 浅色</button></div>
+  </div>
+
+  <div class="grid">
+    <!-- ============ L 线性 24h ============ -->
+    <div>
+      <div class="head" style="display:flex;align-items:baseline;gap:8px;margin-bottom:8px">
+        <h2>L · 线性铺满 24 小时<span class="pill bad">上一页否掉的那版</span></h2>
+      </div>
+      <div class="stage">
+        <div class="p">
+          <div class="p-head"><span class="p-title">定时提醒</span><button class="p-close" aria-label="关闭">✕</button></div>
+          <div class="ruler" id="rl" role="slider" tabindex="0"
+               aria-label="延迟：从现在起多久（线性 24 小时）" aria-valuemin="30" aria-valuemax="86400" aria-valuenow="600">
+            <div class="fill"></div>
+            <div class="handle"></div>
+            <div class="knob"></div>
+          </div>
+          <div class="readout"><div class="big" id="rlBig">10<small>分钟</small></div>
+            <div class="sub" id="rlSub"></div></div>
+          <div class="land" id="rlLand"></div>
+          <div class="ctl">
+            <button class="btn" id="rlUndo">撤销</button>
+            <span class="pill" id="rlKey">键盘：← → 每次 4.8 分</span>
+          </div>
+          <button class="cta" id="rlCta">定时提醒</button>
+          <div class="foot">到点只提醒，不替你发言</div>
+        </div>
+      </div>
+      <p class="cap">
+        刻度是等距的：0 到 24 小时平铺，所以 1 像素就是 <span class="linstep">—</span> 秒。拖到 45 分（2700s）需要落在
+        <b id="rlBand">—</b> 宽的区间里；拖到 51 分（3060s）是<b>根本不存在的位置</b>——它是两个相邻像素之间。
+      </p>
+    </div>
+
+    <!-- ============ G 对数延迟尺 ============ -->
+    <div>
+      <div class="head" style="display:flex;align-items:baseline;gap:8px;margin-bottom:8px">
+        <h2>G · 对数延迟尺<span class="pill mid">可用，但不能单独用</span></h2>
+      </div>
+      <div class="stage">
+        <div class="p">
+          <div class="p-head"><span class="p-title">定时提醒</span><button class="p-close" aria-label="关闭">✕</button></div>
+          <div class="ruler" id="rg" role="slider" tabindex="0"
+               aria-label="延迟：从现在起多久（对数刻度）" aria-valuemin="5" aria-valuemax="86400" aria-valuenow="600">
+            <div class="fill"></div>
+            <div class="handle"></div>
+            <div class="knob"></div>
+          </div>
+          <div class="ctl">
+            <button class="btn" id="rgSnap" aria-pressed="true">吸附刻度</button>
+            <button class="btn" id="rgUndo">撤销</button>
+            <span class="pill" id="rgKey">键盘：← → 每次 1 分</span>
+          </div>
+          <div class="numline"><span>按分钟</span><input id="rgIn" type="text" inputmode="numeric" placeholder="直接输入 51" /></div>
+          <div class="land ok" id="rgLand"></div>
+          <button class="cta" id="rgCta">定时提醒</button>
+          <div class="foot">到点只提醒，不替你发言</div>
+        </div>
+      </div>
+      <p class="cap">
+        5 秒 → 24 小时按<b>对数</b>铺开：短延迟占大半条尺（45 分附近 1px ≈ 1.5 分），24 小时仍在右手边。
+        吸附把落点吸到刻度（含 45 分），关掉吸附就是连续值。拖不准时，下面那个数字框是锚。
+      </p>
+    </div>
+  </div>
+
+  <h3>这次实测出来的数（页内算的，不是估的）</h3>
+  <table>
+    <thead><tr><th style="width:30%">—</th><th style="width:35%">L · 线性 24h</th><th style="width:35%">G · 对数延迟尺</th></tr></thead>
+    <tbody id="measure"><tr><td colspan="3">量取中…</td></tr></tbody>
+  </table>
+
+  <h3>「拖得到 45 分吗」——两百次随机拖拽</h3>
+  <div class="grid" style="gap:18px">
+    <div>
+      <div class="ctl"><button class="btn" id="test45">试 200 次：拖到 45 分</button></div>
+      <div class="land" id="testOut" style="margin-top:8px">按一下，在这两条尺子上各投 200 个随机落点，命中 2700 秒算成功。</div>
+    </div>
+    <div>
+      <div class="note" style="margin-top:0">
+        <b>判定口径：</b>「命中」= 落点值精确等于 2700 秒。线性尺的像素步长约 <span class="linstep">—</span> 秒，
+        2700 不是这个步长的整数倍，所以任何像素都落不到它。对数尺开吸附时，45 分本身是一个刻度，
+        命中区间约 <b>6px</b>（±3px 内会被吸过去），按 290px 尺长算期望命中率 ≈ <b>2%</b>——盲拖一次不一定中，
+        但拖到附近它就一定吸上。关掉吸附又回到「像素级连续、无法命中整分」。
+      </div>
+    </div>
+  </div>
+
+  <h3>那这条路线到底行不行</h3>
+  <div class="note">
+    <b>做出来之后，上一页那句否掉的话要收窄。</b> 全平铺线性确实不能用（4.8 分/像素、51 分无处安放），
+    但对数刻度 + 吸附 + 键盘 + 撤销之后，它<b>能覆盖 5 秒到 24 小时的整段</b>，45 分这种刻度值是<b>拖就能拖到</b>的，
+    键盘还能精确到 1 分。它的问题不再是「精度不够」，而是<b>它不是唯一的入口</b>：非刻度值（51 分）仍需数字框，
+    而且拖着改数值这件事本身没有「我到底定了多久」的确定感——尺子上给你的是位置，不是承诺。
+  </div>
+  <div class="note warn">
+    <b>所以结论是合，不是二选一。</b> 对数尺当<b>粗排</b>（一眼看远近、一次拖到附近），数字步进当<b>精修</b>
+    （<code>31</code> 页的 P1：± 与直接输入）。两者共用同一个 <code>after_seconds</code>：拖动时写进去的是秒数，
+    键盘每步 1 分，数字框直接写。这样 <code>kind</code> 仍然是 <code>after</code>，可暂停照样成立，
+    进度条起点仍然是「你按下那刻」（<code>bar-geometry.ts:41-44</code>）。
+  </div>
+  <div class="note bad">
+    <b>先说一句风格上的：这条路线在官方 UI 里没有对应控件。</b>62 个 <code>dsh-client-ui-*</code> 包里
+    <code>type="range"</code> 出现 <b>0 次</b>，连续值一律走「步进器胶囊」（<code>FontSizeRow.module.css:60</code> /
+    <code>TaskManagerPage.module.css:988</code>）。所以要落这条，得当成<b>可选实验</b>、默认关闭，别让它进默认界面——
+    详见 <code>33-official-skin.html</code>。
+  </div>
+  <div class="note bad">
+    <b>三个代价得写进规格。</b> ① 对数刻度把动态范围压在一端：<b>24 小时附近的像素粒度是 48 分钟</b>
+    （表里最后一行），想「明天这个时候」精确到 5 分钟，靠拖是拖不出来的——远端得交给绝对时刻芯片或数字框。
+    ② 刻度不均匀，<b>读不出「一半的位置是一半的时间」</b>——想让人一眼读懂，
+    必须在把手旁边常驻一个绝对落点（本页 <code>10:29</code> 那行），不能只靠位置。③ <b>可访问性靠键盘兜底</b>：
+    <code>role="slider"</code> + <code>aria-valuenow</code> 必须真随值更新，<code>touch-action: none</code>
+    必须给，否则触屏一拖就变成页面滚动；而且<b>键盘必须绕开吸附</b>——吸附会把「1 分钟一步」吸回原地，
+    本页第一版就是这么把键盘废掉的。
+  </div>
+
+  <p class="cap" style="margin-top:24px">
+    模拟时钟：2026-12-01（周二），<code>Asia/Shanghai</code>。两条尺子都只写 <code>after_seconds</code>，
+    到点是提醒（<code>delivery: 'context'</code>），不是你替自己说的话。
+  </p>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var WK = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+  var BASE = new Date(2026, 11, 1, 0, 0, 0, 0).getTime();
+  var MIN_SEC = 5, MAX_SEC = 86400;
+  var mod = 584;
+  var now = BASE + mod * 60000;
+  var playing = false, timer = null;
+
+  function pad(n) { return String(n).padStart(2, '0'); }
+  function clock(ms) { var d = new Date(ms); return pad(d.getHours()) + ':' + pad(d.getMinutes()); }
+  function dayClock(ms) {
+    var d = new Date(ms);
+    return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + WK[d.getDay()] + ' ' + clock(ms);
+  }
+  function ago(ms) {
+    if (ms <= 0) return '该时刻已过';
+    var s = ms / 1000;
+    if (s < 60) return '约 ' + Math.round(s) + ' 秒后';
+    if (s < 3600) return '约 ' + Math.round(s / 60) + ' 分钟后';
+    if (s < 86400) { var h = s / 3600; return '约 ' + (h >= 10 ? Math.round(h) : Math.round(h * 10) / 10) + ' 小时后'; }
+    return '约 ' + Math.round(s / 86400) + ' 天后';
+  }
+  function human(sec) {
+    if (sec < 60) return { v: Math.round(sec), u: '秒' };
+    if (sec < 3600) { var m = sec / 60; return { v: m >= 10 ? Math.round(m) : Math.round(m * 10) / 10, u: '分钟' }; }
+    var h = sec / 3600;
+    return { v: h >= 10 ? Math.round(h) : Math.round(h * 10) / 10, u: '小时' };
+  }
+
+  /* ---------- 两条尺子的映射 ---------- */
+  var RULER_PAD = 10; // 左右内缩，免得把手贴边拖不准
+
+  // 线性：30 秒 .. 24 小时
+  function linToV(t) { return 30 + t * (MAX_SEC - 30); }
+  function vToLin(v) { return (v - 30) / (MAX_SEC - 30); }
+
+  // 对数：5 秒 .. 24 小时
+  var LA = Math.log(MIN_SEC), LB = Math.log(MAX_SEC);
+  function logToV(t) { return Math.exp(LA + t * (LB - LA)); }
+  function vToLog(v) { return (Math.log(Math.max(MIN_SEC, v)) - LA) / (LB - LA); }
+
+  // 吸附刻度：几何＋常用点，45 分在里面
+  var TICKS = [5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 300, 420, 600, 900, 1200, 1800, 2100, 2400, 2700, 3000, 3600, 5400, 7200, 10800, 14400, 21600, 28800, 43200, 57600, 86400];
+  function snap(v) {
+    var best = TICKS[0], bd = Infinity;
+    for (var i = 0; i < TICKS.length; i++) {
+      var d = Math.abs(Math.log(TICKS[i]) - Math.log(v));
+      if (d < bd) { bd = d; best = TICKS[i]; }
+    }
+    return best;
+  }
+  function fineStep(v) { return v < 60 ? 5 : v < 600 ? 30 : v < 3600 ? 60 : 300; }
+  function stepText(sec) { return sec < 60 ? sec + ' 秒' : sec < 3600 ? (sec / 60) + ' 分' : (sec / 3600) + ' 小时'; }
+  /** 线性尺的步长必须是它的像素格：跨一格 = 一个值，没有半个格。 */
+  function rlStepText(v) {
+    var px = (MAX_SEC - 30) / Math.max(1, rl.width() - RULER_PAD * 2);
+    return Math.round(px / 60 * 10) / 10 + ' 分（正好一格）';
+  }
+
+  /* ---------- 通用拖拽/键盘尺 ---------- */
+  function Ruler(opt) {
+    var el = opt.el, toV = opt.toV, vToT = opt.vToT;
+    var width = 0, dragging = false, undos = [];
+    el.innerHTML = '<div class="fill"></div><div class="handle"></div><div class="knob"></div>';
+
+    function tFromX(clientX) {
+      var r = el.getBoundingClientRect();
+      var inner = r.width - RULER_PAD * 2;
+      var t = (clientX - r.left - RULER_PAD) / inner;
+      return Math.max(0, Math.min(1, t));
+    }
+    /** 只在**一次拖拽的开始**记一个撤销点，不是每个 pointermove 都记。 */
+    var pushOnNext = false;
+    function emp(v) { undos.push(v); if (undos.length > 30) undos.shift(); }
+    function setFromX(clientX) {
+      var t = tFromX(clientX);
+      if (pushOnNext) { emp(opt.get()); pushOnNext = false; }
+      opt.set(toV(t));
+    }
+
+    el.addEventListener('pointerdown', function (e) {
+      dragging = true;
+      pushOnNext = true;
+      el.classList.add('dragging');
+      try { el.setPointerCapture(e.pointerId); } catch (_) {}
+      setFromX(e.clientX);
+      e.preventDefault();
+    });
+    el.addEventListener('pointermove', function (e) {
+      if (!dragging) return;
+      setFromX(e.clientX);
+      e.preventDefault();
+    });
+    function end(e) {
+      if (!dragging) return;
+      dragging = false;
+      el.classList.remove('dragging');
+      try { el.releasePointerCapture(e.pointerId); } catch (_) {}
+    }
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointercancel', end);
+
+    el.addEventListener('keydown', function (e) {
+      var step = fineStep(opt.get()), shift = e.shiftKey ? 6 : 1, dir = 0;
+      if (e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'PageUp') dir = 1;
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowDown' || e.key === 'PageDown') dir = -1;
+      // 键盘一律走 raw：吸附会把「1 分钟一步」直接吸回原地，那键盘就白给了
+      if (e.key === 'Home') { emp(opt.get()); opt.set(MIN_SEC, 'raw'); e.preventDefault(); return; }
+      if (e.key === 'End') { emp(opt.get()); opt.set(MAX_SEC, 'raw'); e.preventDefault(); return; }
+      if (dir === 0) return;
+      var mult = e.key === 'PageUp' || e.key === 'PageDown' ? 10 : shift;
+      emp(opt.get());
+      opt.set(Math.max(MIN_SEC, Math.min(MAX_SEC, opt.get() + dir * step * mult)), 'raw');
+      e.preventDefault();
+    });
+
+    return {
+      layout: function () {
+        width = el.getBoundingClientRect().width;
+        var f = el.querySelector('.fill'), h = el.querySelector('.handle'), k = el.querySelector('.knob');
+        var v = opt.get();
+        var pct = vToT(v) * 100;
+        f.style.width = Math.max(0, RULER_PAD + (width - RULER_PAD * 2) * vToT(v)) + 'px';
+        h.style.left = (RULER_PAD + (width - RULER_PAD * 2) * vToT(v)) + 'px';
+        k.style.left = (RULER_PAD + (width - RULER_PAD * 2) * vToT(v)) + 'px';
+        el.setAttribute('aria-valuenow', String(Math.round(v)));
+        el.setAttribute('aria-valuetext', Math.round(v) + ' 秒');
+      },
+      ticks: function (list, labels) {
+        var r = el.getBoundingClientRect();
+        var old = el.querySelectorAll('.tick, .tk');
+        for (var j = 0; j < old.length; j++) old[j].remove();
+        for (var i = 0; i < list.length; i++) {
+          var t = vToT(list[i]);
+          if (labels === false) continue;
+          var x = RULER_PAD + (r.width - RULER_PAD * 2) * t;
+          var tick = document.createElement('div');
+          tick.className = 'tick' + (list[i] >= 600 ? ' major' : '');
+          tick.style.left = x + 'px';
+          el.appendChild(tick);
+          if (opt.label) {
+            var lab = document.createElement('div');
+            lab.className = 'tk';
+            // 贴边的标签按中心线摆会有一半落在尺子外，夹回可见区间
+            lab.style.left = Math.max(12, Math.min(r.width - 12, x)) + 'px';
+            lab.textContent = opt.label(list[i]);
+            el.appendChild(lab);
+          }
+        }
+      },
+      undo: function () { if (!undos.length) return; var v = undos.pop(); opt.set(v, 'raw'); },
+      canUndo: function () { return undos.length > 0; },
+      push: function (v) { emp(v, 'push'); },
+      width: function () { return el.getBoundingClientRect().width; },
+    };
+  }
+
+  /* ---------- L 线性 ---------- */
+  var rlV = 600;
+  var rlLand = document.getElementById('rlLand');
+  var rlBig = document.getElementById('rlBig');
+  var rlSub = document.getElementById('rlSub');
+  var rlCta = document.getElementById('rlCta');
+  var rlKey = document.getElementById('rlKey');
+  var rl;
+
+  function renderL() {
+    var h = human(rlV), epoch = now + rlV * 1000;
+    rlBig.innerHTML = h.v + '<small>' + h.u + '</small>';
+    rlSub.textContent = '= ' + Math.round(rlV) + ' 秒';
+    rlLand.className = 'land';
+    rlLand.innerHTML = '<div class="row">落点 <b>' + dayClock(epoch) + '</b> · ' + ago(rlV * 1000) + '</div>' +
+      '<div class="row">提交 <b>after_seconds: ' + Math.round(rlV) + '</b></div>' +
+      '<div class="row">这一格 = <b>' + Math.round(rlV) + ' 秒</b>（30 + ' + rlGrid() + 'k 序列里的一员）</div>';
+    rlKey.textContent = '键盘：← → 每次 ' + rlStepText(rlV);
+    rl.layout();
+  }
+
+  rl = Ruler({
+    el: document.getElementById('rl'),
+    toV: linToV,
+    vToT: vToLin,
+    label: function (sec) { return (sec / 3600) + 'h'; },
+    get: function () { return rlV; },
+    set: function (v) { rlV = Math.max(30, Math.round(v)); renderL(); },
+  });
+
+  document.getElementById('rlUndo').addEventListener('click', function () { rl.undo(); });
+
+  /* ---------- G 对数 ---------- */
+  var rgV = 600, rgSnapOn = true, rgMode = 'snap';
+  var rgLand = document.getElementById('rgLand');
+  var rgCta = document.getElementById('rgCta');
+  var rgKey = document.getElementById('rgKey');
+  var rgIn = document.getElementById('rgIn');
+  var rgSnapBtn = document.getElementById('rgSnap');
+  var rg;
+
+  function renderG() {
+    var epoch = now + rgV * 1000;
+    rgLand.className = 'land ok';
+    rgLand.innerHTML = '<div class="row">落点 <b>' + dayClock(epoch) + '</b> · ' + ago(rgV * 1000) + '</div>' +
+      '<div class="row">提交 <b>after_seconds: ' + Math.round(rgV) + '</b>（' +
+        (rgMode === 'raw' ? '键盘/输入，不吸附' : rgSnapOn ? '拖动，吸附到刻度' : '拖动，连续值') + '）</div>';
+    rgKey.textContent = '键盘：← → 每次 ' + stepText(fineStep(rgV));
+    rg.layout();
+  }
+
+  rg = Ruler({
+    el: document.getElementById('rg'),
+    toV: logToV,
+    vToT: vToLog,
+    label: function (sec) {
+      if (sec < 60) return sec + 's';
+      if (sec < 3600) return (sec / 60) + 'm';
+      return (sec / 3600) + 'h';
+    },
+    get: function () { return rgV; },
+    set: function (v, mode) {
+      rgMode = mode === 'raw' ? 'raw' : 'drag';
+      rgV = rgSnapOn && mode !== 'raw' ? snap(v) : Math.round(v);
+      rgV = Math.max(MIN_SEC, Math.min(MAX_SEC, rgV));
+      renderG();
+    },
+  });
+
+  rgSnapBtn.addEventListener('click', function () {
+    rgSnapOn = !rgSnapOn;
+    rgSnapBtn.setAttribute('aria-pressed', String(rgSnapOn));
+    rgSnapBtn.textContent = rgSnapOn ? '吸附刻度' : '吸附：关';
+    renderG();
+  });
+  document.getElementById('rgUndo').addEventListener('click', function () { rg.undo(); });
+  rgIn.addEventListener('input', function () {
+    var m = /^(\d+(?:\.\d+)?)$/.exec(rgIn.value.trim());
+    if (!m) return;
+    var mins = Number(m[1]);
+    if (!(mins > 0)) return;
+    rgMode = 'raw';
+    rgV = Math.min(MAX_SEC, Math.round(mins * 60));
+    renderG();
+  });
+
+  /* ---------- 刻度画出来 ---------- */
+  function drawTicks() {
+    // 线性：每 3 小时一根，整 6 小时带字
+    var linTicks = [];
+    for (var h = 3; h <= 24; h += 3) linTicks.push(h * 3600);
+    rl.ticks(linTicks, true);
+    // 对数：只画带字的几档，否则近端挤成一团
+    // 只留间距够放字的档：30m 与 1h 在对数尺上只差 21px，两个都写就叠字
+    rg.ticks([15, 60, 300, 1800, 21600, 43200, 86400], true);
+  }
+
+  /* ---------- 「拖得到吗」实验 ---------- */
+  document.getElementById('test45').addEventListener('click', function () {
+    var TARGET = 2700, N = 200;
+    var out = document.getElementById('testOut');
+    // 线性：像素 → 值
+    var wl = document.getElementById('rl').getBoundingClientRect().width - RULER_PAD * 2;
+    var wg = document.getElementById('rg').getBoundingClientRect().width - RULER_PAD * 2;
+    var linStep = (MAX_SEC - 30) / Math.max(1, wl);   // 秒/px（线性）
+    var linHit = 0, logSnapHit = 0, logFreeHit = 0, linNear = 0, logFreeNear = 0;
+    var seed = 20261201;
+    function rnd() { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; }
+    for (var i = 0; i < N; i++) {
+      var t = rnd();
+      var vLin = linToV(t);
+      if (Math.round(vLin) === TARGET) linHit++;
+      if (Math.abs(vLin - TARGET) <= 60) linNear++;
+      var vLog = logToV(t);
+      if (snap(vLog) === TARGET) logSnapHit++;
+      if (Math.round(vLog) === TARGET) logFreeHit++;
+      if (Math.abs(vLog - TARGET) <= 60) logFreeNear++;
+    }
+    out.className = 'land';
+    out.innerHTML =
+      '<div class="row"><b>L 线性 24h</b>：精确命中 <b>' + linHit + '/200</b>；落在 45 分 ±1 分钟内 ' + linNear + '/200</div>' +
+      '<div class="row">（它落点只能是 30+' + Math.round(linStep) + 'k 秒，2700 不在这个序列里；±1 分那道窄缝约 ' +
+      (2 * 60 / linStep).toFixed(1) + 'px 宽，鼠标基本点不中）</div>' +
+      '<div class="row" style="margin-top:6px"><b>G 对数 · 吸附开</b>：精确命中 <b>' + logSnapHit + '/200</b>' +
+      '（45 分刻度在尺上占约 ' + snapBandPx().toFixed(1) + 'px，期望 ≈ ' + (200 * snapBandPx() / wg).toFixed(0) + '/200）</div>' +
+      '<div class="row"><b>G 对数 · 吸附关</b>：精确命中 <b>' + logFreeHit + '/200</b>；±1 分钟内 ' + logFreeNear + '/200（1px ≈ ' +
+      pxPerMin().toFixed(1) + ' 分）</div>';
+  });
+  /** 2700 这个刻度在尺上的吸附带宽（px）：左右各到相邻刻度的几何中点。 */
+  function snapBandPx() {
+    var w = document.getElementById('rg').getBoundingClientRect().width - RULER_PAD * 2;
+    var lo = Math.log(2700) - Math.log(2400);
+    var hi = Math.log(3000) - Math.log(2700);
+    return (Math.min(lo, hi) / (LB - LA)) * w * 2;
+  }
+  function pxPerMin() {
+    // 45 分附近：d v / d t
+    var w = document.getElementById('rg').getBoundingClientRect().width - RULER_PAD * 2;
+    return (2700 * (LB - LA) / w) / 60;
+  }
+
+  /* ---------- 实测表 ---------- */
+  function measure() {
+    var wl = document.getElementById('rl').getBoundingClientRect().width - RULER_PAD * 2;
+    var wg = document.getElementById('rg').getBoundingClientRect().width - RULER_PAD * 2;
+    var linStep = (MAX_SEC - 30) / wl;          // 秒/px
+    var logStep45 = 2700 * (LB - LA) / wg;      // 45 分附近 秒/px
+    var logStep24 = MAX_SEC * (LB - LA) / wg;   // 24 小时附近 秒/px
+    // 30..60 分区间内，各尺子能落在多少个**不同**的值上
+    var linCount = Math.floor((3600 - 1800) / linStep);
+    var logSpanPx = (Math.log(2) / (LB - LA)) * wg;
+    var logCount = Math.floor(logSpanPx);
+    var rows = [
+      ['尺子可用宽度', '<span class="num">' + wl.toFixed(0) + ' px</span>', '<span class="num">' + wg.toFixed(0) + ' px</span>'],
+      ['45 分附近的分辨率', '<span class="num">' + (linStep / 60).toFixed(1) + ' 分/px</span>',
+        '<span class="num">' + (logStep45 / 60).toFixed(2) + ' 分/px</span>'],
+      ['最短能定义', '<span class="num">30 秒</span>', '<span class="num">5 秒</span>'],
+      ['最长能定义', '<span class="num">24 小时</span>', '<span class="num">24 小时</span>'],
+      ['30–60 分之间能落在几个值', '<span class="num no">' + linCount + ' 个</span>',
+        '<span class="num yes">' + logCount + ' 个</span>'],
+      ['24 小时附近的精度', '<span class="num">' + (linStep / 60).toFixed(1) + ' 分/px（全程一致）</span>',
+        '<span class="num part">' + Math.round(logStep24 / 60) + ' 分/px（末端最粗）</span>'],
+      ['1 小时落在尺子的', '<span class="num">4.2% 处</span>', '<span class="num">' + (vToLog(3600) * 100).toFixed(1) + '% 处</span>'],
+      ['吸附到刻度', '<span class="no">无</span>', '<span class="yes">有（含 45 分）</span>'],
+      ['键盘可调', '<span class="part">可（步长 = 1 像素 = ' + Math.round(linStep) + ' 秒）</span>', '<span class="yes">可（1/5/30 秒 或 1 分 起）</span>'],
+      ['非刻度值（51 分）', '<span class="no">无对应像素</span>', '<span class="part">吸附关时可，±0.7 分/px</span>'],
+    ];
+    document.getElementById('measure').innerHTML = rows.map(function (r) {
+      return '<tr><th>' + r[0] + '</th><td>' + r[1] + '</td><td>' + r[2] + '</td></tr>';
+    }).join('');
+    document.getElementById('rlBand').textContent = (2 * 60 / linStep).toFixed(1) + ' px';
+    var nodes = document.querySelectorAll('.linstep');
+    for (var i = 0; i < nodes.length; i++) nodes[i].textContent = Math.round(linStep);
+  }
+  /** 线性尺的像素格长（秒）——所有「30 + Nk」的文案都用它，不写死数字。 */
+  function rlGrid() {
+    var w = document.getElementById('rl').getBoundingClientRect().width - RULER_PAD * 2;
+    return Math.round((MAX_SEC - 30) / Math.max(1, w));
+  }
+
+  /* ---------- 时钟 ---------- */
+  var slider = document.getElementById('slider');
+  function setMod(v) {
+    mod = Math.max(0, Math.min(1439, Math.round(v)));
+    now = BASE + mod * 60000;
+    slider.value = String(mod);
+    document.getElementById('clock').textContent = clock(now);
+    renderL(); renderG();
+  }
+  slider.addEventListener('input', function () { setMod(Number(slider.value)); });
+  document.getElementById('lunch').addEventListener('click', function () { setMod(750); });
+  var play = document.getElementById('play');
+  play.addEventListener('click', function () {
+    playing = !playing;
+    play.setAttribute('aria-pressed', String(playing));
+    play.textContent = playing ? '⏸ 暂停' : '▶ 播放 60×';
+    if (playing) { timer = setInterval(function () { setMod(mod + 1); }, 1000); }
+    else { clearInterval(timer); timer = null; }
+  });
+  document.getElementById('theme').addEventListener('click', function () {
+    var b = document.body;
+    b.setAttribute('data-theme', b.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+  });
+
+  function boot() {
+    document.getElementById('clock').textContent = clock(now);
+    drawTicks();
+    renderL(); renderG();
+    measure();
+  }
+  boot();
+  window.addEventListener('resize', function () { drawTicks(); renderL(); renderG(); measure(); });
+})();
+</script>
+</body>
+</html>

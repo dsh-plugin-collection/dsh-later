@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>dsh-later · README 里 /later 的显著性对照</title>
+<style>
+:root{--bg:#0f1115;--card:#171a20;--card2:#1c2027;--line:#262b33;--text:#e6e9ef;--muted:#9aa2ad;--faint:#6b7380;
+--accent:#6ea8fe;--accent-weak:rgba(110,168,254,.14);--ok:#56d364;--ok-weak:rgba(86,211,100,.13);
+--warn:#f0b429;--warn-weak:rgba(240,180,41,.13);--bad:#f2777a;--bad-weak:rgba(242,119,122,.13);
+--font:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+body[data-theme="light"]{--bg:#f4f5f7;--card:#fff;--card2:#f8f9fb;--line:#e2e5ea;--text:#1b1f26;--muted:#5c646f;--faint:#8b939e;
+--accent:#2f6fd0;--accent-weak:rgba(47,111,208,.09);--ok:#1f8f3a;--ok-weak:rgba(31,143,58,.09);--warn:#97650a;--warn-weak:rgba(151,101,10,.1);--bad:#c22b2f;--bad-weak:rgba(194,43,47,.09)}
+*{box-sizing:border-box}
+body{margin:0;padding:0 0 70px;background:var(--bg);color:var(--text);font:14px/1.65 var(--font);-webkit-font-smoothing:antialiased}
+.bar{position:sticky;top:0;z-index:9;display:flex;gap:14px;align-items:center;flex-wrap:wrap;padding:12px 22px;background:color-mix(in srgb,var(--bg) 86%,transparent);backdrop-filter:blur(9px);border-bottom:1px solid var(--line)}
+.bar b{font-size:15px} .bar .sp{flex:1}
+button{font:inherit;font-size:12.5px;background:var(--card2);color:var(--text);border:1px solid var(--line);border-radius:7px;padding:5px 11px;cursor:pointer}
+button:hover{border-color:var(--accent)} button[aria-pressed=true]{background:var(--accent-weak);border-color:var(--accent);color:var(--accent)}
+.page{max-width:1360px;margin:0 auto;padding:0 22px}
+h1{font-size:24px;margin:26px 0 8px;letter-spacing:-.01em}
+h2{font-size:16px;margin:34px 0 10px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+h2 .n{font:11px/1 var(--mono);color:var(--faint);border:1px solid var(--line);border-radius:5px;padding:3px 6px}
+.lede{color:var(--muted);max-width:900px;margin:0 0 16px}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+body.one .cols{grid-template-columns:1fr}
+body.one .col:nth-child(1){display:none}
+.col{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden;display:flex;flex-direction:column}
+.col>header{padding:10px 14px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;background:var(--card2)}
+.tag{font:11px/1 var(--mono);padding:4px 7px;border-radius:20px;border:1px solid var(--line);color:var(--muted)}
+.tag.bad{background:var(--bad-weak);border-color:var(--bad);color:var(--bad)}
+.tag.good{background:var(--ok-weak);border-color:var(--ok);color:var(--ok)}
+.md{padding:16px 20px 22px;overflow-x:auto}
+.markdown-body{font:14px/1.62 var(--font);color:var(--text);word-wrap:normal}
+.markdown-body h2,.markdown-body h3{margin:22px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--line);font-size:17px}
+.markdown-body h2{font-size:19px} .markdown-body h4{margin:16px 0 8px;font-size:15px}
+.markdown-body p{margin:0 0 11px} .markdown-body a{color:var(--accent);text-decoration:none} .markdown-body a:hover{text-decoration:underline}
+.markdown-body code{font:12px/1.5 var(--mono);background:var(--card2);border:1px solid var(--line);border-radius:4px;padding:1px 5px}
+.markdown-body pre{background:var(--card2);border:1px solid var(--line);border-radius:8px;padding:12px 14px;overflow:auto;margin:0 0 12px}
+.markdown-body pre code{border:0;background:none;padding:0}
+.markdown-body table{border-collapse:collapse;margin:0 0 12px;display:table;width:100%}
+.markdown-body th,.markdown-body td{border:1px solid var(--line);padding:6px 10px;text-align:left}
+.markdown-body th{background:var(--card2);font-weight:600}
+.markdown-body blockquote{margin:0 0 12px;padding:2px 14px;color:var(--muted);border-left:3px solid var(--line)}
+.markdown-body img{max-width:100%}
+.markdown-body details{border:1px solid var(--line);border-radius:8px;padding:9px 13px;margin:0 0 12px;background:var(--card2)}
+.markdown-body summary{cursor:pointer;color:var(--accent);font-weight:600}
+markdown-accessiblity-table{display:block;overflow:auto}
+.markdown-body ul{padding-left:22px;margin:0 0 12px} .markdown-body li{margin:3px 0}
+.gut{display:flex;gap:8px;align-items:center;padding:8px 14px;border-top:1px dashed var(--line);background:var(--card2);color:var(--muted);font:12px/1.5 var(--mono)}
+table.f{width:100%;border-collapse:collapse;font-size:13px;margin:8px 0 4px}
+table.f th,table.f td{border:1px solid var(--line);padding:7px 10px;text-align:left;vertical-align:top}
+table.f th{background:var(--card2)} table.f td:first-child{white-space:nowrap}
+.note{border:1px solid var(--line);border-left:3px solid var(--warn);background:var(--warn-weak);border-radius:8px;padding:12px 15px;margin:14px 0}
+.note.b{border-left-color:var(--bad);background:var(--bad-weak)}
+.note.g{border-left-color:var(--ok);background:var(--ok-weak)}
+pre.probe{background:var(--card2);border:1px solid var(--line);border-radius:8px;padding:13px 15px;overflow:auto;font:12px/1.6 var(--mono)}
+.chg{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:10px;margin-top:6px}
+.chg div{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:11px 13px}
+.chg b{display:block;margin-bottom:4px;font-size:13px} .chg span{color:var(--muted);font-size:12.5px}
+.chg em{font:11px/1 var(--mono);color:var(--faint);font-style:normal}
+small{color:var(--faint)}
+</style></head>
+<body data-theme="dark">
+<div class="bar"><b>README 显著性对照 · <code>/later</code></b>
+<span class="tag">现状 L95–L175 vs 提案</span><span class="sp"></span>
+<button id="thm">浅底</button>
+<button id="one" aria-pressed="false">只看提案</button></div>
+<div class="page">
+
+<h1>把「一行命令」挪回它该有的位置</h1>
+<p class="lede">两列内容都是 <b>api.github.com/markdown 真实渲染产物</b>（GitHub 自己的管道，不是我照印象手画），仅把标题加了 id 以便页内跳转。左列是 <code>README.md</code> 现状节选，右列是四处改动后的同一节选。读的时候盯一件事：<b>语法表出现在第几屏</b>。</p>
+
+<h2><span class="n">01</span> 并排对照</h2>
+<div class="cols">
+<section class="col"><header><span class="tag bad">现状</span> /later 首屏独占，正文里排第三 <small>（README.md L95–L175）</small></header>
+<div class="md markdown-body"><blockquote>
+<p>在 DSH 里给自己设提醒：<strong>用户自己设、当前对话收到、服务端驱动、跨设备</strong>——到点准时送达，即使你关掉了网页。</p>
+</blockquote>
+<p><strong><code class="notranslate">/later</code> 延迟发送</strong> —— 不开面板，在输入框敲一行就以你的身份稍后发出（演示：逐字输入 <code class="notranslate">/later +5s</code> / <code class="notranslate">+3m</code> / <code class="notranslate">+1h20m</code>，回车后进入倒计时；<code class="notranslate">+5s</code> 那条到点真实送达）：</p>
+<p align="center">
+<a target="_blank" rel="noopener noreferrer" href="docs/media/docs-later-full.webp"><img src="../../docs/media/docs-later-full.webp" width="760" alt="/later 命令演示：输入 /later +5s 检查部署结果 → 回车 → dock 倒计时 → 到点以你的身份送达" style="max-width: 100%;"></a>
+</p>
+<h2 id="使用方法" class="md-h">使用方法</h2>
+<h3 id="定时面板" class="md-h">定时面板</h3>
+<p>点输入框右侧的 <strong>「定时发送」</strong> 打开面板。面板以<strong>输入框内容</strong>作为提醒内容，选好时间后点 <strong>「加入 · HH:MM 发送」</strong>（未选时间时该按钮不可点）即可；输入框上方随即出现倒计时条。</p>
+<markdown-accessiblity-table><table role="table">
+<thead>
+<tr>
+<th>能力</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>快捷芯片</td>
+<td><code class="notranslate">10分钟后</code> / <code class="notranslate">1小时后</code> / <code class="notranslate">工作时间</code> 一键填充（智能时段可在设置里改）</td>
+</tr>
+<tr>
+<td>自定义时间</td>
+<td>「自定义…」展开日期 + 时间输入框</td>
+</tr>
+<tr>
+<td>任务列表</td>
+<td>本会话已设定的任务，可逐条删除</td>
+</tr>
+</tbody>
+</table></markdown-accessiblity-table>
+<p>暂停、恢复、改内容、立即发送都不在面板里，在 <a href="https://github.com/dsh-plugin-collection/dsh-later#待发送-dock">待发送 dock</a> 上逐条操作。</p>
+<h3 id="时间格式" class="md-h">时间格式</h3>
+<p>以下写法都认（<code class="notranslate">/schedule</code>、<code class="notranslate">/later</code> 与面板自定义时间共用；标了「仅 <code class="notranslate">/later</code> <code class="notranslate">/schedule</code>」的写法面板不收）：</p>
+<markdown-accessiblity-table><table role="table">
+<thead>
+<tr>
+<th>类型</th>
+<th>示例</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>相对时长</td>
+<td><code class="notranslate">+30m</code> · <code class="notranslate">+1h30m</code> · <code class="notranslate">+90s</code> · <code class="notranslate">+1w</code> · <code class="notranslate">30分钟后</code> · <code class="notranslate">半小时后</code> · <code class="notranslate">in 30 minutes</code> · <code class="notranslate">in 30 Minuten</code> · <code class="notranslate">dans 30 minutes</code> · <code class="notranslate">en 30 minutos</code> · <code class="notranslate">через 30 минут</code> · <code class="notranslate">em 30 minutos</code></td>
+</tr>
+<tr>
+<td>当天时刻</td>
+<td><code class="notranslate">15:32</code> · <code class="notranslate">9点</code> · <code class="notranslate">9点半</code> · <code class="notranslate">1532</code></td>
+</tr>
+<tr>
+<td>相对日 + 时刻</td>
+<td><code class="notranslate">明天9点</code> · <code class="notranslate">明日9時</code> · <code class="notranslate">tomorrow 9am</code> · <code class="notranslate">morgen 9 Uhr</code> · <code class="notranslate">demain 9:00</code> · <code class="notranslate">mañana 9:00</code> · <code class="notranslate">завтра 9:00</code> · <code class="notranslate">amanhã 9:00</code></td>
+</tr>
+<tr>
+<td>日期 + 时刻</td>
+<td><code class="notranslate">8月21日 15:32</code> · <code class="notranslate">2026-08-21 15:32</code> · <code class="notranslate">0821-1532</code></td>
+</tr>
+<tr>
+<td><strong>重复 · 等间隔</strong>（仅 <code class="notranslate">/later</code> <code class="notranslate">/schedule</code>）</td>
+<td><code class="notranslate">+1h*3 喝水</code> · <code class="notranslate">+30m×2 看构建</code> · <code class="notranslate">两小时后×3次</code></td>
+</tr>
+<tr>
+<td><strong>重复 · 链式序列</strong>（仅 <code class="notranslate">/later</code> <code class="notranslate">/schedule</code>）</td>
+<td><code class="notranslate">+1h+1h+0.5h 盯发布</code> · <code class="notranslate">+1h +30m 交周报</code></td>
+</tr>
+<tr>
+<td><strong>锚点序列</strong>（仅 <code class="notranslate">/later</code> <code class="notranslate">/schedule</code>）</td>
+<td><code class="notranslate">15:32+16:32+17:32 三会</code> · <code class="notranslate">9:00+1d+1d 打卡</code> · <code class="notranslate">明天9点+1h</code></td>
+</tr>
+</tbody>
+</table></markdown-accessiblity-table>
+<p>上表三行加粗的都属于 <strong><a href="https://github.com/dsh-plugin-collection/dsh-later#配置">高级语法（实验性）</a></strong>，可在设置里一键关闭；其余写法不受开关影响。</p>
+<p>只写时刻（如 <code class="notranslate">1532</code>）时，若今天已过会自动顺延到明天（最多 7 天）；写了 <code class="notranslate">明天</code>/<code class="notranslate">后天</code> 则按字面理解，该时刻已过会提示改用具体日期；只写月日（如 <code class="notranslate">8月21日</code>）时，今年已过则顺延到明年。</p>
+<p>多次写法的规则（<strong>首次落在第一个间隔之后</strong>）：</p>
+<markdown-accessiblity-table><table role="table">
+<thead>
+<tr>
+<th>写法</th>
+<th>展开成</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code class="notranslate">+1h*3</code></td>
+<td>t+1h、t+2h、t+3h</td>
+</tr>
+<tr>
+<td><code class="notranslate">+1h+1h+0.5h</code></td>
+<td>t+1h、t+2h、t+2.5h（链式累加，用来写「提前 2h→1h→30m」这类梯度催办）</td>
+</tr>
+<tr>
+<td><code class="notranslate">15:32+16:32+17:32</code></td>
+<td>今天 15:32、16:32、17:32（三个挂钟时刻）</td>
+</tr>
+<tr>
+<td><code class="notranslate">23:00+01:00</code></td>
+<td>今天 23:00、<strong>次日</strong> 01:00（后一个时刻更早则自动顺延，规则同单条）</td>
+</tr>
+<tr>
+<td><code class="notranslate">9:00+1d+1d</code></td>
+<td>连续三天都是 9:00</td>
+</tr>
+</tbody>
+</table></markdown-accessiblity-table>
+<p>一次最多 <strong>10 条</strong>，多次写法的间隔不低于 <strong>60 秒</strong>（单条不受此限，<code class="notranslate">/later +5s</code> 照旧）。<code class="notranslate">*</code> <code class="notranslate">×</code> <code class="notranslate">x</code> 都认，可跟中文量词（<code class="notranslate">*3次</code>），次数后面要留空格。每条都是<strong>独立任务</strong>：可单独取消、编辑、插话发送（暂停见下表）。</p>
+<p>序列里只允许**「绝对时刻开头，往后累加」**这一个方向：<code class="notranslate">+1h+15:32</code> 会明确报错，不会猜。</p>
+<p>锚点序列落库为 <code class="notranslate">at</code>（按挂钟时刻），相对序列落库为 <code class="notranslate">after</code>（按秒数）；两类能否暂停的差别见<a href="https://github.com/dsh-plugin-collection/dsh-later#待发送-dock">待发送 dock</a>。<br>
+跨夏令时时锚点保持墙钟不变（<code class="notranslate">9:00+1d</code> 永远是 9:00），相对序列按真实秒数累加。</p>
+<h3 id="命令" class="md-h">命令</h3>
+<markdown-accessiblity-table><table role="table">
+<thead>
+<tr>
+<th>命令</th>
+<th>作用</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code class="notranslate">/schedule &lt;时间&gt; &lt;内容&gt;</code></td>
+<td>创建一条定时提醒（到点出现在对话里）</td>
+</tr>
+<tr>
+<td><code class="notranslate">/later &lt;时间&gt; &lt;内容&gt;</code></td>
+<td>延迟发送：到点以你的身份发出该内容</td>
+</tr>
+<tr>
+<td><code class="notranslate">/later &lt;时间&gt;*&lt;次数&gt; &lt;内容&gt;</code></td>
+<td>同上，展开成 N 条代发（<code class="notranslate">+1h*3</code>）</td>
+</tr>
+<tr>
+<td><code class="notranslate">/schedule &lt;时间&gt;+&lt;时间&gt; &lt;内容&gt;</code></td>
+<td>同上，链式序列展开成 N 条提醒（<code class="notranslate">+1h+30m</code>）</td>
+</tr>
+<tr>
+<td><code class="notranslate">/later &lt;时刻&gt;+&lt;时刻&gt; &lt;内容&gt;</code></td>
+<td>锚点序列：按挂钟时刻展开（<code class="notranslate">15:32+16:32</code>、<code class="notranslate">9:00+1d+1d</code>）</td>
+</tr>
+</tbody>
+</table></markdown-accessiblity-table>
+<pre class="notranslate"><code class="notranslate">/schedule 明天9点 提交周报
+/later 1532 提醒团队同步进度
+/later +1h*3 起来喝水
+/later +2h+1h+30m 催我交周报
+</code></pre>
+<p>dock 上的按钮就是 <code class="notranslate">/user-schedule-*</code> 那几条命令，手敲也能用（参数是 JSON）。<br>
+手敲要按两次回车：第一次认领整行为命令，第二次才执行——这是内核带参命令的统一顺序。</p>
+<h3 id="带图片-文件" class="md-h">带图片 / 文件</h3>
+<p><code class="notranslate">/later</code> 可以带附件：先在输入框贴图或拖文件，再敲 <code class="notranslate">/later +10m 看下这张图</code> 回车。到点会<strong>连同附件</strong>以你的身份发出，消息形状和你手动发「文字 + 图」完全一致。</p>
+<ul>
+<li><strong>只有 <code class="notranslate">/later</code> 带附件</strong>。<code class="notranslate">/schedule</code>、面板、以及模型调用工具创建的提醒都不带——这是一条安全边界：附件块只能经「你亲手输入」这条可信通道进入代发内容，模型在工具参数里夹带 <code class="notranslate">attachments</code> 一律无效。</li>
+<li>多次写法（<code class="notranslate">+1h*3</code>）把<strong>同一份</strong>附件逐条带到每条任务上，各条仍可单独取消/编辑/插话。</li>
+<li>dock 行显示<strong>真缩略图</strong>；若这台宿主的附件后端不落盘，退化成「发送后可见 + 大小」的标记，那<strong>不代表附件丢了</strong>，到点照样随消息发出。</li>
+<li>每条任务在 dock 上最多渲染 8 个缩略图，超出显示 <code class="notranslate">+N</code>；非图片附件显示成「文件名 + 大小」的 chip。</li>
+<li>老内核上非图片附件退成 <code class="notranslate">[附件] 文件名</code> 文本，原因与范围见<a href="https://github.com/dsh-plugin-collection/dsh-later#支持的-dsh-内核">支持的 DSH 内核</a>末尾的降级表。</li>
+</ul>
+<p>模型能替你建 / 查 / 删提醒（<code class="notranslate">user_schedule_create</code> / <code class="notranslate">_list</code> / <code class="notranslate">_delete</code>），也能建<strong>无限周期</strong>任务（「每小时提醒我喝水」）。改内容、暂停、恢复、立即发送不暴露给模型，只在 dock 上由你亲手操作。随包还有一份 <code class="notranslate">SKILL.md</code>（技能名 <code class="notranslate">later-reminders</code>）常驻模型的 skill catalog，管「什么时候该主动排」；宿主装配里没有 skills 服务时它就不出现，其余功能照常。</p></div>
+<div class="gut">L144 才出现「命令」表 · 中间隔着 35 行时间格式</div></section>
+<section class="col"><header><span class="tag good">提案</span> 命令表提前 + 时间全表折叠 <small>（A–D 已落在此渲染里）</small></header>
+<div class="md markdown-body"><blockquote>
+<p>在 DSH 里给自己设提醒：<strong>用户自己设、当前对话收到、服务端驱动、跨设备</strong>——到点准时送达，即使你关掉了网页。</p>
+</blockquote>
+<p><strong><code class="notranslate">/later</code> 延迟发送</strong> —— 不开面板，在输入框敲一行就以你的身份稍后发出（演示：逐字输入 <code class="notranslate">/later +5s</code> / <code class="notranslate">+3m</code> / <code class="notranslate">+1h20m</code>，回车后进入倒计时；<code class="notranslate">+5s</code> 那条到点真实送达）。语法与全部写法见 <a href="#命令">↓ 命令</a>：</p>
+<p align="center">
+<a target="_blank" rel="noopener noreferrer" href="docs/media/docs-later-full.webp"><img src="../../docs/media/docs-later-full.webp" width="760" alt="/later 命令演示：输入 /later +5s 检查部署结果 → 回车 → dock 倒计时 → 到点以你的身份送达" style="max-width: 100%;"></a>
+</p>
+<hr>
+<h2 id="使用方法" class="md-h">使用方法</h2>
+<p>三种入口，按上手速度排：<strong>一行命令</strong> → 面板 → 待发送 dock。想立刻用上，抄这三行：</p>
+<pre class="notranslate"><code class="notranslate">/later +10m 看下构建挂了没        # 到点以你的身份发出，带附件也行
+/later +1h*3 起来喝水             # 展开成 3 条独立任务
+/schedule 明天9点 交周报           # 到点以「定时提醒」出现
+</code></pre>
+<h3 id="定时面板" class="md-h">定时面板</h3>
+<blockquote>
+<p>只想敲一行？看<a href="#命令">命令</a>。本节讲面板。</p>
+</blockquote>
+<p>点输入框右侧的 <strong>「定时发送」</strong> 打开面板。面板以<strong>输入框内容</strong>作为提醒内容，选好时间后点 <strong>「加入 · HH:MM 发送」</strong>（未选时间时该按钮不可点）即可；输入框上方随即出现倒计时条。</p>
+<markdown-accessiblity-table><table role="table">
+<thead>
+<tr>
+<th>能力</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>快捷芯片</td>
+<td><code class="notranslate">10分钟后</code> / <code class="notranslate">1小时后</code> / <code class="notranslate">工作时间</code> 一键填充（智能时段可在设置里改）</td>
+</tr>
+<tr>
+<td>自定义时间</td>
+<td>「自定义…」展开日期 + 时间输入框</td>
+</tr>
+<tr>
+<td>任务列表</td>
+<td>本会话已设定的任务，可逐条删除</td>
+</tr>
+</tbody>
+</table></markdown-accessiblity-table>
+<p>暂停、恢复、改内容、立即发送都不在面板里，在 <a href="https://github.com/dsh-plugin-collection/dsh-later#待发送-dock">待发送 dock</a> 上逐条操作。</p>
+<h3 id="命令" class="md-h">命令</h3>
+<markdown-accessiblity-table><table role="table">
+<thead>
+<tr>
+<th>命令</th>
+<th>作用</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code class="notranslate">/schedule &lt;时间&gt; &lt;内容&gt;</code></td>
+<td>创建一条定时提醒（到点出现在对话里）</td>
+</tr>
+<tr>
+<td><code class="notranslate">/later &lt;时间&gt; &lt;内容&gt;</code></td>
+<td>延迟发送：到点以你的身份发出该内容</td>
+</tr>
+<tr>
+<td><code class="notranslate">/later &lt;时间&gt;*&lt;次数&gt; &lt;内容&gt;</code></td>
+<td>同上，展开成 N 条代发（<code class="notranslate">+1h*3</code>）</td>
+</tr>
+<tr>
+<td><code class="notranslate">/schedule &lt;时间&gt;+&lt;时间&gt; &lt;内容&gt;</code></td>
+<td>同上，链式序列展开成 N 条提醒（<code class="notranslate">+1h+30m</code>）</td>
+</tr>
+<tr>
+<td><code class="notranslate">/later &lt;时刻&gt;+&lt;时刻&gt; &lt;内容&gt;</code></td>
+<td>锚点序列：按挂钟时刻展开（<code class="notranslate">15:32+16:32</code>、<code class="notranslate">9:00+1d+1d</code>）</td>
+</tr>
+</tbody>
+</table></markdown-accessiblity-table>
+<pre class="notranslate"><code class="notranslate">/schedule 明天9点 提交周报
+/later 1532 提醒团队同步进度
+/later +1h*3 起来喝水
+/later +2h+1h+30m 催我交周报
+</code></pre>
+<p>dock 上的按钮就是 <code class="notranslate">/user-schedule-*</code> 那几条命令，手敲也能用（参数是 JSON）。<br>
+手敲要按两次回车：第一次认领整行为命令，第二次才执行——这是内核带参命令的统一顺序。</p>
+<h3 id="时间格式" class="md-h">时间格式</h3>
+<p>最常用的四种：<code class="notranslate">+30m</code> · <code class="notranslate">1532</code> · <code class="notranslate">明天9点</code> · <code class="notranslate">8月21日 15:32</code>。整表与边界规则收在这里：</p>
+<details>
+<summary>全部写法（重复 / 链式序列 / 锚点序列、顺延与次数上限）</summary>
+<p>以下写法都认（<code class="notranslate">/schedule</code>、<code class="notranslate">/later</code> 与面板自定义时间共用；标了「仅 <code class="notranslate">/later</code> <code class="notranslate">/schedule</code>」的写法面板不收）：</p>
+<markdown-accessiblity-table><table role="table">
+<thead>
+<tr>
+<th>类型</th>
+<th>示例</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>相对时长</td>
+<td><code class="notranslate">+30m</code> · <code class="notranslate">+1h30m</code> · <code class="notranslate">+90s</code> · <code class="notranslate">+1w</code> · <code class="notranslate">30分钟后</code> · <code class="notranslate">半小时后</code> · <code class="notranslate">in 30 minutes</code> · <code class="notranslate">in 30 Minuten</code> · <code class="notranslate">dans 30 minutes</code> · <code class="notranslate">en 30 minutos</code> · <code class="notranslate">через 30 минут</code> · <code class="notranslate">em 30 minutos</code></td>
+</tr>
+<tr>
+<td>当天时刻</td>
+<td><code class="notranslate">15:32</code> · <code class="notranslate">9点</code> · <code class="notranslate">9点半</code> · <code class="notranslate">1532</code></td>
+</tr>
+<tr>
+<td>相对日 + 时刻</td>
+<td><code class="notranslate">明天9点</code> · <code class="notranslate">明日9時</code> · <code class="notranslate">tomorrow 9am</code> · <code class="notranslate">morgen 9 Uhr</code> · <code class="notranslate">demain 9:00</code> · <code class="notranslate">mañana 9:00</code> · <code class="notranslate">завтра 9:00</code> · <code class="notranslate">amanhã 9:00</code></td>
+</tr>
+<tr>
+<td>日期 + 时刻</td>
+<td><code class="notranslate">8月21日 15:32</code> · <code class="notranslate">2026-08-21 15:32</code> · <code class="notranslate">0821-1532</code></td>
+</tr>
+<tr>
+<td><strong>重复 · 等间隔</strong>（仅 <code class="notranslate">/later</code> <code class="notranslate">/schedule</code>）</td>
+<td><code class="notranslate">+1h*3 喝水</code> · <code class="notranslate">+30m×2 看构建</code> · <code class="notranslate">两小时后×3次</code></td>
+</tr>
+<tr>
+<td><strong>重复 · 链式序列</strong>（仅 <code class="notranslate">/later</code> <code class="notranslate">/schedule</code>）</td>
+<td><code class="notranslate">+1h+1h+0.5h 盯发布</code> · <code class="notranslate">+1h +30m 交周报</code></td>
+</tr>
+<tr>
+<td><strong>锚点序列</strong>（仅 <code class="notranslate">/later</code> <code class="notranslate">/schedule</code>）</td>
+<td><code class="notranslate">15:32+16:32+17:32 三会</code> · <code class="notranslate">9:00+1d+1d 打卡</code> · <code class="notranslate">明天9点+1h</code></td>
+</tr>
+</tbody>
+</table></markdown-accessiblity-table>
+<p>上表三行加粗的都属于 <strong><a href="https://github.com/dsh-plugin-collection/dsh-later#配置">高级语法（实验性）</a></strong>，可在设置里一键关闭；其余写法不受开关影响。</p>
+<p>只写时刻（如 <code class="notranslate">1532</code>）时，若今天已过会自动顺延到明天（最多 7 天）；写了 <code class="notranslate">明天</code>/<code class="notranslate">后天</code> 则按字面理解，该时刻已过会提示改用具体日期；只写月日（如 <code class="notranslate">8月21日</code>）时，今年已过则顺延到明年。</p>
+<p>多次写法的规则（<strong>首次落在第一个间隔之后</strong>）：</p>
+<markdown-accessiblity-table><table role="table">
+<thead>
+<tr>
+<th>写法</th>
+<th>展开成</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code class="notranslate">+1h*3</code></td>
+<td>t+1h、t+2h、t+3h</td>
+</tr>
+<tr>
+<td><code class="notranslate">+1h+1h+0.5h</code></td>
+<td>t+1h、t+2h、t+2.5h（链式累加，用来写「提前 2h→1h→30m」这类梯度催办）</td>
+</tr>
+<tr>
+<td><code class="notranslate">15:32+16:32+17:32</code></td>
+<td>今天 15:32、16:32、17:32（三个挂钟时刻）</td>
+</tr>
+<tr>
+<td><code class="notranslate">23:00+01:00</code></td>
+<td>今天 23:00、<strong>次日</strong> 01:00（后一个时刻更早则自动顺延，规则同单条）</td>
+</tr>
+<tr>
+<td><code class="notranslate">9:00+1d+1d</code></td>
+<td>连续三天都是 9:00</td>
+</tr>
+</tbody>
+</table></markdown-accessiblity-table>
+<p>一次最多 <strong>10 条</strong>，多次写法的间隔不低于 <strong>60 秒</strong>（单条不受此限，<code class="notranslate">/later +5s</code> 照旧）。<code class="notranslate">*</code> <code class="notranslate">×</code> <code class="notranslate">x</code> 都认，可跟中文量词（<code class="notranslate">*3次</code>），次数后面要留空格。每条都是<strong>独立任务</strong>：可单独取消、编辑、插话发送（暂停见下表）。</p>
+<p>序列里只允许**「绝对时刻开头，往后累加」**这一个方向：<code class="notranslate">+1h+15:32</code> 会明确报错，不会猜。</p>
+<p>锚点序列落库为 <code class="notranslate">at</code>（按挂钟时刻），相对序列落库为 <code class="notranslate">after</code>（按秒数）；两类能否暂停的差别见<a href="https://github.com/dsh-plugin-collection/dsh-later#待发送-dock">待发送 dock</a>。<br>
+跨夏令时时锚点保持墙钟不变（<code class="notranslate">9:00+1d</code> 永远是 9:00），相对序列按真实秒数累加。</p>
+</details>
+<h3 id="带图片-文件" class="md-h">带图片 / 文件</h3>
+<p><code class="notranslate">/later</code> 可以带附件：先在输入框贴图或拖文件，再敲 <code class="notranslate">/later +10m 看下这张图</code> 回车。到点会<strong>连同附件</strong>以你的身份发出，消息形状和你手动发「文字 + 图」完全一致。</p>
+<ul>
+<li><strong>只有 <code class="notranslate">/later</code> 带附件</strong>。<code class="notranslate">/schedule</code>、面板、以及模型调用工具创建的提醒都不带——这是一条安全边界：附件块只能经「你亲手输入」这条可信通道进入代发内容，模型在工具参数里夹带 <code class="notranslate">attachments</code> 一律无效。</li>
+<li>多次写法（<code class="notranslate">+1h*3</code>）把<strong>同一份</strong>附件逐条带到每条任务上，各条仍可单独取消/编辑/插话。</li>
+<li>dock 行显示<strong>真缩略图</strong>；若这台宿主的附件后端不落盘，退化成「发送后可见 + 大小」的标记，那<strong>不代表附件丢了</strong>，到点照样随消息发出。</li>
+<li>每条任务在 dock 上最多渲染 8 个缩略图，超出显示 <code class="notranslate">+N</code>；非图片附件显示成「文件名 + 大小」的 chip。</li>
+<li>老内核上非图片附件退成 <code class="notranslate">[附件] 文件名</code> 文本，原因与范围见<a href="https://github.com/dsh-plugin-collection/dsh-later#支持的-dsh-内核">支持的 DSH 内核</a>末尾的降级表。</li>
+</ul>
+<p>模型能替你建 / 查 / 删提醒（<code class="notranslate">user_schedule_create</code> / <code class="notranslate">_list</code> / <code class="notranslate">_delete</code>），也能建<strong>无限周期</strong>任务（「每小时提醒我喝水」）。改内容、暂停、恢复、立即发送不暴露给模型，只在 dock 上由你亲手操作。随包还有一份 <code class="notranslate">SKILL.md</code>（技能名 <code class="notranslate">later-reminders</code>）常驻模型的 skill catalog，管「什么时候该主动排」；宿主装配里没有 skills 服务时它就不出现，其余功能照常。</p></div>
+<div class="gut">命令表紧跟面板之后 · 时间全表收进 details（点开即恢复原样）</div></section>
+</div>
+
+<h2><span class="n">02</span> 四处改动</h2>
+<div class="chg">
+<div><b>A · hero 句尾加锚点</b><span>L15 那句演示后面接 <code>[语法见 ↓ 命令](#命令)</code>，看图的人一步到语法表。</span><br><em>已渲染 · 实测 CJK 锚点 href 编码为 %E5%91%BD%E4%BB%A4</em></div>
+<div><b>B · 使用方法开头 3 行可复制块</b><span>面板讲完才给命令，是本页最大的一次劝退；先给能抄的三行。</span><br><em>已渲染</em></div>
+<div><b>C · 命令 段上移到 时间格式 之前</b><span>时间格式是命令的支撑材料，不是并列入口。</span><br><em>已渲染 · h3 顺序 定时面板→命令→时间格式</em></div>
+<div><b>D · 时间格式全表折进 details</b><span>35 行表格收起来，标题写清里面是什么。</span><br><em>已渲染 · details 内 Markdown 表格正常</em></div>
+<div><b>E · 功能摘要排序对齐首屏</b><span>把 <code>/later</code> 从三种入口的末位挪到首位。纯文字改动，未在此渲染内。</span><br><em>待改 · L228</em></div>
+</div>
+
+<h2><span class="n">03</span> GitHub 到底允许哪些 HTML（实测）</h2>
+<p class="lede">下面每一行都是一次真实往返的输入与输出对照，不是文档转述。<b>其中两条纠正了我上一轮的说法。</b></p>
+<table class="f"><thead><tr><th>你写的</th><th>GitHub 渲染出</th><th>结论</th></tr></thead><tbody>
+<tr><td><code>&lt;span style="color:red" class="cx"&gt;</code></td><td><code>&lt;span&gt;</code></td><td style="border-left:3px solid var(--accent)"><b>style / class 全剥</b></td></tr>
+<tr><td><code>&lt;img ... style="width:9px" onclick="x()"&gt;</code></td><td><code>&lt;img src width height alt title style="max-width: 100%"&gt;</code></td><td style="border-left:3px solid var(--accent)">自定义 style、onclick 剥；<b>GitHub 自己注入 max-width</b></td></tr>
+<tr><td><code>&lt;iframe&gt;</code> <code>&lt;script&gt;</code> <code>&lt;style&gt;</code></td><td>正文里出现 <code>&amp;lt;iframe&amp;gt;</code> 字面文字</td><td style="border-left:3px solid var(--bad)"><b>不是静默剥离，是转义成可见文字</b></td></tr>
+<tr><td><code>&lt;table border="1" cellpadding="4"&gt;</code></td><td><code>&lt;table cellpadding="4" role="table"&gt;</code></td><td style="border-left:3px solid var(--warn)"><b>border 被剥</b>，cellpadding/align/valign/colspan 保留</td></tr>
+<tr><td><code>&lt;center&gt;</code> <code>&lt;font color=&quot;red&quot;&gt;</code></td><td>只剩里面的文字</td><td style="border-left:3px solid var(--warn)">标签剥掉（居中一律用 <code>&lt;div align&gt;</code> / <code>&lt;p align&gt;</code>）</td></tr>
+<tr><td><code>&lt;details open&gt;&lt;summary&gt;</code> + 空行 + Markdown 表格</td><td><code>&lt;details open=""&gt;</code> 内表格正常渲染</td><td style="border-left:3px solid var(--ok)"><b>折叠方案成立</b>，本次提案就靠它</td></tr>
+<tr><td><code>&lt;a name="n"&gt;</code> <code>&lt;div id="bar" class="foo" data-x="1"&gt;</code></td><td><code>name="user-content-n"</code>、<code>id="user-content-bar"</code></td><td style="border-left:3px solid var(--accent)">id/name 加前缀；class、data-* 剥</td></tr>
+<tr><td>相对路径 <code>&lt;img src="assets/icons/x.svg?v=18"&gt;</code></td><td>github.com 整页里是 <code>/dsh-plugin-collection/dsh-later/raw/main/assets/…</code></td><td style="border-left:3px solid var(--ok)"><b>GitHub 会重写 raw HTML 里的相对 src</b>（站内图可用）</td></tr>
+<tr><td><code>[语法](#命令)</code> + <code>### 命令</code></td><td><code>href="https://github.com/dsh-plugin-collection/dsh-later#%E5%91%BD%E4%BB%A4"</code> ↔ <code>id="user-content-命令"</code></td><td style="border-left:3px solid var(--ok)">CJK 锚点可用（href 会被百分号编码）</td></tr>
+</tbody></table>
+<div class="note b"><b>纠正两条：</b>① <code>&lt;iframe&gt;</code>/<code>&lt;script&gt;</code>/<code>&lt;style&gt;</code> 不是"剥掉"，是<b>转义成正文文字</b>——嵌错了会在 README 里露出字面标签，比消失更难看。② <code>&lt;table border="1"&gt;</code> 的 <code>border</code> 会被剥（我上轮列在"可用属性"里，错）。</div>
+<div class="note g"><b>确认一条对提案至关重要的：</b>你 README 现在 18 张图全是 raw HTML <code>&lt;img&gt;</code> + 相对路径，<b>GitHub 侧确实可用</b>——github.com 整页里 src 已被重写成 <code>/owner/repo/raw/main/…</code>。所以"改 Markdown 图片会丢 width"这个代价，在 GitHub 上是白付的，不必付。</div>
+
+<h2><span class="n">04</span> Gitea 侧仍未实测（别再让我凭印象说）</h2>
+<p class="lede">你 <code>origin</code> 指向 <code>192.168.4.77:3000</code>（Gitea <b>1.26.0</b>，已探到），但该仓库匿名 404、<code>/api/v1/markdown</code> 要 token，公网实例也没有可匿名渲染的样本。<b>因此第 03 节不能直接搬到 Gitea</b>——它用的是另一套渲染栈（goldmark + bluemonday 白名单），且 raw HTML 是整块透传、URL 重写只发生在 Markdown 的 image/link 节点上，所以「raw HTML 里的相对 src 是否还能加载」是这次唯一真正悬着的风险。</p>
+<pre class="probe">&lt;img src="a.png" width="64" alt="raw"&gt;
+![md](a.png)
+&lt;p align="center"&gt;&lt;img src="a.png" width="64"&gt;&lt;/p&gt;
+&lt;details&gt;
+&lt;summary&gt;fold&lt;/summary&gt;
+
+| a | b |
+|---|---|
+
+&lt;/details&gt;
+&lt;span style="color:red" class="cx"&gt;s&lt;/span&gt;
+&lt;table border="1"&gt;&lt;tr&gt;&lt;td&gt;c&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;
+### 命令
+[跳](#命令)
+第一行
+第二行</pre>
+<div class="note"><b>60 秒测法：</b>在那台 Gitea 建一个 public 空仓库，丢一张 <code>a.png</code>，README 贴上面这段，push 后看主页——
+① 三张图有几张亮；② 点开折叠表格有没有渲染；③ <code>[跳](#命令)</code> 走不走；④ 末尾两行是并成一行还是断开（<code>markdown.ENABLE_LINE_BREAKS</code> 默认 true，与 GitHub 不同，你 README 里 [L90–L91](README.md) 那种硬换行会变两行）。
+结果建议记进 <code>docs/verification.md</code>，那里已经有跨内核矩阵，缺跨 host 渲染这一维。</div>
+
+<h2><span class="n">05</span> 我的判断</h2>
+<p class="lede">首屏那 7 行 hero 已经把 <code>/later</code> 捧到不能再高，问题从不在"给不给脸"，在<b>首屏与正文的排期互相打架</b>：hero 说它是招牌，使用方法把它排第三，功能摘要把它排末位。所以 A–D 是修一致性，不是加显著性；而第 03 节那个确认，让"为了兼容 Gitea 改 Markdown 图片"这个方案的性价比直接掉了——<b>除非 04 实测出 Gitea 真不重写</b>。</p>
+<small>本页由 <code>api.github.com/markdown</code> 渲染产物装配（frag-current.html / frag-proposal.html / probe-github.html），源文本取自 <code>README.md</code> L13–L175，未改动 README 本体。图片走仓库相对路径，需在 <code>docs/ui/</code> 下本地打开才会显示。</small>
+</div>
+<script>
+const b=document.body,th=document.getElementById('thm'),one=document.getElementById('one');
+th.onclick=()=>{const l=b.dataset.theme==='light';b.dataset.theme=l?'dark':'light';th.textContent=l?'浅底':'深底'};
+one.onclick=()=>{const n=b.classList.toggle('one');one.setAttribute('aria-pressed',n)};
+</script></body></html>

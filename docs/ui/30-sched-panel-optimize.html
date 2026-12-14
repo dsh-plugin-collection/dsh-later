@@ -1,0 +1,716 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>dsh-later · 定时面板优化方案</title>
+<style>
+/* ==================== 主题变量（对照宿主 --dsw-* 的实测取值）====================
+   面板材质 = --dsw-menu-surface-fill + --dsw-menu-backdrop-filter(blur 40px)
+   + --dsw-elevation-prominent（含 .5px stroke 层）+ --dsw-radius-lg(16px)
+   ================== */
+body[data-theme="dark"] {
+  --bg:#121316; --stage:#17181b; --card:#1f2126;
+  --text:#e8e9ec; --text-2:#b6bac2; --text-3:#8b909a; --text-4:#6b7078;
+  --line:#2c2f35; --line-2:#3a3e46; --line-4:#4a4f58;
+  --brand:#93aaff; --brand-soft:#232a44;
+  --warn:#f0b26b; --warn-soft:#33291c;
+  --ok:#6ee7a0; --ok-soft:#1d2f24;
+  --danger:#f08a8a; --danger-soft:#34211f;
+  --hover:rgba(255,255,255,.07); --active:rgba(255,255,255,.10);
+  --panel-bg:rgba(32,34,39,.86); --panel-line:rgba(255,255,255,.10);
+  --panel-shadow:0 16px 40px rgba(0,0,0,.5), 0 0 0 .5px rgba(255,255,255,.10);
+  --cta-bg:#f2f3f5; --cta-fg:#1b1d21; --cta-dis:rgba(242,243,245,.30);
+  --composer-bg:#1b1d21; --composer-line:rgba(255,255,255,.08);
+  --chat-bg:#141518; --bubble:#26282d; --mask:rgba(0,0,0,.24);
+}
+body[data-theme="light"] {
+  --bg:#f4f5f7; --stage:#e9ebef; --card:#fff;
+  --text:#1b1d21; --text-2:#5f6570; --text-3:#8b909a; --text-4:#adb2b8;
+  --line:#e5e7eb; --line-2:#d8dbe0; --line-4:#c9ccd2;
+  --brand:#4d6bfe; --brand-soft:#eef1ff;
+  --warn:#b45309; --warn-soft:#fff7ed;
+  --ok:#15803d; --ok-soft:#f0fdf4;
+  --danger:#c0392b; --danger-soft:#fdf1f0;
+  --hover:rgba(0,0,0,.05); --active:rgba(0,0,0,.07);
+  --panel-bg:rgba(255,255,255,.88); --panel-line:rgba(0,0,0,.08);
+  --panel-shadow:0 12px 32px rgba(15,23,42,.14), 0 0 0 .5px rgba(0,0,0,.08);
+  --cta-bg:#1b1d21; --cta-fg:#fff; --cta-dis:rgba(27,29,33,.35);
+  --composer-bg:#fff; --composer-line:rgba(0,0,0,.08);
+  --chat-bg:#f6f7f9; --bubble:#eceff4; --mask:rgba(0,0,0,.10);
+}
+* { box-sizing:border-box; }
+body {
+  margin:0; padding:26px 20px 90px; background:var(--bg); color:var(--text);
+  font-family:Inter,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+  font-size:14px; line-height:1.6;
+}
+.page { max-width:1180px; margin:0 auto; }
+h1 { font-size:21px; margin:0 0 4px; letter-spacing:-.01em; }
+.lede { color:var(--text-3); margin:0 0 16px; font-size:13px; max-width:94ch; }
+h2 { font-size:15px; margin:34px 0 6px; display:flex; align-items:center; gap:9px; }
+h2 .pill { font-size:10.5px; font-weight:600; padding:1px 8px; border-radius:999px; background:var(--brand-soft); color:var(--brand); }
+code { font-family:"SF Mono",ui-monospace,Menlo,Consolas,monospace; font-size:.92em; background:var(--hover); border-radius:4px; padding:.5px 4px; }
+
+/* ==================== 工具栏 ==================== */
+.bar {
+  display:flex; flex-wrap:wrap; gap:16px; align-items:center;
+  background:var(--card); border:1px solid var(--line); border-radius:12px;
+  padding:10px 14px; margin-bottom:12px;
+}
+.bar .grp { display:flex; align-items:center; gap:8px; }
+.bar label { font-size:12px; color:var(--text-3); }
+.bar input[type=range] { width:180px; accent-color:var(--brand); }
+.clock { font-family:ui-monospace,Menlo,monospace; font-size:12.5px; color:var(--text); font-variant-numeric:tabular-nums; min-width:70px; }
+.btn { font:inherit; font-size:12px; padding:4px 11px; border-radius:7px; cursor:pointer;
+  background:transparent; color:var(--text-2); border:1px solid var(--line-2); }
+.btn:hover { background:var(--hover); color:var(--text); }
+.btn[aria-pressed="true"] { background:var(--brand-soft); color:var(--brand); border-color:var(--brand); }
+
+/* ==================== 双栏场景 ==================== */
+.stage { display:grid; grid-template-columns:1fr 1fr; gap:16px; align-items:start; }
+.col-head { display:flex; align-items:baseline; gap:8px; margin-bottom:6px; }
+.col-head .name { font-size:13px; font-weight:600; }
+.col-head .tag { font-size:11px; color:var(--text-4); }
+.col-head .tag.good { color:var(--ok); }
+
+.scene {
+  position:relative; background:var(--chat-bg); border:1px solid var(--line);
+  border-radius:14px; height:540px; overflow:hidden;
+  display:flex; flex-direction:column; justify-content:flex-end;
+}
+.scene .chat { position:absolute; inset:0 0 auto 0; padding:18px 20px; font-size:12.5px; color:var(--text-3); }
+.scene .chat .row { display:flex; gap:8px; margin-bottom:10px; }
+.scene .chat .who { flex:none; width:40px; color:var(--text-4); }
+.scene .chat .say { background:var(--bubble); color:var(--text-2); border-radius:10px; padding:6px 10px; max-width:76%; }
+.scene .mask { position:absolute; left:0; right:0; background:var(--mask); pointer-events:none; display:none; }
+.composer {
+  position:relative; margin:0 12px 12px; background:var(--composer-bg);
+  border:1px solid var(--composer-line); border-radius:16px; padding:12px 14px;
+  display:flex; align-items:flex-end; gap:10px; min-height:62px;
+}
+.composer .draft { flex:1; min-width:0; font-size:13px; color:var(--text);
+  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; word-break:break-word; }
+.composer .draft.empty { color:var(--text-4); }
+.composer .ico { flex:none; width:28px; height:28px; border-radius:999px; display:grid; place-items:center;
+  color:var(--text-3); font-size:15px; }
+.composer .ico.on { color:var(--brand); background:var(--active); }
+.composer .send { flex:none; width:28px; height:28px; border-radius:999px; display:grid; place-items:center;
+  background:var(--cta-bg); color:var(--cta-fg); font-size:14px; }
+
+/* ==================== 面板（复刻 .ss-panel 的几何：340px / padding 12 / radius 16）==================== */
+.panel {
+  position:absolute; left:12px; bottom:86px; width:min(340px, calc(100% - 24px));
+  padding:12px;
+  background:var(--panel-bg); backdrop-filter:blur(40px); -webkit-backdrop-filter:blur(40px);
+  border-radius:16px; box-shadow:var(--panel-shadow); border:.5px solid var(--panel-line);
+  color:var(--text-2); font-size:12px; line-height:20px;
+}
+.p-head { display:flex; align-items:center; justify-content:space-between; margin-bottom:8px; }
+.p-title { font-weight:500; font-size:13px; color:var(--text); }
+.p-close { width:24px; height:24px; border:0; background:transparent; cursor:pointer; color:var(--text-3);
+  border-radius:999px; display:grid; place-items:center; padding:0; font-size:14px; }
+.p-close:hover { background:var(--hover); color:var(--text-2); }
+
+/* 现状：2 列芯片、30px 高、只有名字没有落点 */
+.grid { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+.chip {
+  height:30px; padding:0 10px; border:1px solid var(--line-2); border-radius:8px;
+  background:transparent; color:var(--text-2); cursor:pointer;
+  font-size:12px; line-height:1.5; font-family:inherit;
+  display:flex; align-items:center; justify-content:center; gap:6px;
+  transition:color .12s ease-in-out,border-color .12s ease-in-out,background .12s ease-in-out;
+}
+.chip:hover { color:var(--text); border-color:var(--text-4); }
+.chip.on { background:var(--active); color:var(--brand); border-color:var(--brand); }
+.chip.past { border-style:dashed; color:var(--text-4); cursor:default; }
+.chip .sub { font-size:10.5px; color:var(--text-3); font-variant-numeric:tabular-nums; margin-left:auto; }
+.chip.on .sub { color:var(--brand); }
+.chip2 { justify-content:space-between; padding:0 10px 0 11px; height:32px; }
+.chip2.wide { grid-column:span 2; }
+
+.custom { display:flex; gap:6px; margin-top:8px; }
+.custom input { flex:1; min-width:0; height:36px; padding:0 10px; border-radius:8px;
+  border:.5px solid var(--line-4); background:var(--card); color:var(--text); font:inherit; font-size:13px; }
+
+.hint { color:var(--text-3); font-size:12px; line-height:1.5; margin:0; }
+.lbl { font-size:13px; font-weight:500; color:var(--text); margin:0 0 6px; }
+.lbl.sec { font-size:12px; font-weight:400; color:var(--text-3); margin:12px 0 2px; }
+.err { color:var(--danger); font-size:12px; line-height:1.5; }
+
+.preview { background:var(--hover); border-radius:10px; padding:8px 10px; margin-bottom:8px; }
+.preview .txt { color:var(--text); font-size:12.5px; line-height:1.5;
+  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+.preview .txt.ph { color:var(--text-4); }
+.preview .meta { display:flex; gap:5px; flex-wrap:wrap; margin-top:2px; color:var(--text-4); font-size:11px; line-height:1.4; }
+.preview .meta.warn { color:var(--warn); }
+
+.tasks { max-height:160px; overflow-y:auto; margin:2px -6px 8px; padding:0; list-style:none; }
+.task { display:flex; align-items:center; gap:8px; padding:5px 6px; border-radius:4px; font-size:12px; }
+.task:hover { background:var(--hover); }
+.dot { width:6px; height:6px; border-radius:999px; flex:none; background:var(--brand); }
+.dot.warn { background:var(--warn); }
+.task .main { flex:1; min-width:0; }
+.task .time { color:var(--text-3); font-size:11px; }
+.task .prompt { color:var(--text); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.t-del { flex:none; width:20px; height:20px; border:0; background:transparent; cursor:pointer;
+  color:var(--text-3); border-radius:999px; display:grid; place-items:center; font-size:12px; }
+.t-del.hoverOnly { opacity:0; }
+.task:hover .t-del.hoverOnly { opacity:1; }
+.empty { color:var(--text-3); text-align:center; padding:10px 0; font-size:12px; }
+
+.pointer { display:flex; align-items:center; gap:6px; color:var(--text-3); font-size:12px;
+  padding:7px 8px; border-radius:8px; background:var(--hover); margin:8px 0; }
+.pointer .go { margin-left:auto; color:var(--brand); font-size:11.5px; flex:none; white-space:nowrap; }
+
+.due { margin:10px 0 8px; font-size:12px; }
+.due .line { display:flex; align-items:baseline; gap:8px; }
+.due .abs { color:var(--text); font-variant-numeric:tabular-nums; }
+.due .rel { color:var(--text-3); }
+.due .rel b { color:var(--brand); font-variant-numeric:tabular-nums; }
+.due .rel.past b { color:var(--danger); }
+.due .bystep { color:var(--text-4); font-size:11px; line-height:1.4; margin-top:1px; }
+
+.foot { display:flex; }
+.cta { flex:1; appearance:none; border:1px solid transparent; border-radius:8px; padding:5px 14px;
+  cursor:pointer; background:var(--cta-bg); color:var(--cta-fg);
+  font-size:13px; line-height:1.5; font-weight:500; font-family:inherit; }
+.cta:disabled { background:var(--cta-dis); cursor:default; }
+
+/* ==================== 说明卡片 ==================== */
+.notes { margin-top:10px; display:flex; flex-direction:column; gap:8px; }
+.note { background:var(--card); border:1px solid var(--line); border-left:3px solid var(--brand);
+  border-radius:9px; padding:8px 12px; font-size:12.5px; color:var(--text-2); }
+.note.bad { border-left-color:var(--danger); }
+.note.good { border-left-color:var(--ok); }
+.note b { color:var(--text); }
+.note .src { color:var(--text-4); font-size:11px; font-family:ui-monospace,Menlo,monospace; margin-top:2px; }
+
+/* ==================== 表格 ==================== */
+table { width:100%; border-collapse:collapse; margin-top:10px; font-size:12.5px; }
+th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
+th { font-size:11px; color:var(--text-3); font-weight:600; background:var(--stage); }
+td.num { font-variant-numeric:tabular-nums; }
+td code { font-size:11.5px; }
+.tagx { display:inline-block; font-size:10px; font-weight:600; padding:0 6px; border-radius:999px; }
+.tagx.p0 { background:var(--danger-soft); color:var(--danger); }
+.tagx.p1 { background:var(--warn-soft); color:var(--warn); }
+.tagx.p2 { background:var(--brand-soft); color:var(--brand); }
+.tagx.no { background:var(--hover); color:var(--text-4); }
+
+@media (max-width:900px) { .stage { grid-template-columns:1fr; } }
+</style>
+</head>
+<body data-theme="dark">
+<div class="page">
+  <h1>定时面板 · 优化方案与实测 demo</h1>
+  <p class="lede">
+    左栏按 <code>src/client/components/SchedPanel.tsx</code> 与 <code>styles.ts</code> 的现有取值逐项复刻（340px 宽 / 12px 内边距 /
+    芯片 30px / 2 列 / 提示 12px）。右栏是提案。三处当场可验：<br>
+    <b>①</b> 此刻 15:35，「工作时间」与「今天 18:00」落在同一瞬间（左栏六选一里有一项是重复项）；
+    <b>②</b> 拖到 <b>12:00–14:00</b>，「工作时间」变成「两分钟后」；
+    <b>③</b> 先点左栏「今天 18:00」，再把时钟拖过 <b>18:00</b> —— 那枚芯片与整行时刻一起消失，按钮变成禁用的「选择发送时间」。
+    右栏同样三步都不会发生。
+  </p>
+
+  <div class="bar">
+    <div class="grp"><label>模拟时刻</label>
+      <input id="slider" type="range" min="0" max="1439" step="1" value="935" />
+      <span class="clock" id="clock">15:35:00</span></div>
+    <div class="grp"><button class="btn" id="play" aria-pressed="false">▶ 播放 60×</button></div>
+    <div class="grp"><label>草稿</label>
+      <button class="btn" id="d1" aria-pressed="true">有内容</button>
+      <button class="btn" id="d0" aria-pressed="false">空</button></div>
+    <div class="grp"><label>已排定</label>
+      <button class="btn" id="t0" aria-pressed="false">0 条</button>
+      <button class="btn" id="t2" aria-pressed="true">2 条</button></div>
+    <div class="grp"><label>列表位置</label>
+      <button class="btn" id="lp0" aria-pressed="true">收进 dock（提案）</button>
+      <button class="btn" id="lp1" aria-pressed="false">留在面板</button></div>
+    <div class="grp"><button class="btn" id="theme">深色 / 浅色</button></div>
+  </div>
+
+  <div class="stage">
+    <div>
+      <div class="col-head"><span class="name">现状</span><span class="tag">复刻 SchedPanel.tsx</span></div>
+      <div class="scene">
+        <div class="chat" id="chatA"></div>
+        <div class="mask" id="maskA"></div>
+        <div class="panel" id="panelA"></div>
+        <div class="composer">
+          <div class="draft" id="draftA"></div>
+          <div class="ico on">🕐</div>
+          <div class="send">↑</div>
+        </div>
+      </div>
+      <div class="notes" id="notesA"></div>
+    </div>
+
+    <div>
+      <div class="col-head"><span class="name">优化后</span><span class="tag good">本 demo 提案</span></div>
+      <div class="scene">
+        <div class="chat" id="chatB"></div>
+        <div class="mask" id="maskB"></div>
+        <div class="panel" id="panelB"></div>
+        <div class="composer">
+          <div class="draft" id="draftB"></div>
+          <div class="ico on">🕐</div>
+          <div class="send">↑</div>
+        </div>
+      </div>
+      <div class="notes" id="notesB"></div>
+    </div>
+  </div>
+
+  <h2>实测高度<span class="pill">getBoundingClientRect，不是估的</span></h2>
+  <table id="measure"></table>
+  <p class="lede" style="margin-top:8px">
+    面板锚在输入框上方（<code>side:'top', gap:4, margin:12</code>），所以这张表里的高度就是它会盖住多少聊天区。
+    四组组合在加载时依次渲染、测量、还原，数值随窗口宽度略变。<br>
+    读法：<b>2 条已排定时 −3px</b>（列表收成一行指针省下的高度，抵掉内容预览）；<b>0 条时 +23px</b>
+    —— 那是内容预览的净成本，面板本来就空着，这时多出的 23px 换到「按下按钮前能确认要发什么」。
+    把右侧「列表位置」切到「留在面板」即可看到对照组：面板涨到表里最后一行那个数。
+  </p>
+
+  <h2>优化清单<span class="pill">按实施代价排序</span></h2>
+  <table>
+    <tr><th style="width:56px">档位</th><th>问题（可复现）</th><th>证据</th><th>改法</th><th style="width:120px">改动面</th></tr>
+
+    <tr><td><span class="tagx p0">P0</span></td>
+      <td><b>相对时长的落点每秒在漂。</b>目标时刻每个 tick 用 <code>now + 600s</code> 重算，于是上面那行绝对时刻每 60 秒往前跳一格，下面那半却永远写「约 10 分钟后」——同一行自相矛盾。按 ▶ 播放即可复现。</td>
+      <td><code>SchedPanel.tsx:114</code> <code>useNow(1000)</code><br><code>:230</code> <code>epoch: now + seconds*1000</code></td>
+      <td>选中芯片时把落点<b>钉住</b>；只有倒计时走表。提交时仍换算 <code>after_seconds = 钉住值 − 按下时刻</code>：既保住「看到的就是发出的」，又不丢 dock 的暂停能力（<code>canPause</code> 只认 <code>kind==='after'</code>，<code>ScheduleDock.tsx:291</code>）。</td>
+      <td>纯客户端，1 个 state + 1 处换算</td></tr>
+
+    <tr><td><span class="tagx p0">P0</span></td>
+      <td><b>芯片只有名字、没有落点，还会撞车。</b>六枚里有三枚不显示落点（10分钟后 / 1小时后 / 工作时间），用户点下去才知道是几点；「工作时间」的候选就只有 <code>workStart / lunchEnd / workEnd</code> 三条边界（<code>smart-window.ts:321-325</code>），所以它经常与「今天 18:00」「明天 09:00」「明天 14:00」中的一枚落在同一瞬间——本例 15:35 就与「今天 18:00」重复。</td>
+      <td><code>SchedPanel.tsx:191-215</code> 标签只有 <code>t.quick10m</code> 这类词<br><code>smart-window.ts:323-325</code> 候选即三条边界</td>
+      <td>每枚芯片带落点（解析出的 <code>HH:mm</code>）；按 epoch 去重，同一秒只留语义更准的那枚。</td>
+      <td>纯客户端，渲染层</td></tr>
+
+    <tr><td><span class="tagx p0">P0</span></td>
+      <td><b>「工作时间」在午休段说的是假话。</b>12:00–14:00 之间它返回 <code>now + 2 分钟</code>：一枚叫「工作时间」的芯片，意思是「两分钟后」。</td>
+      <td><code>smart-window.ts:316-318</code> <code>return now + SMART_MIN_DELAY_MS</code></td>
+      <td>让芯片自称它真实命中的边界（上班 / 午休后 / 下班）并显示时刻。⚠️ 动的是 host/client 共享函数，<code>/later 智能</code> 与 dock 同吃，需先拍板（见下节）。</td>
+      <td>共享函数行为 + 1 处文案</td></tr>
+
+    <tr><td><span class="tagx p0">P0</span></td>
+      <td><b>面板从不回显要发的内容。</b>草稿只参与校验与提交，界面上一个字都没有，附件数也不显示 —— 按下按钮前无从确认「到底发出去什么」。</td>
+      <td><code>SchedPanel.tsx:240</code> <code>defaultPrompt</code> 仅用于校验<br><code>:417</code> 只在空草稿时放一句灰字</td>
+      <td>顶部加内容预览：草稿 + 字数 + 附件数（<code>useInput</code> 选 <code>attachmentIds.length</code>，<code>InputState</code> 有这个字段，宿主 <code>contract/input.d.ts:284-289</code>）。附件只作<b>警示</b>：这条通道带不进附件（下一行）。</td>
+      <td>纯客户端；+1 个 selector</td></tr>
+
+    <tr><td><span class="tagx p0">P0</span></td>
+      <td><b>按钮写「发送」，但这条通道不会替你发言。</b>面板走 <code>/user-schedule-create</code>，到点是 <b>context 注入</b>（提醒）；只有人类手敲 <code>/later</code> 才是代发。现在的 CTA「加入 · 14:00 <b>发送</b>」与 tooltip「<b>定时发送</b>」都在承诺它做不到的事。</td>
+      <td><code>user-tools.ts:1118-1124</code> 只有可信通道能声明 <code>delivery:'user'</code><br><code>commands.ts:1456</code></td>
+      <td>CTA 与 tooltip 统一叫「定时提醒」；摘要行明写「到点注入提醒，不替你发言」。</td>
+      <td>纯文案，8 门字典同步</td></tr>
+
+    <tr><td><span class="tagx p0">P0</span></td>
+      <td><b>选中的芯片会静默消失。</b>芯片按 <code>epoch &gt; now</code> 过滤：选了「今天 18:00」等过 18:00，那枚就没了 → <code>target</code> 变 <code>null</code> → 按钮悄悄变成「选择发送时间」并禁用，没有任何解释。</td>
+      <td><code>SchedPanel.tsx:197</code> <code>:201</code> 过滤<br><code>:229</code> 找不到即 null<br><code>:296</code> <code>canConfirm</code></td>
+      <td>过期项<b>保留成虚线「已过」</b>，并给一句可执行的话（「该时刻已过，改选 18:00」）。</td>
+      <td>纯客户端</td></tr>
+
+    <tr><td><span class="tagx p1">P1</span></td>
+      <td><b>层级塌了。</b>值（绝对时刻）、分区标题（「已设定」）、空态三种角色全是 12px 同一灰度；「已设定」紧贴时刻下方，读起来像上一条的回执而不是列表标题。</td>
+      <td><code>styles.ts:525</code> <code>.ss-hint</code> 12px tertiary<br><code>:485</code> <code>.ss-empty</code> 12px<br><code>:420</code> <code>.ss-tasklist-head</code> 只加 margin</td>
+      <td>分区标题升到 13px/500 primary（与 <code>.ss-panel-title</code> 同档）；0 条时整块不渲染，别用两行灰字占高度。</td>
+      <td>纯样式</td></tr>
+
+    <tr><td><span class="tagx p1">P1</span></td>
+      <td><b>面板抄了第二遍管理面。</b>dock 已有编辑 / 暂停 / 恢复 / 插话 / 删除（<code>ScheduleDock.tsx:1188-1243</code>），面板只复刻出「删除」，而且它 <code>opacity:0</code> 只在 hover 出现 —— 触屏上根本点不到（<code>hover:none</code> 只补了气泡标记一处）。</td>
+      <td><code>styles.ts:473</code> · <code>:478</code><br><code>:772</code> 唯一的 <code>hover:none</code> 补丁</td>
+      <td>面板只做<b>创建面</b>：列表收成一行指针「已排定 N 条 · 最近 18:00 → 在下方 dock 管理」；若要留删除，就常显并进 <code>hover:none</code> 媒体查询。</td>
+      <td>纯客户端；-1 个组件消费点</td></tr>
+
+    <tr><td><span class="tagx p1">P1</span></td>
+      <td><b>表达力被「自定义…」卡死。</b>只有 4 枚固定档 + 日期/时间输入框；「25 分钟后」「每 30 分钟」这类宿主解析器已认识的时间写法（<code>/schedule</code> 就吃这套），面板一种都表达不了。</td>
+      <td><code>commands.ts:1136</code> 宽容识别说明；<code>parseScheduleInput</code> 在 host 侧</td>
+      <td>把解析器抽成 host/client 共享纯函数，用一个输入框替掉「自定义…」，实时回显解析结果；芯片退成补全建议。</td>
+      <td>大：跨 host/client 抽模块 + 8 门词表</td></tr>
+
+    <tr><td><span class="tagx no">不做</span></td>
+      <td><b>换成内联条（零遮挡）</b>：看着很美，但创建面与管理面会挤进同一个 composer dock 槽。</td>
+      <td><code>docs/notes/dock-stack-contract.md</code> §2：事实源是 <code>:first-child / :last-child</code>；再加一条 attach 壳就推翻了「attach 必须垫底」这条没写进任何契约的假设</td>
+      <td>本轮不做。要做先向宿主要 <code>data-dock-attach</code>，把三条选择器换成标记值。</td>
+      <td>宿主契约</td></tr>
+
+    <tr><td><span class="tagx no">不做</span></td>
+      <td><b>复用宿主的月历 / 三列滚轮</b>：宿主确实有 <code>DatePicker</code> / <code>ClockPicker</code>，但包内私有、未公开导出。</td>
+      <td><code>docs/ui/26-sched-panel-alternatives.html</code> 的 S4 取证（<code>lib/client.js</code> 只导出 <code>apply</code> / <code>inject</code>）</td>
+      <td>另开 issue 请宿主导出；落地前用原生 <code>&lt;input type="date"&gt;</code> 顶着。</td>
+      <td>宿主侧</td></tr>
+  </table>
+
+  <h2>需要你拍板的一处<span class="pill">动共享函数</span></h2>
+  <div class="note bad">
+    <b>午休段的语义。</b>现在 12:00–14:00 之间「工作时间」定到 <code>now + 2 分钟</code>（<code>smart-window.ts:317</code>）。
+    demo 右栏改成「午休后 14:00」并让芯片自称「午休后」。但 <code>nextSmartTarget</code> 是 host 与 client 共享的纯函数，
+    <code>/later 智能</code> 与 dock 都吃它，所以这不是纯 UI 改动。两条路：
+    <div style="margin-top:6px">
+      <b>A（推荐）</b>只改展示层：<code>nextSmartTarget</code> 行为不变，面板把「2 分钟后」如实写成「2 分钟后」。零行为风险，代价是「工作时间」这个名字仍名不副实。<br>
+      <b>B</b>改共享函数：午休段返回午休结束。语义正确，但改变 <code>/later 智能</code> 的落点，得随版说明一起发。
+    </div>
+  </div>
+
+  <h2>建议的落地顺序<span class="pill">三个提交</span></h2>
+  <div class="note good">
+    <b>1.</b> 纯展示与文案（落点钉住、芯片去重、内容回显、措辞、过期态）+ P1 层级 —— 不动任何 API，一轮 UI 矩阵即可验。<br>
+    <b>2.</b> 面板收成创建面 + <code>hover:none</code> 补删除可达性 —— 摘掉 <code>TaskList</code> 在面板里的消费点，dock 仍是唯一管理面。<br>
+    <b>3.</b>（更大，单独排期）把 <code>parseScheduleInput</code> 抽到共享层，用自然语言输入框替掉「自定义…」。
+  </div>
+</div>
+
+<script>
+/* ==================== 模拟时钟与状态 ==================== */
+const BASE = new Date(2026, 11, 1, 0, 0, 0).getTime();   /* 12/01 周二 */
+const W = { workStart:'09:00', workEnd:'18:00', lunchStart:'12:00', lunchEnd:'14:00', eveningEnd:'22:00' };
+const DRAFT = '记得检查构建结果，顺便把 PR 描述补一下再合并';
+const TASKS2 = [
+  { id:'a', epoch:BASE + 950 * 60000, prompt:'检查 CI 是否绿了' },
+  { id:'b', epoch:BASE + 1080 * 60000, prompt:'写今天的日报' },
+];
+const state = {
+  now: BASE + 935 * 60000,
+  draft: DRAFT,
+  attach: 2,
+  tasks: TASKS2.slice(),
+  selA:'after-600', selB:'after-600',
+  pinB:null,            /* 优化后：选中瞬间钉住的落点 */
+  customA:false, customB:false,
+  listInPanel:false,    /* 提案：面板只留指针，列表交给 dock */
+  playing:false,
+  lastLabelA:'10分钟后',
+};
+
+const pad = n => String(n).padStart(2,'0');
+const hhmm = ms => { const d = new Date(ms); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
+const WEEK = ['周日','周一','周二','周三','周四','周五','周六'];
+const HM = v => { const [h,m] = v.split(':').map(Number); return h*60 + m; };
+const atOnDay = (off,v,now) => { const [h,m] = v.split(':').map(Number); return new Date(now).setHours(h,m,0,0) + off*86400000; };
+const dayOff = ms => Math.round((new Date(ms).setHours(0,0,0,0) - new Date(BASE).setHours(0,0,0,0)) / 86400000);
+const abs = ms => { const d = new Date(ms); return `${d.getMonth()+1}/${d.getDate()} ${WEEK[d.getDay()]} ${hhmm(ms)}`; };  /* = formatAbsolute */
+const absShort = ms => { const d = new Date(ms); const off = dayOff(ms);
+  return `${off===0?'今天':off===1?'明天':`${d.getMonth()+1}/${d.getDate()}`} ${hhmm(ms)}`; };
+/* 与 time-utils.ts:88-106 的分档逐条一致（含「已到期 / 即将发送」两个特例） */
+function rel(ms, now) {
+  const diff = ms - now;
+  if (diff < 0) return '已到期';
+  if (diff < 60000) return '即将发送';
+  const minutes = Math.round(diff / 60000);
+  if (minutes < 60) return `约 ${minutes} 分钟后`;
+  const h = Math.floor(minutes/60), r = minutes % 60;
+  if (h < 24) return r === 0 ? `约 ${h} 小时后` : `约 ${h} 小时 ${r} 分后`;
+  return `约 ${Math.floor(h/24)} 天后`;
+}
+const countdown = (ms, now) => { const s = Math.max(0, Math.floor((ms-now)/1000));
+  const h = Math.floor(s/3600), m = Math.floor(s%3600/60), x = s%60;
+  return h > 0 ? `${h}:${pad(m)}:${pad(x)}` : `${m}:${pad(x)}`; };
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+/* 现状 nextSmartTarget（smart-window.ts:308-334）：午休段返回 now + 2min */
+function smartNow(now) {
+  const mins = new Date(now).getHours()*60 + new Date(now).getMinutes();
+  if (mins >= HM(W.lunchStart) && mins < HM(W.lunchEnd)) return now + 2*60000;
+  const next = v => { const e = atOnDay(0,v,now); return e > now + 2*60000 ? e : atOnDay(1,v,now); };
+  return Math.min(next(W.workStart), next(W.lunchEnd), next(W.workEnd));
+}
+/* 提案版：午休段 = 午休结束，并回报命中的边界 */
+function smartWhy(now) {
+  const mins = new Date(now).getHours()*60 + new Date(now).getMinutes();
+  if (mins >= HM(W.lunchStart) && mins < HM(W.lunchEnd)) return { epoch: atOnDay(0,W.lunchEnd,now), why:'午休后' };
+  const next = v => { const e = atOnDay(0,v,now); return e > now + 2*60000 ? e : atOnDay(1,v,now); };
+  const c = [[next(W.workStart),'上班'],[next(W.lunchEnd),'午休后'],[next(W.workEnd),'下班']]
+    .filter(x => x[0] > now).sort((x,y) => x[0]-y[0]);
+  return c.length ? { epoch:c[0][0], why:c[0][1] } : { epoch: now + 2*60000, why:'稍后' };
+}
+
+/* ==================== 现状面板 ==================== */
+function renderA() {
+  const now = state.now;
+  const opts = [
+    { key:'after-600', label:'10分钟后', sec:600 },
+    { key:'after-3600', label:'1小时后', sec:3600 },
+  ];
+  /* 与 SchedPanel.tsx:196-203 同序：今天(workEnd) → 明天(workStart) → 智能 → 自定义 */
+  const eve = atOnDay(0, W.workEnd, now);
+  if (eve > now) opts.push({ key:`at-eve`, label:`今天 ${W.workEnd}`, epoch:eve });
+  const morn = atOnDay(1, W.workStart, now);
+  if (morn > now) opts.push({ key:`at-morn`, label:`明天 ${W.workStart}`, epoch:morn });
+  const sm = smartNow(now);
+  if (sm > now) opts.push({ key:'smart', label:'工作时间', epoch:sm });
+  opts.push({ key:'custom', label:'自定义…' });
+
+  const cur = opts.find(o => o.key === state.selA);
+  /* SchedPanel.tsx:218-232：after 类每 tick 用 now 重算 → 落点漂移 */
+  let target = null;
+  if (cur && cur.sec) target = now + cur.sec*1000;
+  else if (cur && cur.epoch) target = cur.epoch;
+  else if (state.selA === 'custom' && state.customA) target = atOnDay(1,'18:00',now);
+  const lost = cur === undefined;                 /* :229 找不到 → null */
+  /* 记下上一次选中的标签：芯片消失后 cur 已经查不到了，只能靠它把话说清楚 */
+  if (cur !== undefined) state.lastLabelA = cur.label;
+  const empty = state.draft.trim().length === 0;
+  const can = !empty && target !== null && target > now;
+
+  document.getElementById('panelA').innerHTML = `
+    <div class="p-head"><span class="p-title">定时提醒</span><button class="p-close">✕</button></div>
+    <div class="grid">
+      ${opts.map(o => `<button class="chip${o.key===state.selA?' on':''}" data-k="${o.key}" data-side="A">${esc(o.label)}</button>`).join('')}
+    </div>
+    ${state.customA ? `<div class="custom"><input type="date" value="2026-12-02" /><input type="time" value="18:00" /></div>` : ''}
+    ${target !== null && target > now ? `<div class="hint" style="margin-top:6px">${abs(target)} · ${rel(target, now)}</div>` : ''}
+    <div class="lbl sec">已设定${state.tasks.length ? ` (${state.tasks.length})` : ''}</div>
+    ${state.tasks.length === 0 ? `<div class="empty">暂无定时任务</div>` : `
+      <ul class="tasks">${state.tasks.map(t => `
+        <li class="task"><span class="dot${t.epoch<=now?' warn':''}"></span>
+          <span class="main">
+            <span class="time">${abs(t.epoch)} · ${rel(t.epoch, now)}</span><br>
+            <span class="prompt">${esc(t.prompt)}</span>
+          </span>
+          <button class="t-del hoverOnly" title="删除提醒">✕</button></li>`).join('')}
+      </ul>`}
+    <div class="foot"><button class="cta" ${can?'':'disabled'}>${
+      !empty && target !== null && target > now ? `加入 · ${abs(target)} 发送` : '选择发送时间'}</button></div>
+    ${empty ? `<div class="hint" style="margin-top:6px">将以输入框内容作为提醒内容</div>` : ''}
+  `;
+
+  /* 证据卡片：只在问题真的出现时追加，最多 3 条 */
+  const bugs = [];
+  if (lost) bugs.push(['选中的芯片静默消失',
+    `「${esc(state.lastLabelA ?? '所选项')}」的落点已过 → 芯片不再渲染 → 按钮变成「选择发送时间」并禁用，没有一句解释。`,
+    'SchedPanel.tsx:197 · :229 · :296']);
+  if (cur && cur.sec) bugs.push(['落点每秒在漂',
+    `目标 = now + ${cur.sec}s 每 tick 重算：上面那行绝对时刻每 60 秒前跳一格，下面永远写「约 ${cur.sec/60} 分钟后」。按 ▶ 播放看它走。`,
+    'SchedPanel.tsx:114 · :230']);
+  if (sm > now && Math.abs(sm - now) < 3*60000) bugs.push(['名字在撒谎',
+    `此刻处于午休段，「工作时间」实际定到 ${hhmm(sm)} —— 两分钟后。拖到 12:00–14:00 之间看。`,
+    'smart-window.ts:316-318']);
+  if (sm > now && eve > now && Math.abs(sm - eve) < 1000) bugs.push(['两枚芯片撞同一落点',
+    `「工作时间」此刻 = ${hhmm(sm)}，和「今天 ${W.workEnd}」是同一个瞬间：六选一里有一项是重复项。`,
+    'smart-window.ts:323-325']);
+  if (state.tasks.length) bugs.push(['删除按钮只在 hover 出现',
+    '触屏没有 hover，这行提醒在手机上永远删不掉（<code>hover:none</code> 只补了气泡标记那一处）。',
+    'styles.ts:473 · :772']);
+  bugs.push(['面板从不回显内容',
+    '草稿只参与校验与提交，界面上一个字都没有，附件数也不显示；<code>docs/ui/01 §2.2</code> 要的预览卡片被砍了。',
+    'SchedPanel.tsx:240 · :417']);
+  document.getElementById('notesA').innerHTML = bugs.slice(0,3)
+    .map(([t,d,s]) => `<div class="note bad"><b>${t}</b>　${d}<div class="src">${s}</div></div>`).join('');
+}
+
+/* ==================== 优化后面板 ==================== */
+function renderB() {
+  const now = state.now;
+  const empty = state.draft.trim().length === 0;
+  const relSec = state.selB === 'after-600' ? 600 : state.selB === 'after-3600' ? 3600 : 0;
+  /* 选中即钉住：只在切档那一刻钉，之后不跟随 now —— 这就是「看到的就是发出的」 */
+  if (state.pinB === null && relSec) state.pinB = now + relSec*1000;
+
+  const sm = smartWhy(now);
+  const eve = atOnDay(0,W.workEnd,now), morn = atOnDay(1,W.workStart,now);
+  const raw = [
+    { key:'after-600', label:'10 分钟', epoch: now + 600000 },
+    { key:'after-3600', label:'1 小时', epoch: now + 3600000 },
+    { key:'smart', label: sm.why, epoch: sm.epoch },
+    { key:'at-eve', label:'今天', epoch: eve },
+    { key:'at-morn', label:'明天', epoch: morn },
+  ].filter(o => o.epoch > now);
+  /* 按 epoch 去重：同一秒只留先出现的那枚（smart 排在「今天/明天」之前即语义更准） */
+  const seen = new Set(), opts = [];
+  for (const o of raw) { const k = Math.floor(o.epoch/1000); if (seen.has(k)) continue; seen.add(k); opts.push(o); }
+  /* 芯片身份 = 钉住的那个瞬间（docs/ui/25 的结论）：钉住值还活着时才把选中芯片的落点
+     写成钉住值；钉住值已过，这枚芯片就不再是「被选中的那枚」，而将由虚线占位接班。 */
+  const pinLive = state.pinB !== null && state.pinB > now;
+  const epochOf = o => (relSec && o.key === state.selB && pinLive) ? state.pinB : o.epoch;
+  const cur = opts.find(o => o.key === state.selB);
+  const target = state.selB === 'custom' ? atOnDay(1,'18:00',now)
+    : state.pinB !== null ? state.pinB
+    : (cur ? cur.epoch : null);
+  const expired = target !== null && target <= now;
+  const can = !empty && target !== null && !expired;
+
+  /* 过期占位与「自定义…」都算进格数：单数时最后一枚占满整行，避免右下角留洞 */
+  const cells = [
+    ...opts.map(o => ({ key:o.key, label:o.label, sub:hhmm(epochOf(o)), on:(state.selB===o.key && !expired), cls:'' })),
+    ...(expired ? [{ key:'__past', label:hhmm(target), sub:'该时刻已过', on:true, cls:' past', disabled:true }] : []),
+    { key:'custom', label:'自定义日期与时间…', sub:'', on:(state.selB==='custom' && !expired), cls:'' },
+  ];
+  const wideLast = cells.length % 2 === 1 ? ' wide' : '';
+  const chips = cells.map((c, i) =>
+    `<button class="chip chip2${c.on?' on':''}${c.cls}${i === cells.length - 1 ? wideLast : ''}"${c.disabled?' disabled':''} data-k="${c.key}" data-side="B">${esc(c.label)}${c.sub?`<span class="sub">${c.sub}</span>`:''}</button>`).join('');
+
+  document.getElementById('panelB').innerHTML = `
+    <div class="p-head"><span class="p-title">定时提醒</span><button class="p-close">✕</button></div>
+
+    <div class="preview">
+      <div class="txt${empty?' ph':''}">${empty ? '在输入框写点什么，这里会回显' : esc(state.draft)}</div>
+      <div class="meta"><span>提醒内容 · ${empty?0:state.draft.length} 字</span>
+        ${state.attach ? `<span class="warn">· 📎 ${state.attach} 个附件不会随提醒发出</span>` : ''}</div>
+    </div>
+
+    <div class="grid">${chips}</div>
+    ${state.customB ? `<div class="custom"><input type="date" value="2026-12-02" /><input type="time" value="18:00" /></div>` : ''}
+
+    ${state.tasks.length ? (state.listInPanel ? `
+      <div class="lbl sec">已排定 ${state.tasks.length}</div>
+      <ul class="tasks">${state.tasks.map(t => `
+        <li class="task"><span class="dot${t.epoch<=now?' warn':''}"></span>
+          <span class="main"><span class="time">${absShort(t.epoch)}</span>
+            <span class="prompt">${esc(t.prompt)}</span></span>
+          <button class="t-del" title="删除提醒">✕</button></li>`).join('')}</ul>`
+      : `<div class="pointer"><span class="dot"></span>已排定 ${state.tasks.length} 条 · 最近 ${absShort(Math.min(...state.tasks.map(t=>t.epoch)))}
+          <span class="go">在下方 dock 管理 →</span></div>`) : ''}
+
+    <div class="due">
+      <div class="line">
+        <span class="abs">${target === null ? '未选择时间' : absShort(target)}</span>
+        <span class="rel${expired?' past':''}">${target === null ? '点上方任一项'
+          : expired ? '<b>该时刻已过</b>' : `剩 <b>${countdown(target, now)}</b>`}</span>
+      </div>
+      <div class="bystep">到点只提醒，不替你发言</div>
+    </div>
+    <div class="foot"><button class="cta" ${can?'':'disabled'}>定时提醒</button></div>
+    ${empty ? `<div class="hint" style="margin-top:6px;color:var(--danger)">先在输入框写内容</div>` : ''}
+  `;
+
+  document.getElementById('notesB').innerHTML = `
+    <div class="note good"><b>内容回显 + 字数 + 附件警示</b>　把最高风险的那件事（到底发什么）摆到第一眼。附件在这里只能警示：这条通道压根带不进附件。</div>
+    <div class="note good"><b>芯片自带落点、按时间去重</b>　「工作时间」自称它真实命中的边界（${esc(sm.why)}），与别的芯片同一秒就不渲染；此刻 ${opts.length} 枚 + 自定义，现状是 5 枚 + 自定义。</div>
+    <div class="note good"><b>落点钉住，只有倒计时走表</b>　点芯片那一秒锁死目标，被选中的那枚不再漂；过期项留成虚线「已过」。提交仍换算 <code>after_seconds</code>，dock 的暂停能力不受影响。</div>
+    <div class="note good"><b>一处时刻、一处动词</b>　0 条时列表整块不渲染；标题与 CTA 统一叫「定时提醒」，摘要行写明「到点注入提醒，不替你发言」。</div>
+    ${state.tasks.length ? '<div class="note good"><b>列表收成一行指针</b>　面板是创建面，dock 才是管理面（暂停/插话/编辑/附件缩略图都在那儿）。</div>' : ''}
+  `;
+}
+
+/* ==================== 实测：四种组合的高度 ==================== */
+function measureAll() {
+  const snapshot = { tasks: state.tasks, draft: state.draft, listInPanel: state.listInPanel };
+  const rows = [];
+  for (const tasks of [0, 2]) {
+    for (const empty of [false, true]) {
+      state.tasks = tasks === 0 ? [] : TASKS2.slice();
+      state.draft = empty ? '' : DRAFT;
+      renderA(); renderB();
+      const a = document.getElementById('panelA').getBoundingClientRect().height;
+      const b = document.getElementById('panelB').getBoundingClientRect().height;
+      rows.push({ tasks, empty, a, b });
+    }
+  }
+  state.tasks = snapshot.tasks; state.draft = snapshot.draft; state.listInPanel = snapshot.listInPanel;
+  renderA(); renderB();
+
+  document.getElementById('measure').innerHTML = `
+    <tr><th>组合</th><th>现状</th><th>优化后（列表收进 dock）</th><th>差</th></tr>
+    ${rows.map(r => `<tr>
+      <td><b>${r.tasks} 条已排定 · 草稿${r.empty?'空':'有内容'}</b></td>
+      <td class="num">${Math.round(r.a)}px</td>
+      <td class="num"><b>${Math.round(r.b)}px</b></td>
+      <td class="num" style="color:${r.b <= r.a ? 'var(--ok)' : 'var(--warn)'}">${r.b - r.a > 0 ? '+' : ''}${Math.round(r.b - r.a)}px</td>
+    </tr>`).join('')}
+    <tr><td>列表留在面板（同上开关切到「留在面板」，实时）</td>
+      <td class="num" id="ctlA">—</td><td class="num" id="ctlB">—</td><td class="num" id="ctlD">—</td></tr>`;
+}
+
+/* 对照组：把右栏临时切到「列表留在面板」量一次，再切回来 —— 那一行随开关实时更新 */
+function updateControlRow() {
+  const a = document.getElementById('ctlA'), b = document.getElementById('ctlB'), d = document.getElementById('ctlD');
+  if (!a || !b || !d) return;
+  const saved = state.listInPanel;
+  state.listInPanel = true;  renderB();
+  const hIn = document.getElementById('panelB').getBoundingClientRect().height;
+  state.listInPanel = saved; renderB();
+  const hA = document.getElementById('panelA').getBoundingClientRect().height;
+  a.textContent = Math.round(hA) + 'px';
+  b.textContent = Math.round(hIn) + 'px';
+  d.textContent = (hIn - hA > 0 ? '+' : '') + Math.round(hIn - hA) + 'px';
+  d.style.color = hIn <= hA ? 'var(--ok)' : 'var(--warn)';
+}
+
+/* ==================== 交互 ==================== */
+document.addEventListener('click', e => {
+  const chip = e.target.closest('.chip');
+  if (!chip || !chip.dataset.k || chip.disabled) return;
+  const k = chip.dataset.k, side = chip.dataset.side;
+  if (side === 'A') {
+    state.selA = k;
+    state.customA = k === 'custom';
+  } else {
+    state.selB = k;
+    state.customB = k === 'custom';
+    /* 切档即重新钉住（与「选中瞬间」同义） */
+    state.pinB =
+      k === 'after-600' ? state.now + 600000 :
+      k === 'after-3600' ? state.now + 3600000 :
+      k === 'smart' ? smartWhy(state.now).epoch :
+      k === 'at-eve' ? atOnDay(0,W.workEnd,state.now) :
+      k === 'at-morn' ? atOnDay(1,W.workStart,state.now) : null;
+  }
+  draw();
+});
+
+const slider = document.getElementById('slider');
+slider.addEventListener('input', () => {
+  state.now = BASE + Number(slider.value) * 60000;
+  /* 拖时间轴 = 重新打开面板：相对时长按新时刻重钉，绝对时刻保持 */
+  if (state.selB === 'after-600') state.pinB = state.now + 600000;
+  else if (state.selB === 'after-3600') state.pinB = state.now + 3600000;
+  if (state.selA === 'after-600' || state.selA === 'after-3600') { /* 现状：无 pin，跟着 now 漂 */ }
+  draw();
+});
+const press = (id,on) => document.getElementById(id).setAttribute('aria-pressed', String(on));
+document.getElementById('play').onclick = function () {
+  state.playing = !state.playing;
+  this.setAttribute('aria-pressed', String(state.playing));
+  this.textContent = state.playing ? '⏸ 暂停' : '▶ 播放 60×';
+};
+document.getElementById('d1').onclick = () => { state.draft = DRAFT; press('d1',1); press('d0',0); draw(); };
+document.getElementById('d0').onclick = () => { state.draft = ''; press('d1',0); press('d0',1); draw(); };
+document.getElementById('t0').onclick = () => { state.tasks = []; press('t0',1); press('t2',0); draw(); };
+document.getElementById('t2').onclick = () => { state.tasks = TASKS2.slice(); press('t0',0); press('t2',1); draw(); };
+document.getElementById('lp0').onclick = () => { state.listInPanel = false; press('lp0',1); press('lp1',0); draw(); };
+document.getElementById('lp1').onclick = () => { state.listInPanel = true; press('lp0',0); press('lp1',1); draw(); };
+document.getElementById('theme').onclick = () => {
+  document.body.dataset.theme = document.body.dataset.theme === 'dark' ? 'light' : 'dark';
+};
+
+const CHAT = [
+  ['你','帮我跑一下构建，10 分钟后提醒我看结果'],
+  ['DSH','构建已启动。日志在 /tmp/build.log，我盯着进度。'],
+  ['你','对了，PR 描述也要补一下'],
+];
+function drawChat() {
+  const html = CHAT.map(([who,text]) =>
+    `<div class="row"><span class="who">${who}</span><span class="say">${esc(text)}</span></div>`).join('');
+  document.getElementById('chatA').innerHTML = html;
+  document.getElementById('chatB').innerHTML = html;
+}
+
+function draw() {
+  const now = state.now;
+  document.getElementById('clock').textContent = `${hhmm(now)}:${pad(new Date(now).getSeconds())}`;
+  const empty = state.draft.trim().length === 0;
+  for (const id of ['draftA','draftB']) {
+    const el = document.getElementById(id);
+    el.className = 'draft' + (empty ? ' empty' : '');
+    el.textContent = empty ? '描述你想要构建的内容，/ 调用指令，@ 文件或对话' : state.draft;
+  }
+  drawChat(); renderA(); renderB(); updateControlRow();
+}
+
+/* 播放 60×：每秒推进 1 分钟，让漂移与过期都活起来 */
+setInterval(() => {
+  if (state.playing) {
+    state.now += 60000;
+    slider.value = String(Math.round((state.now - BASE) / 60000));
+  }
+  draw();
+}, 1000);
+
+draw();
+measureAll();
+window.addEventListener('resize', measureAll);
+</script>
+</body>
+</html>

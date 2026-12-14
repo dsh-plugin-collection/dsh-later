@@ -1,0 +1,650 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>dsh-later · 拖拽时间轴换成官方皮肤</title>
+<style>
+  /* ============================================================
+     这一页只做一件事：把 32 页那条「对数延迟尺」重画成官方形状。
+     左边 = 32 页原样（蓝强调 + 16px 圆点把手 + 9px 刻度字），
+     右边 = 同一套数学，控件换成宿主里能找到对应物的那种：
+       轨道   官方 Switch 的 36×20 胶囊（radius 999）
+       把手   官方 Switch 的 16px thumb
+       填充   brand-primary（纯灰阶，不是蓝）
+       刻度字 10px（官方 MenuView / Deliverables 都在用这一档）
+       焦点   var(--dsw-focus-ring-width) + business 色
+     右边所有颜色都是**照 token 抄的常量**（页面在 app 外拿不到宿主 CSS），
+     逐项出处见页尾表。真装进插件时全部换成 var(--dsw-alias-*)。
+     ============================================================ */
+
+  :root {
+    --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
+      'Hiragino Sans GB', 'Microsoft YaHei', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+
+    /* ---- 32 页原样（demo 自配色） ---- */
+    --m-bg: #0f1115; --m-card: #171a20; --m-card2: #1c2027; --m-line: #262b33;
+    --m-text: #e6e9ef; --m-muted: #9aa2ad; --m-faint: #6b7380;
+    --m-accent: #6ea8fe; --m-accent-weak: rgba(110,168,254,.14);
+
+    /* ---- 官方 token（深色） ---- */
+    --o-page: rgb(21,21,23);
+    --o-layer1: rgb(35,35,36);
+    --o-layer2: rgb(44,44,46);
+    --o-module: rgb(53,54,56);
+    --o-label1: rgb(249,250,251);
+    --o-label2: rgb(207,211,214);
+    --o-label3: rgb(173,178,184);
+    --o-l1: rgba(255,255,255,.06);
+    --o-l2: rgba(255,255,255,.12);
+    --o-l3: rgba(255,255,255,.16);
+    --o-l4: rgba(255,255,255,.20);
+    --o-hover: rgba(255,255,255,.08);
+    --o-active: rgba(255,255,255,.14);
+    --o-brand: rgb(249,250,251);
+    --o-brand-hover: rgb(235,238,242);
+    --o-foreground: rgb(15,17,21);
+    --o-business: rgb(122,170,255);
+    --o-ghost-fill: rgb(67,69,74);
+    --o-ghost-border: rgb(129,133,140);
+  }
+  body[data-theme="light"] {
+    --m-bg: #f4f5f7; --m-card: #fff; --m-card2: #f8f9fb; --m-line: #e2e5ea;
+    --m-text: #1b1f26; --m-muted: #5c646f; --m-faint: #8b939e;
+    --m-accent: #2f6fd0; --m-accent-weak: rgba(47,111,208,.09);
+
+    --o-page: rgb(255,255,255);
+    --o-layer1: rgb(255,255,255);
+    --o-layer2: rgb(255,255,255);
+    --o-module: rgb(249,250,251);
+    --o-label1: rgb(15,17,21);
+    --o-label2: rgb(97,102,107);
+    --o-label3: rgb(129,133,140);
+    --o-l1: rgba(0,0,0,.04);
+    --o-l2: rgba(0,0,0,.10);
+    --o-l3: rgba(0,0,0,.12);
+    --o-l4: rgba(0,0,0,.16);
+    --o-hover: rgba(38,49,72,.06);
+    --o-active: rgba(38,49,72,.10);
+    --o-brand: rgb(15,17,21);
+    --o-brand-hover: rgb(67,69,74);
+    --o-foreground: rgb(255,255,255);
+    --o-business: rgb(65,118,230);
+    --o-ghost-fill: rgb(235,238,242);
+    --o-ghost-border: rgb(151,157,166);
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 30px 24px 70px;
+    background: var(--m-bg); color: var(--m-text);
+    font: 14px/1.6 var(--font); -webkit-font-smoothing: antialiased;
+  }
+  .page { max-width: 980px; margin: 0 auto; }
+  h1 { font-size: 26px; line-height: 1.3; margin: 0 0 12px; letter-spacing: -.01em; }
+  h2 { font-size: 15px; margin: 0 0 3px; display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+  h3 { font-size: 14px; margin: 26px 0 10px; }
+  .lede { color: var(--m-muted); margin: 0 0 20px; max-width: 800px; }
+  code { font: 12px/1.5 var(--mono); background: var(--m-card2); border: 1px solid var(--m-line); border-radius: 4px; padding: 1px 5px; }
+  .bar {
+    position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 14px;
+    padding: 10px 14px; margin: 0 0 22px; background: var(--m-card);
+    border: 1px solid var(--m-line); border-radius: 10px;
+  }
+  .grp { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--m-muted); }
+  .btn {
+    font: 12px/1 var(--font); color: var(--m-text); background: var(--m-card2);
+    border: 1px solid var(--m-line); border-radius: 7px; padding: 7px 10px; cursor: pointer;
+  }
+  .btn:hover { border-color: var(--m-accent); }
+  .btn[aria-pressed="true"] { background: color-mix(in srgb, var(--m-accent) 16%, transparent); border-color: var(--m-accent); color: var(--m-accent); }
+  .pill { font-size: 11px; padding: 1px 7px; border-radius: 99px; border: 1px solid var(--m-line); color: var(--m-muted); white-space: nowrap; }
+  .pill.bad { color: #f2777a; border-color: #f2777a; background: rgba(242,119,122,.13); }
+  .pill.ok { color: #56d364; border-color: #56d364; background: rgba(86,211,100,.13); }
+
+  .cols { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 26px; }
+  .stage { padding: 18px 12px 16px; border-radius: 12px; border: 1px dashed var(--m-line); background: linear-gradient(180deg, var(--m-card2), transparent 70%); }
+  .stage.plain { border: 0; border-radius: 0; padding: 18px 0 16px; background: var(--o-page); display: grid; place-items: center; }
+  .cap { font-size: 12px; color: var(--m-faint); margin: 10px 0 0; }
+  .cap b { color: var(--m-text); }
+
+  /* ==================== 左：32 页原样 ==================== */
+  .mp {
+    width: 340px; max-width: 100%; padding: 12px;
+    background: var(--m-card); border: 1px solid var(--m-line); border-radius: 12px;
+    box-shadow: 0 8px 24px rgba(0,0,0,.28);
+  }
+  .mp-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  .mp-title { font-size: 13px; font-weight: 600; }
+  .mp-close { font-size: 12px; color: var(--m-faint); background: none; border: 0; cursor: pointer; padding: 2px 4px; }
+
+  /* 32 页的尺子：46 高、8 圆角、蓝填充、3px 竖把手 + 16px 圆点 */
+  .mruler {
+    position: relative; height: 46px; margin: 4px 2px 0; border-radius: 8px;
+    background: var(--m-card2); border: 1px solid var(--m-line);
+    cursor: grab; touch-action: none; outline: none;
+  }
+  .mruler:focus-visible { border-color: var(--m-accent); box-shadow: 0 0 0 3px var(--m-accent-weak); }
+  .mruler.dragging { cursor: grabbing; }
+  .mruler .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 7px 0 0 7px;
+    background: color-mix(in srgb, var(--m-accent) 26%, transparent); border-right: 1px solid var(--m-accent); }
+  .mruler .tick { position: absolute; top: 60%; bottom: 6px; width: 1px; background: var(--m-line); }
+  .mruler .tk { position: absolute; top: 2px; transform: translateX(-50%); font: 9px/1 var(--mono); color: var(--m-faint); white-space: nowrap; }
+  .mruler .handle {
+    position: absolute; top: 50%; width: 3px; height: 26px; margin-top: -13px;
+    background: var(--m-accent); border-radius: 2px; transform: translateX(-50%); pointer-events: none;
+  }
+  .mruler .knob {
+    position: absolute; top: 50%; width: 16px; height: 16px; margin: -8px 0 0 -8px;
+    border-radius: 50%; background: var(--m-accent); border: 2px solid var(--m-card);
+    box-shadow: 0 0 0 1px var(--m-accent); pointer-events: none;
+  }
+  .mread { display: flex; align-items: baseline; gap: 8px; margin: 10px 0 2px; }
+  .mbits { font-size: 24px; font-weight: 650; letter-spacing: -.02em; }
+  .mbits small { font-size: 12px; font-weight: 400; color: var(--m-muted); margin-left: 3px; }
+  .msub { font-size: 12px; color: var(--m-muted); }
+  .mland { margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: var(--m-card2);
+    border: 1px solid var(--m-line); font-size: 12px; color: var(--m-muted); }
+  .mland b { color: var(--m-text); }
+  .mctl { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .mctl .btn { padding: 5px 8px; font-size: 11px; }
+  .mcta {
+    width: 100%; height: 34px; margin-top: 8px; border-radius: 8px; cursor: pointer;
+    border: 1px solid var(--m-accent); background: var(--m-accent); color: #fff;
+    font: 12px/1 var(--font);
+  }
+  .mfoot { font-size: 11px; color: var(--m-faint); margin-top: 6px; text-align: center; }
+
+  /* ==================== 右：官方皮肤 ==================== */
+  .op {
+    width: 340px; max-width: 100%;
+    background: var(--o-layer2); border: 0; border-radius: 16px;
+    box-shadow: 0 0 0 .5px var(--o-l3), 0 3px 8px 0 rgba(0,0,0,.04), 0 0 16px 0 rgba(0,0,0,.02);
+    overflow: hidden; color: var(--o-label1); font-family: var(--font);
+  }
+  .op-head { display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 12px; border-bottom: .5px solid var(--o-l3); }
+  .op-title { font-size: 14px; line-height: 1.6; }
+  .op-close { width: 24px; height: 24px; display: grid; place-items: center; border: 0; border-radius: 999px;
+    background: transparent; color: var(--o-label3); cursor: pointer; font-size: 13px; line-height: 1; padding: 0; }
+  .op-close:hover { background: var(--o-hover); color: var(--o-label2); }
+  .op-close:focus-visible { outline: 2px solid var(--o-business); outline-offset: -2px; }
+
+  /* 官方那行「多久之后」：48 高的规则行，label 在左，值在右 */
+  .op-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px;
+    padding: 0 12px; border-bottom: .5px solid var(--o-l3); }
+  .op-label { flex: none; font-size: 14px; line-height: 1.6; color: var(--o-label1); }
+  .op-value { font-size: 14px; line-height: 22px; color: var(--o-label1); font-variant-numeric: tabular-nums; }
+
+  /* 尺子区：一个 module-platform 的凹槽，里面装一条 Switch 比例的轨道 */
+  .op-sliderWrap { padding: 14px 12px 10px; border-bottom: .5px solid var(--o-l3); }
+  /* 轨道本体：官方 Switch 的 36×20 → 这里拉长成整宽、高度仍是 20，
+     圆角 999、底 border-l3、选中/填充走 brand-primary（纯灰阶） */
+  .o-track {
+    position: relative; height: 36px; border-radius: 999px;
+    background: var(--o-module);
+    border: .5px solid var(--o-l3);
+    cursor: grab; touch-action: none; outline: none;
+    overflow: visible;
+  }
+  .o-track:focus-visible { outline: 2px solid var(--o-business); outline-offset: 2px; }
+  .o-track.dragging { cursor: grabbing; }
+  .o-track .o-fill {
+    position: absolute; left: 0; top: 0; bottom: 0;
+    border-radius: 999px 0 0 999px;
+    background: color-mix(in srgb, var(--o-brand) 16%, transparent);
+    border-right: .5px solid var(--o-brand);
+    pointer-events: none;
+  }
+  /* 把手：官方 thumb 的 16px 圆，外面套一圈 2px 的 layer 留白 */
+  .o-track .o-thumb {
+    position: absolute; top: 50%; width: 22px; height: 22px; margin: -11px 0 0 -11px;
+    border-radius: 50%; corner-shape: round;
+    background: var(--o-brand);
+    border: 2px solid var(--o-layer2);
+    box-shadow: 0 0 0 .5px var(--o-l4);
+    pointer-events: none;
+  }
+  /* 刻度字：官方 MenuView / Deliverables 的 10px 档，label-tertiary */
+  .o-track .o-tk {
+    position: absolute; top: -14px; transform: translateX(-50%);
+    font: 10px/1 var(--font); color: var(--o-label3); white-space: nowrap;
+  }
+
+  .op-readout { display: flex; align-items: baseline; gap: 8px; padding: 10px 12px 0; }
+  .op-big { font-size: 22px; font-weight: 500; line-height: 1.4; font-variant-numeric: tabular-nums; }
+  .op-big small { font-size: 13px; font-weight: 400; color: var(--o-label2); margin-left: 4px; }
+  .op-sub { font-size: 12px; line-height: 1.5; color: var(--o-label3); font-variant-numeric: tabular-nums; }
+
+  /* 控件一行：官方 Pill 形的两个开关 + 官方 sm 按钮 */
+  .op-ctls { display: flex; align-items: center; gap: 6px; padding: 10px 12px 0; }
+  .o-pill {
+    display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px;
+    border: 0; border-radius: 999px; corner-shape: round;
+    background: var(--o-layer1); color: var(--o-label2);
+    font: 12px/18px var(--font); cursor: pointer;
+  }
+  .o-pill:hover { background: var(--o-hover); }
+  .o-pill[aria-pressed="true"] { color: var(--o-label1); background: var(--o-ghost-fill); box-shadow: inset 0 0 0 1px var(--o-ghost-border); }
+  .o-pill:focus-visible { outline: 2px solid var(--o-business); outline-offset: 1px; }
+  .o-smb {
+    height: 28px; padding: 0 10px; border: 0; border-radius: 8px;
+    box-shadow: inset 0 0 0 .5px var(--o-l3);
+    background: transparent; color: var(--o-label1);
+    font: 12px/18px var(--font); cursor: pointer;
+  }
+  .o-smb:hover { background: var(--o-hover); }
+  .o-smb:focus-visible { outline: 2px solid var(--o-business); outline-offset: 1px; }
+
+  .op-land { margin: 10px 12px 0; padding: 8px 10px; border-radius: 12px; background: var(--o-layer1);
+    box-shadow: inset 0 0 0 .5px var(--o-l2); font-size: 12px; line-height: 1.5; color: var(--o-label2); }
+  .op-land b { color: var(--o-label1); font-weight: 500; }
+
+  .op-foot { padding: 12px; }
+  .o-cta { width: 100%; height: 36px; border: 0; border-radius: 12px; cursor: pointer;
+    background: var(--o-brand); color: var(--o-foreground); font: 14px/22px var(--font); }
+  .o-cta:hover:not(:disabled) { background: var(--o-brand-hover); }
+  .o-cta:focus-visible { outline: 2px solid var(--o-business); outline-offset: 1px; }
+  .o-hint { margin: 8px 0 0; color: var(--o-label3); font-size: 12px; line-height: 1.5; text-align: center; }
+
+  table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 12px; }
+  th, td { border-bottom: 1px solid var(--m-line); padding: 9px 10px; text-align: left; vertical-align: top; }
+  th { color: var(--m-muted); font-weight: 500; background: var(--m-card2); }
+  .mono { font-family: var(--mono); font-size: 11px; }
+  .bad { color: #f2777a; } .good { color: #56d364; } .mid { color: #f0b429; }
+
+  .note { margin-top: 12px; padding: 11px 13px; border-left: 2px solid var(--m-accent);
+    background: var(--m-card2); border-radius: 0 8px 8px 0; font-size: 12px; color: var(--m-muted); }
+  .note b { color: var(--m-text); }
+  .note.warn { border-left-color: #f0b429; }
+  .note.bad2 { border-left-color: #f2777a; }
+</style>
+</head>
+<body data-theme="dark">
+<div class="page">
+  <h1>拖拽时间轴，换成官方皮肤</h1>
+  <p class="lede">
+    上一页只说「滑杆官方没有」，但没说<b>非要做该长什么样</b>。这一页把它做出来：<b>同一套对数刻度、同一个吸附、同一把键盘</b>，
+    只把控件换成宿主里真有对应物的那种形状——轨道取官方 <code>Switch</code> 的胶囊比例，把手取它那颗 16px thumb，
+    填充走 <code>brand-primary</code> 灰阶而不是蓝，刻度字降到官方最小的 10px 档，焦点环用 <code>--dsw-focus-ring-width</code>。
+    左：32 页原样。右：换皮后。两边完全同步，拖哪边都行。
+  </p>
+
+  <div class="bar">
+    <div class="grp"><button class="btn" id="theme">深色 / 浅色</button></div>
+    <div class="grp"><button class="btn" id="snap" aria-pressed="true">吸附刻度</button></div>
+    <div class="grp"><button class="btn" id="undo">撤销</button></div>
+    <div class="grp"><span id="hint">键盘：← → 每次 1 分</span></div>
+  </div>
+
+  <div class="cols">
+    <div>
+      <h2>32 页原样<span class="pill bad">蓝强调 + 自造把手</span></h2>
+      <div class="stage">
+        <div class="mp">
+          <div class="mp-head"><span class="mp-title">定时提醒</span><button class="mp-close" aria-label="关闭">✕</button></div>
+          <div class="mruler" id="mr" role="slider" tabindex="0"
+               aria-label="延迟：从现在起多久（对数刻度）" aria-valuemin="5" aria-valuemax="86400" aria-valuenow="2700">
+            <div class="fill"></div><div class="handle"></div><div class="knob"></div>
+          </div>
+          <div class="mread"><div class="mbits" id="mbits">45<small>分钟</small></div><div class="msub" id="msub"></div></div>
+          <div class="mctl"><span class="pill" id="mstep">—</span></div>
+          <div class="mland" id="mland"></div>
+          <button class="mcta" id="mcta">定时提醒</button>
+          <div class="mfoot">到点只提醒，不替你发言</div>
+        </div>
+      </div>
+      <p class="cap">
+        <b>四个自造件：</b>46px 高的槽 + <code>radius 8</code>；3px 竖线把手再叠一颗圆点；填充用 26% 蓝；刻度字 9px 等宽。
+        这四件在宿主里<b>都找不到对应物</b>——最接近的官方连续控件是 <code>Switch</code>（36×20 胶囊 + 16px thumb）。
+      </p>
+    </div>
+
+    <div>
+      <h2>官方皮肤<span class="pill ok">同一套数学</span></h2>
+      <div class="stage plain">
+        <div class="op">
+          <div class="op-head"><span class="op-title">定时提醒</span><button class="op-close" aria-label="关闭">✕</button></div>
+          <div class="op-row">
+            <span class="op-label">多久之后</span>
+            <span class="op-value" id="ovalue">45 分钟</span>
+          </div>
+          <div class="op-sliderWrap">
+            <div class="o-track" id="ot" role="slider" tabindex="0"
+                 aria-label="延迟：从现在起多久（对数刻度）" aria-valuemin="5" aria-valuemax="86400" aria-valuenow="2700">
+              <div class="o-fill"></div><div class="o-thumb"></div>
+            </div>
+            <div class="op-readout">
+              <div class="op-big" id="obig">10:29</div>
+              <div class="op-sub" id="osub"></div>
+            </div>
+            <div class="op-ctls">
+              <button class="o-pill" id="osnapBtn" aria-pressed="true">吸附刻度</button>
+              <button class="o-pill" id="oundoBtn">撤销</button>
+              <button class="o-smb" id="oinputBtn">直接输入</button>
+            </div>
+          </div>
+          <div class="op-land" id="oland"></div>
+          <div class="op-foot">
+            <button class="o-cta" id="octa">定时提醒</button>
+            <p class="o-hint">到点只提醒，不替你发言</p>
+          </div>
+        </div>
+      </div>
+      <p class="cap">
+        <b>换掉的四件：</b>轨道降到 36px（胶囊 <code>radius 999</code>、<code>module-platform</code> 底、<code>.5px border-l3</code>）；
+        把手换成 22px 圆（16px thumb + 2px 留白，<code>brand-primary</code> 填充 + <code>.5px border-l4</code> 描边）；
+        填充降到 16% 灰并留一条 <code>.5px</code> 边；
+        刻度字降到 10px / <code>label-tertiary</code>，浮在轨道上方而不是塞在里面。
+      </p>
+    </div>
+  </div>
+
+  <h3>同一份状态的两种画法（实测）</h3>
+  <table>
+    <thead><tr><th style="width:22%">项</th><th style="width:39%">32 页原样</th><th style="width:39%">官方皮肤</th></tr></thead>
+    <tbody id="mt"><tr><td colspan="3">量取中…</td></tr></tbody>
+  </table>
+
+  <h3>逐件对照：右边每一处都指得出来源</h3>
+  <table>
+    <thead><tr><th style="width:16%">件</th><th style="width:26%">32 页写的</th><th style="width:30%">官方对应物</th><th style="width:28%">换成什么</th></tr></thead>
+    <tbody>
+      <tr><th>轨道</th>
+        <td class="mono">height 46 / radius 8 / border-l2 / card2 底</td>
+        <td class="mono"><code>Switch</code>：36×20 / <code>radius 999</code> / <code>corner-shape: round</code></td>
+        <td class="good">36 高胶囊、<code>999</code> 全圆角、<code>module-platform</code> 底</td></tr>
+      <tr><th>把手</th>
+        <td class="mono">3px 竖线 + 16px 圆点 + 1px 外环</td>
+        <td class="mono"><code>Switch .thumb</code>：16px 圆、<code>corner-shape: round</code>、<code>label-primary-foreground</code> 底</td>
+        <td class="good">只留一颗圆：16px thumb + 2px 层留白 = 22px，<code>.5px</code> 描边而不是外环</td></tr>
+      <tr><th>填充</th>
+        <td class="mono">26% 蓝 + 1px 蓝右缘</td>
+        <td class="mono"><code>Switch[aria-checked=true]</code>：<code>brand-primary</code>（灰阶）</td>
+        <td class="good">16% 灰 + <code>.5px</code> 灰右缘。<b>蓝色只留给 focus ring</b></td></tr>
+      <tr><th>刻度字</th>
+        <td class="mono">9px 等宽 / faint</td>
+        <td class="mono">官方最小档：<code>Tag</code> 11px、<code>MenuView</code>/<code>Deliverables</code> 10px</td>
+        <td class="good">10px 常规体 / <code>label-tertiary</code>；浮在轨道上方，不再压在轨道里</td></tr>
+      <tr><th>焦点</th>
+        <td class="mono">border 变蓝 + 3px 蓝光晕</td>
+        <td class="mono"><code>--dsw-focus-ring-width</code>(2px) + <code>business-primary</code>、offset 2px</td>
+        <td class="good">照官方写：<code>outline: 2px solid business; offset: 2px</code>，不加光晕</td></tr>
+      <tr><th>开关 / 次要按钮</th>
+        <td class="mono">30px 方角芯片</td>
+        <td class="mono"><code>Pill</code>：24px / 999 / <code>bg-layer-2</code>；<code>Button sm</code>：28px / <code>radius-sm</code></td>
+        <td class="good">吸附、撤销 → <code>Pill</code>；直接输入 → <code>Button sm</code></td></tr>
+      <tr><th>面板</th>
+        <td class="mono">radius 12 + <code>0 8px 24px .28</code></td>
+        <td class="mono"><code>radius-lg</code> 16 + <code>0 0 0 .5px</code> + 两层柔光</td>
+        <td class="good">照 <code>--dsw-elevation-prominent</code> 的三件套</td></tr>
+      <tr><th>主按钮</th>
+        <td class="mono">34 高 / 8 圆角 / 蓝底白字</td>
+        <td class="mono"><code>Button md</code>：36 高 / <code>radius-md</code> / 纯黑白</td>
+        <td class="good">36 高 / 12 圆角 / <code>brand-primary</code> 底 + <code>label-primary-foreground</code> 字</td></tr>
+    </tbody>
+  </table>
+
+  <h3>这样改完，它「还新」吗</h3>
+  <div class="note">
+    <b>控件层面不再新：</b>轨道是 Switch 的比例、把手是 Switch 的 thumb、开关是 Pill、按钮是 Button md、面板是官方 elevation 三件套。
+    一整套都能在宿主包里指到出处，所以它看起来会像「宿主本来该有这个控件」。
+  </div>
+  <div class="note warn">
+    <b>但「这是什么手势」仍然是新的：</b>官方没有可拖的滑杆（62 个包里 <code>type="range"</code> 出现 0 次），
+    所以手感、触屏行为、读屏播报都得自己负责——<code>role="slider"</code>、<code>aria-valuenow</code> 秒级更新、
+    <code>touch-action: none</code>、键盘绕开吸附，这四条一条都不能省。
+  </div>
+  <div class="note bad2">
+    <b>结论没变，只是变清楚了：</b>换皮之后它<b>看着不违和了</b>，但仍然是一个「官方没有的手势」。
+    所以落地的排序还是：<b>步进器胶囊（官方有原型）当默认</b>，这条滑杆当<b>可选实验、默认关闭</b>，
+    开关就放在面板里那颗 <code>Pill</code> 上——想用的人自己开。
+  </div>
+
+  <h3>和上一页（33）的关系</h3>
+  <div class="note">
+    33 页的结论是「拖拽尺子越界，因为官方没有这个控件」，那一页<b>只证明了越界，没给出补救</b>。
+    34 页补的就是补救：<b>同一套逻辑，换成官方形状之后，控件层面就不越界了</b>——
+    轨道、把手、填充、开关、按钮、面板，六件都能在宿主包里指到出处。剩下的只有「可拖」这一个手感是新的。
+  </div>
+  <div class="note warn">
+    <b>但补救不等于推荐。</b>换皮只解决「看着违和」，不解决「用户没见过这种交互」。
+    所以落地仍然是：<b>步进器胶囊当默认</b>（官方有原型，本页左侧那颗「多久之后」就是它的位置），
+    滑杆当<b>可选实验、默认关闭</b>，开关就放在面板里那颗 <code>Pill</code> 上。
+  </div>
+
+  <p class="cap" style="margin-top:24px">
+    右边颜色是照 token 常量抄的（页面在 app 外拿不到宿主 CSS）：浅色取 <code>design-platform.css</code> 的 <code>body</code> 块，
+    深色取 <code>body[data-ds-dark-theme]</code> 块；圆角取 <code>base.css</code>；投影取 <code>gradient-shadow-text.css</code>；
+    Switch 的比例取 <code>dsh-client-ui-primitives/src/Switch.module.css</code>。真装进插件时全部换成 <code>var(--dsw-alias-*)</code>。
+  </p>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var WK = ['周日','周一','周二','周三','周四','周五','周六'];
+  var BASE = new Date(2026, 11, 1, 0, 0, 0, 0).getTime();
+  var MOD = 584;                       // 09:44
+  var now = BASE + MOD * 60000;
+  var MIN_SEC = 5, MAX_SEC = 86400;
+  var RULER_PAD = 10;
+
+  var LA = Math.log(MIN_SEC), LB = Math.log(MAX_SEC);
+  function logToV(t) { return Math.exp(LA + t * (LB - LA)); }
+  function vToLog(v) { return (Math.log(Math.max(MIN_SEC, v)) - LA) / (LB - LA); }
+
+  var TICKS = [5,10,15,20,30,45,60,90,120,180,300,420,600,900,1200,1800,
+               2100,2400,2700,3000,3600,5400,7200,10800,14400,21600,28800,43200,57600,86400];
+  function snap(v) {
+    var best = TICKS[0], bd = Infinity;
+    for (var i = 0; i < TICKS.length; i++) {
+      var d = Math.abs(Math.log(TICKS[i]) - Math.log(v));
+      if (d < bd) { bd = d; best = TICKS[i]; }
+    }
+    return best;
+  }
+  function fineStep(v) { return v < 60 ? 5 : v < 600 ? 30 : v < 3600 ? 60 : 300; }
+  function stepText(s) { return s < 60 ? s + ' 秒' : s < 3600 ? (s / 60) + ' 分' : (s / 3600) + ' 小时'; }
+
+  function pad(n) { return String(n).padStart(2, '0'); }
+  function clock(ms) { var d = new Date(ms); return pad(d.getHours()) + ':' + pad(d.getMinutes()); }
+  function dayClock(ms) { var d = new Date(ms); return (d.getMonth()+1) + '/' + d.getDate() + ' ' + WK[d.getDay()] + ' ' + clock(ms); }
+  function human(s) {
+    if (s < 60) return { v: Math.round(s), u: '秒' };
+    if (s < 3600) { var m = s/60; return { v: m >= 10 ? Math.round(m) : Math.round(m*10)/10, u: '分钟' }; }
+    var h = s/3600; return { v: h >= 10 ? Math.round(h) : Math.round(h*10)/10, u: '小时' };
+  }
+
+  var sec = 2700, snapOn = true, mode = 'snap';
+  var undos = [];
+
+  var mr = document.getElementById('mr');
+  var ot = document.getElementById('ot');
+
+  function setSec(s, m) {
+    if (m === 'drag') mode = snapOn ? 'snap' : 'drag';
+    else if (m === 'raw') mode = 'raw';
+    sec = Math.max(MIN_SEC, Math.min(MAX_SEC, Math.round(s)));
+    render();
+  }
+  function pushUndo() { undos.push(sec); if (undos.length > 30) undos.shift(); }
+
+  function render() {
+    var h = human(sec), epoch = now + sec * 1000;
+    var p = vToLog(sec);
+
+    // 左
+    document.querySelector('#mr .fill').style.width = (RULER_PAD + (mr.clientWidth - RULER_PAD*2) * p) + 'px';
+    document.querySelector('#mr .handle').style.left = (RULER_PAD + (mr.clientWidth - RULER_PAD*2) * p) + 'px';
+    document.querySelector('#mr .knob').style.left = (RULER_PAD + (mr.clientWidth - RULER_PAD*2) * p) + 'px';
+    mr.setAttribute('aria-valuenow', String(Math.round(sec)));
+    document.getElementById('mbits').innerHTML = h.v + '<small>' + h.u + '</small>';
+    document.getElementById('msub').textContent = '= ' + Math.round(sec) + ' 秒';
+    document.getElementById('mstep').textContent = '键盘 ' + stepText(fineStep(sec));
+    document.getElementById('mland').innerHTML =
+      '<div>落点 <b>' + dayClock(epoch) + '</b> · 约 ' + h.v + ' ' + h.u + '后</div>' +
+      '<div>提交 after_seconds: ' + Math.round(sec) + '（' +
+      (mode === 'raw' ? '键盘/输入，不吸附' : mode === 'snap' ? '拖动，吸附到刻度' : '拖动，连续值') + '）</div>';
+    document.getElementById('mcta').textContent = '定时提醒 · ' + clock(epoch) + ' 到点';
+
+    // 右（同一个 sec，只换画法）
+    document.querySelector('#ot .o-fill').style.width = (RULER_PAD + (ot.clientWidth - RULER_PAD*2) * p) + 'px';
+    document.querySelector('#ot .o-thumb').style.left = (RULER_PAD + (ot.clientWidth - RULER_PAD*2) * p) + 'px';
+    ot.setAttribute('aria-valuenow', String(Math.round(sec)));
+    document.getElementById('ovalue').textContent = h.v + ' ' + h.u;
+    // 右侧的大数字给**绝对落点**（相对值已经在上面那行「多久之后」里了，不重复）
+    document.getElementById('obig').textContent = clock(epoch);
+    document.getElementById('osub').textContent = '· ' + Math.round(sec) + ' 秒 · ' + dayClock(epoch).split(' ').slice(0,2).join(' ');
+    document.getElementById('oland').innerHTML =
+      '<div>落点 <b>' + dayClock(epoch) + '</b></div>' +
+      '<div>提交 after_seconds: ' + Math.round(sec) + '（' +
+      (mode === 'raw' ? '键盘/输入，不吸附' : mode === 'snap' ? '拖动，吸附' : '拖动，连续') + '）</div>';
+    document.getElementById('octa').textContent = '定时提醒 · ' + clock(epoch) + ' 到点';
+    document.getElementById('hint').textContent = '键盘：← → 每次 ' + stepText(fineStep(sec));
+  }
+
+  /* ---- 通用拖拽（两把尺子共用一份逻辑，保证数值完全同步） ---- */
+  function bindTrack(el) {
+    var dragging = false, pushed = false;
+    function tFromX(x) {
+      var r = el.getBoundingClientRect();
+      return Math.max(0, Math.min(1, (x - r.left - RULER_PAD) / (r.width - RULER_PAD*2)));
+    }
+    function apply(x) {
+      if (!pushed) { pushUndo(); pushed = true; }
+      var v = logToV(tFromX(x));
+      setSec(snapOn ? snap(v) : v, 'drag');
+    }
+    el.addEventListener('pointerdown', function (e) {
+      dragging = true; pushed = false; el.classList.add('dragging');
+      try { el.setPointerCapture(e.pointerId); } catch (_) {}
+      apply(e.clientX); e.preventDefault();
+    });
+    el.addEventListener('pointermove', function (e) {
+      if (!dragging) return; apply(e.clientX); e.preventDefault();
+    });
+    function end(e) {
+      if (!dragging) return; dragging = false; el.classList.remove('dragging');
+      try { el.releasePointerCapture(e.pointerId); } catch (_) {}
+    }
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointercancel', end);
+    el.addEventListener('keydown', function (e) {
+      var d = 0;
+      if (e.key === 'ArrowRight' || e.key === 'ArrowUp') d = 1;
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') d = -1;
+      if (e.key === 'Home') { pushUndo(); setSec(MIN_SEC, 'raw'); e.preventDefault(); return; }
+      if (e.key === 'End') { pushUndo(); setSec(MAX_SEC, 'raw'); e.preventDefault(); return; }
+      if (d === 0) return;
+      pushUndo();
+      // 键盘一律 raw，否则"1 分钟一步"会被吸附吸回原地
+      setSec(sec + d * fineStep(sec) * (e.shiftKey ? 6 : 1), 'raw');
+      e.preventDefault();
+    });
+  }
+  bindTrack(mr); bindTrack(ot);
+
+  /* ---- 刻度 ---- */
+  function drawTicks() {
+    ['mr', 'ot'].forEach(function (id) {
+      var el = document.getElementById(id);
+      var old = el.querySelectorAll('.tick, .tk, .o-tk');
+      for (var i = 0; i < old.length; i++) old[i].remove();
+      // 官方轨道的刻度字是 10px 常规体，比 9px 等宽更占宽——只留间距够放字的档
+      var list = id === 'mr' ? [15, 60, 300, 1800, 3600, 21600, 43200, 86400]
+                             : [30, 300, 3600, 21600, 86400];
+      for (var j = 0; j < list.length; j++) {
+        var t = vToLog(list[j]);
+        var r = el.getBoundingClientRect();
+        var x = RULER_PAD + (r.width - RULER_PAD*2) * t;
+        if (id === 'mr') {
+          var tk = document.createElement('div');
+          tk.className = 'tick';
+          tk.style.left = x + 'px';
+          el.appendChild(tk);
+          var lab = document.createElement('div');
+          lab.className = 'tk';
+          lab.style.left = Math.max(12, Math.min(r.width - 12, x)) + 'px';
+          lab.textContent = list[j] < 60 ? list[j] + 's' : list[j] < 3600 ? (list[j]/60) + 'm' : (list[j]/3600) + 'h';
+          el.appendChild(lab);
+        } else {
+          var tk2 = document.createElement('div');
+          tk2.className = 'o-tk';
+          tk2.style.left = Math.max(14, Math.min(r.width - 14, x)) + 'px';
+          tk2.textContent = list[j] < 60 ? list[j] + 's' : list[j] < 3600 ? (list[j]/60) + 'm' : (list[j]/3600) + 'h';
+          el.appendChild(tk2);
+        }
+      }
+    });
+  }
+
+  document.getElementById('snap').addEventListener('click', function () {
+    snapOn = !snapOn;
+    this.setAttribute('aria-pressed', String(snapOn));
+    document.getElementById('osnapBtn').setAttribute('aria-pressed', String(snapOn));
+    render();
+  });
+  document.getElementById('osnapBtn').addEventListener('click', function () {
+    snapOn = !snapOn;
+    this.setAttribute('aria-pressed', String(snapOn));
+    document.getElementById('snap').setAttribute('aria-pressed', String(snapOn));
+    render();
+  });
+  function undo() { if (!undos.length) return; var v = undos.pop(); setSec(v, 'raw'); }
+  document.getElementById('undo').addEventListener('click', undo);
+  document.getElementById('oundoBtn').addEventListener('click', undo);
+  document.getElementById('oinputBtn').addEventListener('click', function () {
+    var raw = window.prompt('多少分钟之后？（5 秒到 24 小时）', String(Math.round(sec / 60)));
+    if (raw === null) return;
+    var m = /^(\d+(?:\.\d+)?)$/.exec(String(raw).trim());
+    if (!m) return;
+    pushUndo();
+    setSec(Number(m[1]) * 60, 'raw');
+  });
+  document.getElementById('theme').addEventListener('click', function () {
+    var b = document.body;
+    b.setAttribute('data-theme', b.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+    measure();
+  });
+
+  /* ---- 实测表 ---- */
+  function measure() {
+    function pick(sel) {
+      var el = document.querySelector(sel);
+      if (!el) return null;
+      var cs = getComputedStyle(el), r = el.getBoundingClientRect();
+      return { h: Math.round(r.height*10)/10, w: Math.round(r.width),
+        radius: cs.borderTopLeftRadius, bg: cs.backgroundColor,
+        color: cs.color, font: cs.fontSize + '/' + cs.lineHeight,
+        border: cs.borderTopWidth + ' ' + (cs.borderTopColor||''),
+        shadow: (cs.boxShadow||'none').replace(/\s+/g,' ').slice(0,60) };
+    }
+    var rows = [
+      ['轨道', pick('#mr'), pick('#ot')],
+      ['把手', pick('#mr .knob'), pick('#ot .o-thumb')],
+      ['刻度字', pick('#mr .tk'), pick('#ot .o-tk')],
+      ['开关', pick('#mstep'), pick('#osnapBtn')],
+      ['主按钮', pick('#mcta'), pick('#octa')],
+      ['面板', pick('.mp'), pick('.op')],
+    ];
+    function cell(m) {
+      if (!m) return '<td>—</td>';
+      return '<td class="mono">高 <b>' + m.h + '</b>px · 圆角 ' + m.radius + '<br>' +
+        '底 ' + m.bg + ' · 字 ' + m.font + '<br>' +
+        '颜色 ' + m.color + ' · 描边 ' + m.border + '<br>' +
+        '投影 ' + m.shadow + '</td>';
+    }
+    document.getElementById('mt').innerHTML = rows.map(function (r) {
+      return '<tr><th>' + r[0] + '</th>' + cell(r[1]) + cell(r[2]) + '</tr>';
+    }).join('');
+  }
+
+  drawTicks();
+  render();
+  measure();
+  window.addEventListener('resize', function () { drawTicks(); render(); measure(); });
+})();
+</script>
+</body>
+</html>

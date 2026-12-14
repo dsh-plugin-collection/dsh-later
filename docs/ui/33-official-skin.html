@@ -1,0 +1,636 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>dsh-later · 官方皮肤下的四个方案</title>
+<style>
+  /* ============================================================
+     这一页有两种皮肤，故意并存：
+       .mine  = 我在 30/31/32 页画的（自配色：蓝强调 + 彩色胶囊 + 虚线舞台）
+       .offi  = 官方 token + 官方几何（取自 dsh-client-ui-theme / -schedule
+       / -primitives 的实测值，逐项见页尾表格出处）
+     页面在 app 外，拿不到宿主 CSS，所以官方那侧的颜色是**照 token 值抄的常量**。
+     ============================================================ */
+
+  :root {
+    --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
+      'Hiragino Sans GB', 'Microsoft YaHei', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+
+    /* ---- 我画的（demo 自配色） ---- */
+    --mine-bg: #0f1115; --mine-card: #171a20; --mine-card2: #1c2027; --mine-line: #262b33;
+    --mine-text: #e6e9ef; --mine-muted: #9aa2ad; --mine-faint: #6b7380;
+    --mine-accent: #6ea8fe;
+
+    /* ---- 官方 token（深色，body[data-ds-dark-theme]） ---- */
+    --o-base: rgb(21,21,23);
+    --o-layer1: rgb(35,35,36);
+    --o-layer2: rgb(44,44,46);
+    --o-layer3: rgb(53,54,56);
+    --o-module: rgb(53,54,56);
+    --o-label1: rgb(249,250,251);
+    --o-label2: rgb(207,211,214);
+    --o-label3: rgb(173,178,184);
+    --o-dimmed: rgb(67,69,74);
+    --o-l1: rgba(255,255,255,.06);
+    --o-l2: rgba(255,255,255,.12);
+    --o-l3: rgba(255,255,255,.16);
+    --o-l4: rgba(255,255,255,.20);
+    --o-hover: rgba(255,255,255,.08);
+    --o-active: rgba(255,255,255,.14);
+    --o-brand: rgb(249,250,251);
+    --o-brand-hover: rgb(235,238,242);
+    --o-foreground: rgb(15,17,21);
+    --o-ghost-fill: rgb(67,69,74);
+    --o-ghost-border: rgb(129,133,140);
+    --o-business: rgb(122,170,255);
+    --o-page: rgb(21,21,23);
+  }
+  body[data-theme="light"] {
+    --mine-bg: #f4f5f7; --mine-card: #fff; --mine-card2: #f8f9fb; --mine-line: #e2e5ea;
+    --mine-text: #1b1f26; --mine-muted: #5c646f; --mine-faint: #8b939e;
+    --mine-accent: #2f6fd0;
+
+    --o-base: rgb(255,255,255);
+    --o-layer1: rgb(255,255,255);
+    --o-layer2: rgb(255,255,255);
+    --o-layer3: rgb(255,255,255);
+    --o-module: rgb(249,250,251);
+    --o-label1: rgb(15,17,21);
+    --o-label2: rgb(97,102,107);
+    --o-label3: rgb(129,133,140);
+    --o-dimmed: rgb(225,229,238);
+    --o-l1: rgba(0,0,0,.04);
+    --o-l2: rgba(0,0,0,.10);
+    --o-l3: rgba(0,0,0,.12);
+    --o-l4: rgba(0,0,0,.16);
+    --o-hover: rgba(38,49,72,.06);
+    --o-active: rgba(38,49,72,.10);
+    --o-brand: rgb(15,17,21);
+    --o-brand-hover: rgb(67,69,74);
+    --o-foreground: rgb(255,255,255);
+    --o-ghost-fill: rgb(235,238,242);
+    --o-ghost-border: rgb(151,157,166);
+    --o-business: rgb(65,118,230);
+    --o-page: rgb(255,255,255);
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 30px 24px 70px;
+    background: var(--mine-bg); color: var(--mine-text);
+    font: 14px/1.6 var(--font); -webkit-font-smoothing: antialiased;
+  }
+  .page { max-width: 980px; margin: 0 auto; }
+  h1 { font-size: 26px; line-height: 1.3; margin: 0 0 12px; letter-spacing: -.01em; }
+  h2 { font-size: 15px; margin: 0 0 3px; display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+  h3 { font-size: 14px; margin: 26px 0 10px; }
+  .lede { color: var(--mine-muted); margin: 0 0 20px; max-width: 800px; }
+  code { font: 12px/1.5 var(--mono); background: var(--mine-card2); border: 1px solid var(--mine-line); border-radius: 4px; padding: 1px 5px; }
+  .bar {
+    position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 14px;
+    padding: 10px 14px; margin: 0 0 22px; background: var(--mine-card);
+    border: 1px solid var(--mine-line); border-radius: 10px;
+  }
+  .grp { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--mine-muted); }
+  .btn {
+    font: 12px/1 var(--font); color: var(--mine-text); background: var(--mine-card2);
+    border: 1px solid var(--mine-line); border-radius: 7px; padding: 7px 10px; cursor: pointer;
+  }
+  .btn:hover { border-color: var(--mine-accent); }
+  .btn[aria-pressed="true"] { background: color-mix(in srgb, var(--mine-accent) 16%, transparent); border-color: var(--mine-accent); color: var(--mine-accent); }
+  .pill {
+    font-size: 11px; padding: 1px 7px; border-radius: 99px;
+    border: 1px solid var(--mine-line); color: var(--mine-muted); white-space: nowrap;
+  }
+  .pill.bad { color: #f2777a; border-color: #f2777a; background: rgba(242,119,122,.13); }
+  .pill.ok { color: #56d364; border-color: #56d364; background: rgba(86,211,100,.13); }
+
+  .cols { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 26px; }
+  .stage {
+    padding: 18px 12px 16px; border-radius: 12px;
+    border: 1px dashed var(--mine-line);
+    background: linear-gradient(180deg, var(--mine-card2), transparent 70%);
+  }
+  .stage.plain {
+    border: 0; border-radius: 0; padding: 18px 0 16px;
+    background: var(--o-page);
+    display: grid; place-items: center;
+  }
+  .cap { font-size: 12px; color: var(--mine-faint); margin: 10px 0 0; }
+  .cap b { color: var(--mine-text); }
+
+  /* ==================== 我画的（复刻 31 页 P1） ==================== */
+  .mp {
+    width: 340px; max-width: 100%; padding: 12px;
+    background: var(--mine-card); border: 1px solid var(--mine-line); border-radius: 12px;
+    box-shadow: 0 8px 24px rgba(0,0,0,.28);
+  }
+  .mp-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+  .mp-title { font-size: 13px; font-weight: 600; }
+  .mp-close { font-size: 12px; color: var(--mine-faint); background: none; border: 0; cursor: pointer; padding: 2px 4px; }
+  .mp-big { display: flex; align-items: center; justify-content: center; gap: 14px; padding: 8px 0 4px; }
+  .mp-round {
+    width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--mine-line);
+    background: var(--mine-card2); color: var(--mine-text); font-size: 17px; line-height: 1; cursor: pointer;
+  }
+  .mp-round:hover { border-color: var(--mine-accent); color: var(--mine-accent); }
+  .mp-num { font-size: 26px; font-weight: 650; letter-spacing: -.02em; min-width: 116px; text-align: center; }
+  .mp-num small { font-size: 13px; font-weight: 400; color: var(--mine-muted); margin-left: 3px; }
+  .mp-nudge { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 8px; }
+  .mp-chip {
+    font: 12px/1 var(--font); color: var(--mine-text); background: var(--mine-card2);
+    border: 1px solid var(--mine-line); border-radius: 8px; height: 30px; cursor: pointer;
+  }
+  .mp-chip:hover { border-color: var(--mine-accent); color: var(--mine-accent); }
+  .mp-input {
+    display: flex; align-items: center; gap: 6px; margin-top: 8px; height: 30px; padding: 0 8px;
+    border: 1px solid var(--mine-line); border-radius: 8px; background: var(--mine-card2);
+  }
+  .mp-input span { font-size: 11px; color: var(--mine-muted); white-space: nowrap; }
+  .mp-input input { flex: 1; min-width: 0; background: none; border: 0; outline: none; color: var(--mine-text); font: 12px/1 var(--mono); }
+  .mp-land {
+    margin-top: 10px; padding: 8px 10px; border-radius: 8px; font-size: 12px;
+    background: var(--mine-card2); border: 1px solid var(--mine-line); color: var(--mine-muted);
+  }
+  .mp-land b { color: var(--mine-text); }
+  .mp-tag {
+    display: inline-flex; font-size: 11px; margin-top: 6px; padding: 1px 7px; border-radius: 99px;
+    color: #56d364; border: 1px solid #56d364; background: rgba(86,211,100,.13);
+  }
+  .mp-cta {
+    width: 100%; height: 34px; margin-top: 10px; border-radius: 8px; cursor: pointer;
+    border: 1px solid var(--mine-accent); background: var(--mine-accent); color: #fff;
+    font: 12px/1 var(--font);
+  }
+  .mp-foot { font-size: 11px; color: var(--mine-faint); margin-top: 6px; text-align: center; }
+
+  /* ==================== 官方皮肤（复刻 dsh-client-ui-schedule 的规则行） ==================== */
+  .op {
+    width: 340px; max-width: 100%;
+    background: var(--o-layer2);
+    /* 官方「菜单面」：border:0 + 描边画在 box-shadow 里 */
+    border: 0; border-radius: 16px;
+    box-shadow: 0 0 0 .5px var(--o-l3), 0 3px 8px 0 rgba(0,0,0,.04), 0 0 16px 0 rgba(0,0,0,.02);
+    overflow: hidden;
+    font-family: var(--font);
+    color: var(--o-label1);
+  }
+  .op-head {
+    display: flex; align-items: center; justify-content: space-between;
+    min-height: 44px; padding: 0 12px;
+    border-bottom: .5px solid var(--o-l3);
+  }
+  .op-title { font-size: 14px; line-height: 1.6; color: var(--o-label1); }
+  .op-close {
+    width: 24px; height: 24px; display: grid; place-items: center;
+    border: 0; border-radius: 999px; background: transparent;
+    color: var(--o-label3); cursor: pointer; font-size: 13px; line-height: 1; padding: 0;
+  }
+  .op-close:hover { background: var(--o-hover); color: var(--o-label2); }
+  .op-close:focus-visible { outline: 2px solid var(--o-business); outline-offset: -2px; }
+
+  /* ruleRows：一个描边容器 + 若干 ruleRow，行间 .5px 分隔，行高 48 */
+  .op-rows { padding: 0 12px; border-bottom: .5px solid var(--o-l3); }
+  .op-row {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 12px; min-height: 48px; width: 100%;
+    border-bottom: .5px solid var(--o-l3);
+    background: transparent; border-left: 0; border-right: 0; border-top: 0;
+    padding: 0; margin: 0; text-align: left; cursor: pointer;
+    color: var(--o-label1); font: inherit; font-size: 14px; line-height: 1.6;
+  }
+  .op-row:last-child { border-bottom: 0; }
+  .op-label { flex: none; color: var(--o-label1); font-size: 14px; line-height: 1.6; }
+
+  /* 值面：32px 高、18px 圆角，hover 才填 hover 色（无描边） */
+  .op-face {
+    display: flex; flex: 0 1 auto; align-items: center; gap: 6px; min-width: 0;
+    min-height: 32px; padding: 0 8px; border-radius: 18px;
+    color: var(--o-label1); font-size: 14px;
+    transition: background .15s;
+  }
+  .op-face:hover { background: var(--o-hover); }
+  .op-face svg { flex: none; color: var(--o-label3); }
+  .op-current {
+    flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis;
+    white-space: nowrap; text-align: right;
+  }
+
+  /* 步进器胶囊：36px / 18px 圆角 / module-platform 底 / 箭头 hover 才出现 */
+  .op-stepper {
+    position: relative; display: inline-flex; align-items: center; justify-content: center;
+    min-width: 72px; height: 36px; border-radius: 18px;
+    background: var(--o-module);
+  }
+  .op-stepper input {
+    width: calc(2ch + 52px); min-width: 72px; height: 100%;
+    padding: 0 26px; border: 0; border-radius: inherit;
+    background: transparent; color: var(--o-label1);
+    font: inherit; font-size: 14px; line-height: 22px;
+    font-variant-numeric: tabular-nums; text-align: center;
+    appearance: textfield; -moz-appearance: textfield; outline: none;
+  }
+  .op-stepper input::-webkit-outer-spin-button,
+  .op-stepper input::-webkit-inner-spin-button { margin: 0; appearance: none; }
+  .op-arrows {
+    position: absolute; right: 8px; display: flex; flex-direction: column; gap: 2px; opacity: 0;
+  }
+  @media (hover: hover) { .op-stepper:hover .op-arrows { opacity: 1; } }
+  .op-stepper:focus-within .op-arrows { opacity: 1; }
+  @media (hover: none) { .op-arrows { opacity: 1; } }
+  .op-arrow {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 17px; height: 12px; padding: 0; border: 0; border-radius: 4px;
+    background: color-mix(in srgb, var(--o-layer1) 75%, transparent);
+    color: var(--o-label1); cursor: pointer; font-size: 9px; line-height: 1;
+  }
+  .op-arrow:hover:not(:disabled) { background: var(--o-layer1); }
+  .op-arrow:disabled { color: var(--o-label3); cursor: default; }
+
+  /* 单位后缀：与胶囊并列，14px（官方字号那一行就是这么写的） */
+  .op-unit { font-size: 14px; line-height: 22px; color: var(--o-label2); flex: none; }
+  .op-unit-row { display: flex; align-items: center; gap: 8px; flex: none; }
+
+  .op-foot { padding: 12px; }
+  .op-cta {
+    width: 100%; height: 36px; border: 0; border-radius: 12px; cursor: pointer;
+    background: var(--o-brand); color: var(--o-foreground);
+    font: inherit; font-size: 14px; line-height: 22px;
+  }
+  .op-cta:hover:not(:disabled) { background: var(--o-brand-hover); }
+  .op-cta:focus-visible { outline: 2px solid var(--o-business); outline-offset: 1px; }
+  .op-hint {
+    margin: 8px 0 0; color: var(--o-label3); font-size: 12px; line-height: 1.5; text-align: center;
+  }
+
+  table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 12px; }
+  th, td { border-bottom: 1px solid var(--mine-line); padding: 9px 10px; text-align: left; vertical-align: top; }
+  th { color: var(--mine-muted); font-weight: 500; background: var(--mine-card2); }
+  .mono { font-family: var(--mono); font-size: 11px; }
+  .bad { color: #f2777a; } .good { color: #56d364; } .mid { color: #f0b429; }
+
+  .note {
+    margin-top: 12px; padding: 11px 13px; border-left: 2px solid var(--mine-accent);
+    background: var(--mine-card2); border-radius: 0 8px 8px 0; font-size: 12px; color: var(--mine-muted);
+  }
+  .note b { color: var(--mine-text); }
+  .note.warn { border-left-color: #f0b429; }
+  .note.bad2 { border-left-color: #f2777a; }
+</style>
+</head>
+<body data-theme="dark">
+<div class="page">
+  <h1>会不会太花哨？——把两版界面并排看</h1>
+  <p class="lede">
+    这个担心有依据。我在 30–32 页画的皮肤是<b>自己配的一套色</b>：蓝强调色铺满按钮、彩色状态胶囊、虚线舞台框、<code>0 8px 24px</code> 的浓投影。
+    官方那套不是这样。左边是<b>我画的</b>，右边是同一块面板换成<b>官方 token 与官方几何</b>——同样的功能、同样的 340px 宽度，只换皮肤。
+    右边每个数字都来自宿主包里读出来的真实值，逐项出处见页尾表格。
+  </p>
+
+  <div class="bar">
+    <div class="grp"><button class="btn" id="theme">深色 / 浅色</button></div>
+    <div class="grp"><span id="measureHint">两侧控件的实测尺寸会随主题重算</span></div>
+  </div>
+
+  <div class="cols">
+    <div>
+      <h2>我画的<span class="pill bad">自配色</span></h2>
+      <div class="stage">
+        <div class="mp">
+          <div class="mp-head"><span class="mp-title">定时提醒</span><button class="mp-close" aria-label="关闭">✕</button></div>
+          <div class="mp-big">
+            <button class="mp-round" id="mMinus" aria-label="减">−</button>
+            <div class="mp-num" id="mNum">45<small>分钟</small></div>
+            <button class="mp-round" id="mPlus" aria-label="加">＋</button>
+          </div>
+          <div class="mp-nudge">
+            <button class="mp-chip" data-n="-15">−15 分</button>
+            <button class="mp-chip" data-n="-5">−5 分</button>
+            <button class="mp-chip" data-n="5">＋5 分</button>
+            <button class="mp-chip" data-n="15">＋15 分</button>
+          </div>
+          <div class="mp-input"><span>按分钟</span><input id="mIn" type="text" inputmode="numeric" placeholder="直接输入" /></div>
+          <div class="mp-land" id="mLand"></div>
+          <div><span class="mp-tag" id="mTag">可暂停</span></div>
+          <button class="mp-cta" id="mCta">定时提醒</button>
+          <div class="mp-foot">到点只提醒，不替你发言</div>
+        </div>
+      </div>
+      <p class="cap">
+        三个问题：<b>①</b> 主按钮是蓝的——官方 <code>button-primary-fill</code> 是<b>纯黑白</b>（浅色近黑、深色近白），蓝只用于 focus ring；
+        <b>②</b> 状态胶囊是彩色的，官方 <code>Pill</code> 只有 <code>bg-layer-2</code> 底（选中才加 <code>ghost-active-fill</code> + <code>1px inset</code> 环）；
+        <b>③</b> <code>34px / 半径 8</code> 的按钮和 <code>0 8px 24px</code> 的投影都比官方重一档。
+      </p>
+    </div>
+
+    <div>
+      <h2>官方皮肤<span class="pill ok">照 token 抄的</span></h2>
+      <div class="stage plain">
+        <div class="op">
+          <div class="op-head">
+            <span class="op-title">定时提醒</span>
+            <button class="op-close" aria-label="关闭">✕</button>
+          </div>
+          <div class="op-rows">
+            <!-- ruleRow：48 高、.5px 分隔、label 左 14px、值在右 -->
+            <div class="op-row" style="cursor:default">
+              <span class="op-label">多久之后</span>
+              <span class="op-unit-row">
+                <span class="op-stepper">
+                  <input id="oNum" type="number" min="1" value="45" aria-label="多久之后" />
+                  <span class="op-arrows">
+                    <button class="op-arrow" id="oUp" aria-label="加一分钟">▲</button>
+                    <button class="op-arrow" id="oDown" aria-label="减一分钟">▼</button>
+                  </span>
+                </span>
+                <span class="op-unit">分钟</span>
+              </span>
+            </div>
+            <!-- 绝对时刻：pickerTrigger 式，值面 32 高 / 18 圆角 / hover 才填底 -->
+            <button class="op-row" type="button">
+              <span class="op-label">具体时刻</span>
+              <span class="op-face">
+                <span class="op-current">今天 10:29</span>
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <circle cx="8" cy="8" r="6.2" stroke="currentColor" stroke-width="1.2"/>
+                  <path d="M8 4.6V8l2.3 1.6" stroke="currentColor" stroke-width="1.2"/>
+                </svg>
+              </span>
+            </button>
+          </div>
+          <div class="op-foot">
+            <button class="op-cta" id="oCta">定时提醒</button>
+            <p class="op-hint">到点只提醒，不替你发言</p>
+          </div>
+        </div>
+      </div>
+      <p class="cap">
+        同样的功能，全部换成官方的形状：<b>36px 步进器胶囊</b>（<code>bg-module-platform</code> 底、箭头 hover 才浮现）、
+        <b>48px 规则行</b>（<code>.5px</code> 分隔）、<b>32px/18 圆角值面</b>、<b>36px 纯黑白主按钮</b>、
+        描边画在 <code>box-shadow</code> 里的 <code>0 0 0 .5px</code> 加两层极淡柔光。
+      </p>
+    </div>
+  </div>
+
+  <h3>两侧实测（运行时读 computed style，不是写死）</h3>
+  <table>
+    <thead><tr><th style="width:22%">项</th><th style="width:39%">我画的</th><th style="width:39%">官方皮肤</th></tr></thead>
+    <tbody id="mt"><tr><td colspan="3">量取中…</td></tr></tbody>
+  </table>
+
+  <h3>偏差清单：哪些真花哨，哪些只是「页面对比不同」</h3>
+  <table>
+    <thead><tr><th style="width:16%">维度</th><th style="width:27%">我的 demo</th><th style="width:27%">官方</th><th style="width:30%">判定</th></tr></thead>
+    <tbody>
+      <tr>
+        <th>主色</th>
+        <td class="mono">#6ea8fe 蓝，用作按钮填充与选中态</td>
+        <td class="mono">brand-primary = 近黑/近白，<b>纯单色</b></td>
+        <td class="bad">真花哨。官方蓝（<code>state-business-primary</code>）只作 <b>focus ring</b>、输入框边线、引用 chip 文字和 8px 的小状态点，
+        从<b>不</b>作主按钮填充。<code>button-primary-fill</code> 走的是 <code>brand-primary</code> 那支纯灰阶。</td>
+      </tr>
+      <tr>
+        <th>状态胶囊</th>
+        <td>绿边框 + 绿底（「可暂停」）</td>
+        <td><code>Pill</code>：<code>bg-layer-2</code> 底、<code>label-secondary</code> 字，选中态才加 <code>1px inset</code> 环</td>
+        <td class="bad">真花哨。要强调就加 <code>Pill</code> 的 <code>active</code>，不要造彩色胶囊。</td>
+      </tr>
+      <tr>
+        <th>最小控件高</th>
+        <td class="mono">30px（芯片）/ 34px（主按钮）</td>
+        <td class="mono">24px（Pill）/ 28px（Button sm）/ 36px（Button md、步进器）</td>
+        <td class="mid">尺寸本身问题不大——<code>30/34</code> 夹在官方两档之间。但<b>按钮该取 36</b>。</td>
+      </tr>
+      <tr>
+        <th>圆角</th>
+        <td class="mono">8px 到处用</td>
+        <td class="mono">radius-sm 8 / md 12 / lg 16；<b>步进器与值面是 18px</b></td>
+        <td class="mid">没走 <code>--dsw-radius-*</code> 这套刻度，是拍的数字。18px 那一档（胶囊）我完全没做。</td>
+      </tr>
+      <tr>
+        <th>投影</th>
+        <td class="mono">0 8px 24px rgba(0,0,0,.28)</td>
+        <td class="mono">0 0 0 .5px stroke + 0 3px 8px .04 + 0 0 16px .02</td>
+        <td class="bad">真花哨，而且<b>把描边漏了</b>。官方用 0.5px 发丝描边做分离，柔光只是辅助；我反过来用浓阴影。</td>
+      </tr>
+      <tr>
+        <th>舞台 / 分隔</th>
+        <td>虚线框 + 渐变底（demo 舞台装饰）</td>
+        <td>无。真实界面里是 <code>.5px</code> 实线行分隔，表单是一个描边容器里装 N 行</td>
+        <td class="good">只是 demo 脚手架，不进产品。但要做产品版就得换成「容器 + 行」结构。</td>
+      </tr>
+      <tr>
+        <th>字号</th>
+        <td class="mono">12px 为主，数字全用等宽</td>
+        <td class="mono">菜单/弹层 12px；任务规则行 14px</td>
+        <td class="good">不算问题。面板是输入框旁的弹层，<b>对齐的是官方 <code>popupSelect</code> 的 12px</b>，不是任务页的 14px。</td>
+      </tr>
+      <tr>
+        <th>拖拽尺子</th>
+        <td>对数刻度 + 吸附滑杆</td>
+        <td class="mono">62 个 client-ui 包里 <b>0 个</b>用 <code>type="range"</code>；连续值一律用步进器胶囊</td>
+        <td class="bad">这一条<b>真越界</b>：官方没有滑块这种控件，插件里造一个就是风格外的第二套交互。</td>
+      </tr>
+      <tr>
+        <th>直接输入框</th>
+        <td>自带裸 input（<code>mp-input</code>）</td>
+        <td><code>Input</code> 原语：32 高、<code>.5px</code> 描边、<code>radius-md</code>、focus 变 business 色</td>
+        <td class="good">结构对，细节没走原语。改成 <code>Input</code> 即可。</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h3>其实要先说清一件事：真插件本来就是官方皮肤</h3>
+  <p class="lede" style="margin-bottom:10px">
+    上面「我画的」那一侧，<b>蓝按钮是我在 31/32 页的 demo 里自己上的色</b>，不是插件现在的样子。翻一下
+    <code>src/client/styles.ts</code> 就会发现，装在你机器上的那个面板一直在用官方 token，而且主按钮<b>本来就是纯黑白</b>。
+  </p>
+  <table>
+    <thead><tr><th style="width:22%">插件现在</th><th style="width:40%">实际写法（<code>src/client/styles.ts</code>）</th><th style="width:38%">和官方比</th></tr></thead>
+    <tbody>
+      <tr>
+        <th>面板底与描边</th>
+        <td class="mono"><code>:360</code> <code>--dsw-menu-surface-fill</code> 双层兜底 + <code>backdrop-filter</code><br>
+        <code>:364</code> <code>box-shadow: var(--dsw-elevation-prominent)</code><br>
+        <code>:367</code> 重绑 <code>--dsw-elevation-stroke-color: border-l1</code></td>
+        <td class="good">和官方 <code>popupSelect</code> 的浮层写法<b>逐条一致</b>（同样的 l1 重绑）。</td>
+      </tr>
+      <tr>
+        <th>主按钮</th>
+        <td class="mono"><code>:495</code> <code>background: var(--dsw-alias-label-primary)</code>；<code>color: var(--dsw-alias-bg-layer-3)</code></td>
+        <td class="good"><b>纯单色</b>，等价于官方 <code>button-primary-fill</code>（后者指向 <code>brand-primary</code>，也是灰阶）。<b>不是蓝的。</b>
+        但高度只有 <b>31.5px</b>（<code>padding: 5px 14px</code> + 19.5px 行高撑出来的），官方 md 是 <code>36px</code>——矮一档。</td>
+      </tr>
+      <tr>
+        <th>快捷芯片</th>
+        <td class="mono"><code>:398</code> 高 <code>30px</code> · <code>radius 8px</code> · <code>border-l2</code> · 透明底 · 选中走 <code>interactive-bg-active</code> + <code>brand-primary</code></td>
+        <td class="mid">交互色都来自官方；<b>但尺寸对不上</b>：官方 <code>Pill</code> 是 <code>24px</code>、胶囊全圆角；
+        我这枚是 <code>30px</code> 方角 <code>8px</code>。要么改成 <code>Pill</code>，要么说明为什么它比胶囊高一档（它确实是按钮，不是标签）。</td>
+      </tr>
+      <tr>
+        <th>说明文字</th>
+        <td class="mono"><code>:525</code> <code>label-tertiary</code> · <code>12px</code></td>
+        <td class="good">与官方 <code>op-popupSelect .itemDescription</code> 同色同号。</td>
+      </tr>
+    </tbody>
+  </table>
+  <div class="note">
+    <b>所以「太花哨」这个担心的落点是反的：</b>真插件在风格上是干净的——问题一直在我<b>演示页</b>里：31/32 页为了让提案醒目，
+    把主按钮涂成了 <code>#6ea8fe</code>，又加了彩色状态胶囊。那是我画 demo 的习惯，不是要改成的样子。
+    30 页反而是对的：它的按钮写的是 <code>--cta-bg:#1b1d21</code>（浅色近黑、深色近白），蓝色只用在芯片选中态和 6px 小圆点上——
+    这两处官方也有先例（<code>ReferenceChip</code> 的文字、<code>InputBar</code> 的 pending 点）。
+  </div>
+
+  <h3>结论</h3>
+  <div class="note bad2">
+    <b>「花哨」只发生在我的演示页里，思路上一点都不。</b> 四个方案里最该保留的是<b>步进延迟（P1）</b>——它在官方那里有现成的对应物：
+    <code>dsh-client-ui-theme</code> 的设置页字号行（<code>FontSizeRow.module.css:60</code>）与 <code>dsh-client-ui-schedule</code> 的重间隔行
+    （<code>TaskManagerPage.module.css:988</code>）都是<b>同一个 36px 矮胶囊步进器</b>：<code>min-width:72px</code>、<code>height:36px</code>、
+    <code>bg-module-platform</code> 底、右侧箭头列 <code>opacity:0</code> 到 hover/focus 才浮现（触屏 <code>@media (hover:none)</code> 常显）。
+    两处只有圆角不同（字号行取 <code>radius-md</code> 12px，任务页写死 18px）。也就是说「连续可调的分钟数」这件事，
+    官方早就有自己的画法，我只要照着它画，就<b>一点都不新</b>。
+  </div>
+  <div class="note bad2">
+    <b>拖拽尺子是唯一真正违规的一条。</b> 不是「好不好看」，是<b>官方没有这个控件</b>——62 个包里 <code>type="range"</code> 出现 0 次。
+    插件里凭空发明一个滑杆，等于给用户一套只有本插件有的手势。要保留它，得当<b>可选实验</b>并默认关闭；
+    默认界面只留导航不到的东西。
+  </div>
+  <div class="note">
+    <b>真插件要动的只有两三处，而且都不用改色：</b>
+    ① <b>芯片要么换成 <code>Pill</code></b>（<code>24px</code> / 全圆角 / <code>bg-layer-2</code>），要么在文档里说清它为什么是 30px 方角——
+    现在是两不像；② <b>主按钮补到 36px / <code>radius-md</code></b>（实测现在是 <code>31.5px</code>：<code>padding: 5px 14px</code> + 19.5px 行高撑出来的，比官方 md 矮 4.5px，
+    也是唯一一个「同一类控件却对不上官方刻度」的地方）；
+    ③ 若采纳步进延迟，<b>照着 36px 矮胶囊画</b>（箭头 <code>opacity:0</code> → hover/focus 浮现，含 <code>@media (hover:none)</code> 常显兜底），别自己发明控件。
+  </div>
+  <div class="note warn">
+    <b>演示页那边要改的是我自己：</b> 31/32 页把主按钮涂成 <code>#6ea8fe</code>、状态标签做成彩色胶囊，这两个都属于 demo 为了醒目做的美化，
+    真按提案实现时<b>一个都别带过去</b>。以后画对比页，主按钮一律先用 <code>--cta-bg</code> 那对黑白值，蓝色只留给 focus ring 与选中描边。
+  </div>
+
+  <p class="cap" style="margin-top:24px">
+    官方那边的颜色是<b>照 token 常量抄的</b>（页面在 app 外，拿不到宿主 CSS）：浅色取自
+    <code>design-platform.css</code> 的 <code>body</code> 块，深色取自 <code>body[data-ds-dark-theme]</code> 块；圆角取自 <code>base.css</code>；
+    投影取自 <code>gradient-shadow-text.css</code>。真装进插件时这些应换成 <code>var(--dsw-alias-*)</code>，一个常量都不写死。
+  </p>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var WK = ['周日','周一','周二','周三','周四','周五','周六'];
+  var BASE = new Date(2026, 11, 1, 0, 0, 0, 0).getTime();
+  var now = BASE + 584 * 60000;      // 09:44
+  var sec = 2700;                    // 45 分钟
+
+  function pad(n) { return String(n).padStart(2, '0'); }
+  function clock(ms) { var d = new Date(ms); return pad(d.getHours()) + ':' + pad(d.getMinutes()); }
+  function dayClock(ms) { var d = new Date(ms); return (d.getMonth()+1) + '/' + d.getDate() + ' ' + WK[d.getDay()] + ' ' + clock(ms); }
+  function human(s) {
+    if (s < 60) return { v: Math.round(s), u: '秒' };
+    if (s < 3600) { var m = s/60; return { v: m >= 10 ? Math.round(m) : Math.round(m*10)/10, u: '分钟' }; }
+    var h = s/3600; return { v: h >= 10 ? Math.round(h) : Math.round(h*10)/10, u: '小时' };
+  }
+
+  var mNum = document.getElementById('mNum');
+  var mLand = document.getElementById('mLand');
+  var mTag = document.getElementById('mTag');
+  var mCta = document.getElementById('mCta');
+  var mIn = document.getElementById('mIn');
+  var oNum = document.getElementById('oNum');
+  var oUp = document.getElementById('oUp');
+  var oDown = document.getElementById('oDown');
+  var oCta = document.getElementById('oCta');
+
+  function render() {
+    var h = human(sec), epoch = now + sec * 1000;
+    mNum.innerHTML = h.v + '<small>' + h.u + '</small>';
+    mLand.innerHTML = '<div>落点 <b>' + dayClock(epoch) + '</b></div><div>提交 after_seconds: ' + Math.round(sec) + '</div>';
+    mTag.textContent = h.u === '分钟' ? '可暂停 · 进度条从此刻起算' : '可暂停';
+    mCta.textContent = '定时提醒 · ' + clock(epoch) + ' 到点';
+    oNum.value = String(Math.round(sec / 60));
+    oUp.disabled = sec / 60 >= 10080;
+    oDown.disabled = sec / 60 <= 1;
+    oCta.textContent = '定时提醒 · ' + clock(epoch) + ' 到点';
+  }
+  function setSec(s) { sec = Math.max(60, Math.min(100 * 365.25 * 86400, Math.round(s))); render(); }
+
+  document.getElementById('mMinus').addEventListener('click', function () { setSec(sec - 300); });
+  document.getElementById('mPlus').addEventListener('click', function () { setSec(sec + 300); });
+  Array.prototype.forEach.call(document.querySelectorAll('.mp-nudge .mp-chip'), function (b) {
+    b.addEventListener('click', function () { setSec(sec + Number(b.getAttribute('data-n')) * 60); });
+  });
+  mIn.addEventListener('input', function () {
+    var m = /^(\d+(?:\.\d+)?)$/.exec(mIn.value.trim());
+    if (!m) return;
+    setSec(Number(m[1]) * 60);
+  });
+
+  oUp.addEventListener('click', function () { setSec((Math.round(sec / 60) + 1) * 60); });
+  oDown.addEventListener('click', function () { setSec((Math.round(sec / 60) - 1) * 60); });
+  oNum.addEventListener('change', function () {
+    var v = Number(oNum.value);
+    if (!Number.isFinite(v) || v <= 0) { oNum.value = String(Math.round(sec / 60)); return; }
+    setSec(v * 60);
+  });
+
+  /* ---------- 实测表：读 computed style ---------- */
+  function measure() {
+    function pick(sel) {
+      var el = document.querySelector(sel);
+      if (!el) return null;
+      var cs = getComputedStyle(el);
+      var r = el.getBoundingClientRect();
+      return {
+        h: Math.round(r.height * 10) / 10,
+        w: Math.round(r.width * 10) / 10,
+        radius: cs.borderTopLeftRadius,
+        bg: cs.backgroundColor,
+        color: cs.color,
+        border: cs.borderTopWidth + ' ' + cs.borderTopStyle + ' ' + (cs.borderTopColor || ''),
+        shadow: (cs.boxShadow || '').replace(/\s+/g, ' ').slice(0, 68),
+        font: cs.fontSize + '/' + cs.lineHeight,
+        shadowCount: (cs.boxShadow || '').split('rgb').length - 1,
+      };
+    }
+    var rows = [
+      ['主按钮', pick('#mCta'), pick('#oCta')],
+      ['选择控件（芯片 / 步进器胶囊）', pick('.mp-chip'), pick('.op-stepper')],
+      ['数值输入', pick('.mp-input'), pick('.op-stepper input')],
+      ['面板本体', pick('.mp'), pick('.op')],
+      ['说明文字', pick('.mp-foot'), pick('.op-hint')],
+      ['落点信息块', pick('.mp-land'), pick('.op-face')],
+    ];
+    function cell(m) {
+      if (!m) return '<td>—</td>';
+      return '<td class="mono">' +
+        '高 <b>' + m.h + '</b>px · 圆角 ' + m.radius + '<br>' +
+        '底 ' + m.bg + '<br>' +
+        '字 ' + m.font + ' · ' + m.color + '<br>' +
+        '描边 ' + m.border + '<br>' +
+        '投影 ' + (!m.shadow || m.shadow === 'none' ? '无' : m.shadow + '…') +
+        '</td>';
+    }
+    document.getElementById('mt').innerHTML = rows.map(function (r) {
+      return '<tr><th>' + r[0] + '</th>' + cell(r[1]) + cell(r[2]) + '</tr>';
+    }).join('');
+
+    // 两侧投影层数对比：官方一层 box-shadow 里叠 3 个阴影，我 1 个
+    var mine = pick('#mCta'), offi = pick('#oCta');
+    document.getElementById('measureHint').textContent =
+      '主按钮：我 ' + mine.h + 'px / ' + mine.radius + ' · 官方 ' + offi.h + 'px / ' + offi.radius;
+  }
+
+  document.getElementById('theme').addEventListener('click', function () {
+    var b = document.body;
+    b.setAttribute('data-theme', b.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+    measure();
+  });
+
+  render();
+  measure();
+})();
+</script>
+</body>
+</html>
