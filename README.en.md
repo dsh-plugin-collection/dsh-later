@@ -123,7 +123,7 @@ All of these are accepted (`/schedule`, `/later`, and the panel's custom time sh
 
 The three bolded rows above are **[Advanced syntax (Beta)](#configuration)** and can be switched off together in settings; every other form is unaffected.
 
-**What "follows the UI language" means**: a row marked that way is accepted only when the UI language is exactly that language — `in 30 minutes` on a Chinese UI, or `明天9点` on an English UI, is rejected ("time format not recognized") rather than half-parsed by coincidence. With no UI language available the parser falls back to Chinese, the same rule as the UI copy. Two exceptions: Chinese relative durations (`30分钟后`, `1天以后`) and Chinese character clock times (`9点`, `9点半`) do not consult the word table and are accepted in every UI language. The isolation is deliberate — each language has its own word table (the collection rule is stated in the `src/time-words.ts` header) — so that a German user's `morgen` is not stolen by another language. When your own form fails, use the language-independent forms above (`+30m`, `15:32`, `1532`, `9:30pm`, `8月21日 15:32` behave the same in every UI language).
+**What "follows the UI language" means**: a row marked that way is accepted only when the UI language is exactly that language — `in 30 minutes` on a Chinese UI, or `明天9点` on an English UI, is rejected ("time format not recognized") rather than half-parsed by coincidence. With no UI language available the parser falls back to Chinese, the same rule as the UI copy. Two exceptions: Chinese relative durations (`30分钟后`, `1天以后`) and Chinese character clock times (`9点`, `9点半`) do not consult the word table and are accepted in every UI language. The isolation is deliberate, not a defect — the reasoning is in [Key design decisions](./docs/design-decisions.md). When your own form fails, use the language-independent forms above (`+30m`, `15:32`, `1532`, `9:30pm`, `8月21日 15:32` behave the same in every UI language).
 
 A bare time (like `1532`) rolls over to tomorrow if it has already passed today (up to 7 days). Writing `明天`/`后天` is taken literally — if that time has passed you are told to use a concrete date instead. A month/day only (like `8月21日`) rolls over to next year when this year's has passed.
 
@@ -141,7 +141,7 @@ At most **10 tasks** per command, and multi-shot intervals must be **≥ 60 seco
 
 Chains allow exactly **one direction: an absolute anchor, then forward accumulation.** `+1h+15:32` (a clock time after a duration) is rejected rather than guessed.
 
-Anchor chains are stored as `at` (wall clock) and relative chains as `after` (elapsed seconds); which of the two can be paused is covered in [Pending dock](#pending-dock).
+Whether an anchor chain or a relative chain can be paused is covered in [Pending dock](#pending-dock).
 An anchor keeps the wall clock across DST (`9:00+1d` stays 09:00) while a relative chain counts real seconds.
 
 ### Commands
@@ -174,7 +174,7 @@ Typing takes two presses of Enter: the first claims the line as a command, the s
 - Each task renders at most 8 thumbnails in the dock, with `+N` for the rest; non-image attachments become a "file name + size" chip.
 - Non-image attachments degrade on older kernels; see the degradation table under [Supported DSH kernels](#supported-dsh-kernels).
 
-The model can create, list and delete reminders for you (`user_schedule_create` / `_list` / `_delete`) and can create **open-ended recurring** tasks ("remind me every hour"). Editing, pausing, resuming and sending now are not exposed to the model; those are dock buttons you press yourself. A bundled `SKILL.md` (skill `later-reminders`) also stays in the model's skill catalog and covers *when* to schedule proactively; it is absent when the host assembly has no skills service, and everything else works.
+The model can create, list and delete reminders for you (`user_schedule_create` / `_list` / `_delete`), can create **open-ended recurring** tasks ("remind me every hour"), and offers to schedule proactively even when you never said "set a reminder" (see [Feature overview](#feature-overview)). Editing, pausing, resuming and sending now are not exposed to the model; those are dock buttons you press yourself.
 
 ### Pending dock
 
@@ -239,7 +239,7 @@ Set reminders for yourself inside DSH: three entry points (composer button, pend
   - **Browser closed, server running**: reminders live server-side and arrive on time across devices.
   - **Server restarted, that session was never opened**: true now, but needs **plugin 1.12.1 or newer**. 1.12.0 carried a "wakes the session but never drives delivery" defect, so those reminders stayed silent at due time.
 
-  Bounds and backoff are in [`docs/verification.md`](./docs/verification.md) under "remaining bounds": the host must be able to rebuild the session (when neither path works the reminder is marked `undelivered` and reported, without retrying forever); delegated child sessions are not cold-woken; a cold wake costs one turn; a just-closed session has a 120s grace period.
+  Bounds and backoff are in [`docs/verification.md`](./docs/verification.md) under "remaining bounds".
 
 - **Never impersonates you**: when due, the message appears as a `Reminder` — it is never framed as your own words.
 - **The model schedules for you**: the shipped `SKILL.md` (skill name `later-reminders`) stays in the model's skill catalog, so it will offer to schedule even when you never said "set a reminder", and it distinguishes this plugin from the kernel's own `schedule_create`. If the host has no skills service, this item simply does not appear — nothing else is affected.
@@ -279,8 +279,8 @@ Works out of the box. Adjust in **DSH Settings → Plugins → Session Scheduler
 |---|---|---|
 | Show schedule button | Whether the timer button shows on the input bar (hiding it never affects existing reminders or the dock) | Shown |
 | Button placement | Which side of the input toolbar the clock button sits on: **right** (before the model picker) / **left** (grouped with the plus, permission/mode chips). Applies live, no refresh | Right |
-| Show scheduled in group badge | Whether the "Scheduled" cell appears on the folded-group badge of dsh-group-status; off = **we do not register the facet**, reminders still fire | Shown |
-| Sidebar status display | The schedule mark on sidebar session rows plus the schedule line inside the session hover card. Off makes both disappear and touches not a single byte of the host DOM (the observer and timer go away with it); reminders still fire, and the pending list and panel are unaffected | Shown |
+| Show scheduled in group badge | Whether the "Scheduled" cell appears on the folded-group badge of dsh-group-status; off = the partner stops showing that cell, reminders still fire | Shown |
+| Sidebar status display | The schedule mark on sidebar session rows plus the schedule line inside the session hover card. Off makes both disappear and touches not a single byte of the host DOM; reminders still fire, and the pending list and panel are unaffected | Shown |
 | Max schedules per session | Max reminders allowed in one conversation | 100 |
 | Allow long prompts | Lift the 1000-character default cap | Off |
 | Custom cap | Character cap when `allowLongPrompts` is on | 1000 |
@@ -291,7 +291,7 @@ Works out of the box. Adjust in **DSH Settings → Plugins → Session Scheduler
 | Scheduled message marker | Clock marker on bubbles delivered by `/later`: `left` always beside the bubble / `meta` a small line above / `hover` only on hover / `off` leaves rendering to the host. **Only effective on kernel 0.2.1+** | left |
 | **Advanced syntax** (Beta) | Master switch for multi-shot forms: `+1h*3`, `+1h+1h+0.5h`, `15:32+16:32`, `9:00+1d`. When off, those forms are rejected with a pointer back to settings | **On** |
 
-> Advanced syntax is marked Beta because **the resulting presentation still needs watching**. The grammar itself is covered case by case; see [docs/verification.md](./docs/verification.md).
+> Advanced syntax is marked Beta because **the resulting presentation still needs watching**.
 
 ---
 
