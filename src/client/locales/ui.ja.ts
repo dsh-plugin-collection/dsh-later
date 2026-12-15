@@ -49,6 +49,7 @@ const dict: { [K in keyof typeof zh]: string } = {
   panelCount: '予約リマインダー {n} 件',
   countdownLeft: '残り',
   dueAnyMoment: 'まもなく送信',
+  progressElapsed: '{percent}% 経過、',
   sending: '送信中…',
   statusUnconfirmed: '未確認 {n} 件',
   confirmAdd: '追加 · {time} に送信',

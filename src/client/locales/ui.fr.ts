@@ -49,6 +49,7 @@ const dict: { [K in keyof typeof zh]: string } = {
   panelCount: '{n} rappels programmés',
   countdownLeft: 'reste',
   dueAnyMoment: 'Envoi imminent',
+  progressElapsed: '{percent} % écoulé, ',
   sending: 'Envoi…',
   statusUnconfirmed: '{n} non confirmé(s)',
   confirmAdd: 'Ajouter · envoi à {time}',

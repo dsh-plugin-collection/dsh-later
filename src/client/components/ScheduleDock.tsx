@@ -56,6 +56,41 @@ function formatCountdown(ms: number): string {
 }
 
 /**
+ * 进度条的无障碍数值：**未走完时永不报 100**。
+ *
+ * 照官方 `Progress.tsx` 的 `formatProgress` 取的形
+ * （`Math.min(percent, value < 1 ? 100 - 10**-decimals : 100)`），
+ * 差别只在保留 1 位小数（官方按设置位可调，这里与 dock 的人话播报粒度对齐）。
+ *
+ * 为什么必须有这一步：`Math.round(0.995 * 100)` = 100，而 `ratio < 1` 意味着
+ * 这条提醒**还在排队**（overdue 时就是「已到点、等会话空闲」）。
+ * 读屏器念 100 会被当成「已完成」，与事实相反 —— 这是旧实现最实质的可访问缺陷。
+ *
+ * @param ratio - 已过比例（会被钳到 [0, 1]）。
+ * @returns 保留 1 位小数的百分比字符串；`ratio >= 1` 时才是 "100.0"。
+ */
+function ariaValueNow(ratio: number): string {
+  const clamped = Math.max(0, Math.min(1, Number.isFinite(ratio) ? ratio : 0));
+  const percent = clamped * 100;
+  const cap = clamped < 1 ? 100 - 10 ** -1 : 100;
+  return Math.min(percent, cap).toFixed(1);
+}
+
+/**
+ * 进度条的 `aria-valuetext`：已过百分比 + 行内那句人话。
+ *
+ * 两段都来自字典/行内已有值，**不在这里写死任何语言**：
+ * 百分比段走 `progressElapsed`（"{percent}%" + 已过的措辞，各语言自己决定语序与空格），
+ * 后半段直接用行内倒计时文案（「剩 12:30」/「即将发送」/「已暂停」）。
+ *
+ * 后半段为什么重要：它把「满格但还没送出」（overdue）与「已送达」分开 ——
+ * 只有百分比时这两者在播报上无法区分。
+ */
+function progressText(t: ScheduleDockTranslate, percent: string, detail: string): string {
+  return `${t('progressElapsed', { percent })}${detail}`;
+}
+
+/**
  * 用户是否要求「减少动态效果」。
  *
  * 若为 true，活动期**不用** CSS 动画推进，直接给静态宽度——否则 `@media
@@ -1038,9 +1073,22 @@ export function ScheduleDock({ callCommand, loadImage, peekImage, localMediaUrl,
             */}
             <DockPrompt text={item.prompt} renderFactorySlot={renderFactorySlot} />
           </div>
+          {/*
+            无障碍播报（对齐官方 Timeline Progress 的做法）：
+            dock 里每行都有一根 role="progressbar"，所以每一行的
+            aria-label 必须能区分出「是哪一条任务」。旧实现给所有行同一个
+            t('panelTitle')（"定时提醒"），读屏器连读 N 遍完全相同的名字。
+
+            这里复用行内**已经算好的**两个值，不新增任何计算：
+              - `aria-label`   = 时间 + 正文（每行唯一，官方给的是「任务标题 进度」）
+              - `aria-valuetext` = 行内那句倒计时人话（含「即将发送」「已暂停」）
+            后者是关键：它让「满格但还没送出」与「已送达」在播报上分开。
+          */}
           <MultiBar item={item} now={wallClock} firstSeen={firstSeen} t={t}
             frozen={isPaused} frozenLeftMs={frozenLeft} renderedAt={lastActiveAt.get(item.id) ?? wallClock}
-            reducedMotion={reducedMotion} phaseNonce={phaseNonce} />
+            reducedMotion={reducedMotion} phaseNonce={phaseNonce}
+            label={`${formatHhmm(epoch, detectTimeZone())} ${item.prompt}`}
+            valueText={countdownText} />
           {(steerErr.get(item.id) ?? pauseErr.get(item.id)) !== undefined && (
             <span className="ss-dock-steer-err">{steerErr.get(item.id) ?? pauseErr.get(item.id)}</span>
           )}
@@ -1157,10 +1205,13 @@ function MultiBar({
   renderedAt,
   reducedMotion,
   phaseNonce,
+  label,
+  valueText,
 }: {
   item: ClientSchedule;
   now: number;
   firstSeen: ReadonlyMap<string, number>;
+  /** 字典取值（`progressElapsed` 等播报文案走它，不写死中文）。 */
   t: ScheduleDockTranslate;
   frozen?: boolean;
   frozenLeftMs?: number;
@@ -1178,6 +1229,17 @@ function MultiBar({
    * `key={expanded ? 'open' : 'closed'}` 的整列重挂载。
    */
   phaseNonce: number;
+  /**
+   * 这一行的无障碍名（时间 + 正文）。**必须逐行不同** ——
+   * 同一 dock 里多根 progressbar 共用同一个 `aria-label` 时，读屏器只能连读同一个名字，
+   * 用户无从判断念的是哪一条。旧实现正是传了全局的 `t('panelTitle')`。
+   */
+  label: string;
+  /**
+   * 进度的人话播报（复用行内那句倒计时 / 「即将发送」/ 「已暂停」）。
+   * 交给 `aria-valuetext`：值型控件的百分比是机器读数，人话才是读屏器优先念的那句。
+   */
+  valueText: string;
 }): JSX.Element {
   const frozenSeg = frozen
     ? frozenBarSegments(item, frozenLeftMs ?? 0, firstSeen, renderedAt)
@@ -1267,8 +1329,17 @@ function MultiBar({
       role="progressbar"
       aria-valuemin={0}
       aria-valuemax={100}
-      aria-valuenow={Math.round(totalRatio * 100)}
-      aria-label={t('panelTitle')}
+      /*
+        `aria-valuenow` 用**钳制后**的值，不是 `Math.round`。
+        理由（照官方 Progress.tsx 的 formatProgress 抄的）：
+        `Math.round(0.995 * 100)` = 100，可 `totalRatio < 1` 表示这条还没送出。
+        读屏器念「100」用户就以为完成了，实际它还在等会话空闲。
+        官方因此写成 `100 - 10**-decimals`（保留 2 位时上限 99.99）。
+        这里保留 1 位小数，与上面的人话播报粒度一致。
+      */
+      aria-valuenow={Number(ariaValueNow(totalRatio))}
+      aria-valuetext={progressText(t, ariaValueNow(totalRatio), valueText)}
+      aria-label={label}
     >
       <div className="ss-dock-bar">
         {/* 分隔线先画：跨整个 bar、画 N-1 条等比分隔；fill 之后用 z-index 盖住「已填充段」上的分隔线，只剩「轨道段」上可见刻度 */}
