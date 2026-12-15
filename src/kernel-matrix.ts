@@ -33,7 +33,11 @@ import { compareVersions } from './kernel-version.js';
  * 能力 / 这个符号改了名」——issue #95 就是这么把 0.1.1 / 0.1.2 / 0.1.5 三代请出表的。
  *
  * - `id`：semver 精确版本（发布 tag）
- * - peer 条款由 `genPeerRange(id)` 从 id 推导：`>=<id> <该段下一 patch>-0`（逐代枚举 + 各带上界）
+ * - peer 条款由 `genPeerRange(id)` 从 id 推导：`>=<id> <该段上界>`（逐代枚举 + 各带上界；
+ *   上界默认是该段下一 patch 的 `-0`，**末代可用 `ceiling` 字段显式放宽**，见 issue #257）
+ * - `ceiling`（可选）：该代所在 tuple 的显式排他上界，覆盖「下一 patch `-0`」的推导值。
+ *   目前只有末代 `0.3.0-rc.1` 带它（`0.4.0-0`）：0.3.x 的补丁线一次收掉，
+ *   不必等内核出了 `0.3.1` 再重走一遍「登记 + 放开上界 + 重发」。
  * - `sessionApi`：Session 读日志的形状（见 readOwnEvents / readInheritedEventCount）。
  *   现在表里**没有任何一代用 `legacy-events`**（0.1.1 已出表）；该取值与 read* 的兜底分支
  *   保留为防御——第三方伪造 Session、或未来某代悄悄改形状时，失败要可诊断而不是抛 undefined。
@@ -458,8 +462,21 @@ export const KERNEL_GENERATIONS = [
     * provider/model、回合一律 error，所以它每代稳定出现；真实 GUI 里回合成开步，只有一条。
     * 判据是 `> 0`，两种计数都算投出去——但**别把它当成回归**，也别把它当成"提醒重复了"。
     */
-   id: '0.3.0-rc.1',
-   sessionApi: 'own-events' as const,
+    id: '0.3.0-rc.1',
+    sessionApi: 'own-events' as const,
+    /**
+     * 末段上界 override（issue #257，2026-12-15）：本 tuple 的上界从推导值 `<0.3.1-0`
+     * 放宽到 `<0.4.0-0`，`engines.dsh` 与 8 枚 peer 经 {@link segmentCeiling} 同步生效。
+     *
+     * 动机是市场普查 + org 对齐：top-120 里 34 家写 `<0.4.0-0`，org 其余四枚插件的顶段
+     * 也都已是 `>=0.3.0-rc.1 <0.4.0-0`；内核若先出 `0.3.1` / `0.3.2` 补丁线，旧的
+     * `<0.3.1-0` 会直接挡掉（门禁 reject、插件整行消失）。同 tuple 内向后放行本来就是
+     * engines 的既定政策（见 {@link enginesDshRange}），0.3.x 的未验证补丁本就在这个
+     * 政策的语义里；上界仍停在 0.4.0——跨线（0.4.x）的登记 + 重发成本只是推迟，没有消失。
+     *
+     * **验证面没变，变的只是声明宽度**：`VERIFIED_ON` 与本台账都不因此改动。
+     */
+    ceiling: '0.4.0-0',
   },
 ] as const;
 
@@ -483,8 +500,30 @@ const EXTRA_PEER_GENERATIONS: Readonly<Record<string, readonly string[]>> = {
   '@deepseek-ai/dsh-commands': ['0.0.1-rc.1'],
 };
 
-/** `0.1.7` → `0.1.8-0`：该版本段的**排他**上界。semver §11 下 `-0` 低于该段任何正式版与预发布。 */
+/**
+ * 某 tuple 里**显式声明**的排他上界（台账 `ceiling` 字段，issue #257）。
+ *
+ * 同一 tuple 可能有多代（如 0.2.1-rc.2/rc.3/rc.4），声明挂在任意一代上都算该 tuple 的；
+ * 现状只有末代 `0.3.0-rc.1` 带 `ceiling: '0.4.0-0'`。找不到声明时返回 undefined，
+ * 由 {@link segmentCeiling} 落回「下一 patch `-0`」的推导值。
+ */
+function declaredSegmentCeiling(base: string): string | undefined {
+  let found: string | undefined;
+  for (const gen of KERNEL_GENERATIONS) {
+    if (gen.id.split('-')[0] !== base || !('ceiling' in gen)) continue;
+    found ??= gen.ceiling;
+  }
+  return found;
+}
+
+/**
+ * 该版本段的**排他**上界。默认 `下一 patch-0`（semver §11 下 `-0` 低于该段任何正式版与
+ * 预发布）；台账带 `ceiling` 声明的 tuple 用声明值（现状：末段 `0.3.0` → `0.4.0-0`，
+ * issue #257——把 0.3.x 补丁线一次收掉，对齐 org 其余插件与市场主流）。
+ */
 function segmentCeiling(base: string): string {
+  const declared = declaredSegmentCeiling(base);
+  if (declared !== undefined) return declared;
   const [major, minor, patch] = base.split('.').map((part) => Number(part)) as [number, number, number];
   return `${major}.${minor}.${patch + 1}-0`;
 }
@@ -501,7 +540,8 @@ function segmentCeiling(base: string): string {
  *
  * 这里给出的是**单代**的区间；`peerRangeFor` 再按段合并（同段内下界冗余，见
  * {@link foldSegmentClauses}），段间空洞一律保留。形状由 id **推导**而不是手抄：
- * 手抄一定会漂，engines 与 peer 上一轮就是这样各说各话的。
+ * 手抄一定会漂，engines 与 peer 上一轮就是这样各说各话的。上界同理由台账推导
+ * （{@link segmentCeiling}，含末代 `ceiling` 声明），两侧永远同一句话。
  */
 export function genPeerRange(id: string): string {
   return `>=${id} <${segmentCeiling(id.split('-')[0]!)}`;
@@ -588,6 +628,12 @@ export function peerMatrixEntries(): ReadonlyArray<{ packageName: string; range:
  * 0.2.1-rc.2 及以后；0.1.7-rc.1 ~ 0.2.0-rc.2 只看 peerDependencies，**不读 engines**；
  * 0.1.2-rc.1 与 0.1.5-rc.3 两代根本没有门禁。所以收紧这一行并不等于全线生效——
  * 另一半靠 peer 范围兜。
+ *
+ * ## 末段例外（issue #257）
+ *
+ * 顶段 `0.3.0` 的上界是台账里**显式声明**的 `0.4.0-0`（`ceiling` 字段），不是
+ * 「下一 patch `-0`」的推导值：内核若先出 `0.3.1` / `0.3.2` 补丁线，旧上界会把门禁
+ * reject 掉、插件整行消失。低段仍逐 tuple 收紧不动——那几段拦的是真没跑过的 tuple。
  */
 export function enginesDshRange(): string {
   /** tuple（`major.minor.patch`）→ 该 tuple 内最早已验证的代次 id。 */

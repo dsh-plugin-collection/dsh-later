@@ -4,6 +4,38 @@
 
 ## 未发布
 
+- **chore** **顶段上界 `<0.3.1-0` 放宽到 `<0.4.0-0`，0.3.x 补丁线一次收掉（#257）**。
+
+  1.18.0 给 0.3.0 换线追加的尾条款是 `>=0.3.0-rc.1 <0.3.1-0`：内核若先出
+  `0.3.1` / `0.3.2` 补丁线（尚未发布），这个上界会直接挡掉——门禁 reject、
+  插件整行消失，得重走一遍「登记代次 + 放开上界 + 重发」。同 tuple 内向后放行
+  本来就是 engines 的既定政策，0.3.x 的未验证补丁本就在这个政策的语义里。
+
+  改动全在**声明宽度**：`engines.dsh` 与 8 个 `dsh-*` peer 的尾条款改为
+  `>=0.3.0-rc.1 <0.4.0-0`。实现上不是手抄——末代 `0.3.0-rc.1` 在代次台账里加了
+  `ceiling` 显式声明，engines 与 peer 两侧同走 `segmentCeiling`，不可能再各说各话。
+  **验证面没变**：`VERIFIED_ON` 与代次台账都不动；低段仍逐 tuple 收紧
+  （0.1.3 / 0.1.6 这类真没跑过的 tuple 照旧拦），上界也仍停在 0.4.0——跨线
+  （0.4.x）的登记 + 重发成本只是推迟，没有消失。
+
+  依据是一次市场普查（2026-12-15，top-120 按下载量实抓 registry manifest）：
+  34 家的软上限已是 `<0.4.0-0`，org `dsh-plugins` 其余四枚插件的顶段也都已是
+  `>=0.3.0-rc.1 <0.4.0-0`——本仓此前是唯一停在 `<0.3.1-0` 的那家。
+
+### English
+
+- **The tail ceiling moves from `<0.3.1-0` to `<0.4.0-0`, so the whole 0.3.x patch line is admitted at once (#257).**
+
+  The 1.18.0 tail clause `>=0.3.0-rc.1 <0.3.1-0` would have blocked the kernel's first
+  0.3.x patch line outright (gate reject, plugin row disappears). Backward admission within
+  a tuple is what `engines` has always meant. The change is declaration-width only: the last
+  generation now carries an explicit `ceiling` in the generation ledger and both `engines.dsh`
+  and the 8 `dsh-*` peers derive from it through the same `segmentCeiling`. The verification
+  surface is untouched — `VERIFIED_ON` and the ledger do not move, lower tuples stay tight,
+  and the ceiling still stops at 0.4.0: crossing to 0.4.x still costs a registration and a
+  republish. A 2026-12-15 survey of the top-120 npm plugins found 34 already at `<0.4.0-0`,
+  and the other four plugins in this org already declare `>=0.3.0-rc.1 <0.4.0-0`.
+
 ## 1.18.0 — 2026-12-14
 
 - **feat** **跟上内核 0.3.0 线，换线不再让插件整块消失**（上界从 `<0.2.3-0` 放开到 `>=0.3.0-rc.1 <0.3.1-0`）**。**

@@ -139,9 +139,26 @@ function caretCovers(range: any, version: any) {
 /**
  * 独立重算某代的排他上界。**故意不复用实现里的同名逻辑** —— 测试拿实现算期望值，
  * 实现写错时测试会跟着一起错（这类"自我确认的守卫"本仓已经吃过一次教训）。
+ *
+ * 例外是**末段的显式声明**（issue #257）：上界 override 是台账里的**数据**
+ * （`ceiling` 字段）而不是推导逻辑，测试读同一份数据、重算其余部分——
+ * 数据同源不算自证，折叠逻辑（`segFoldedPeerRanges`）才是被守卫的对象。
  */
+/** tuple → 台账显式声明的排他上界（现状只有末代 `0.3.0-rc.1` 的 `0.4.0-0`）。 */
+const DECLARED_CEILINGS: ReadonlyMap<string, string> = (() => {
+  const out = new Map<string, string>();
+  for (const gen of KERNEL_GENERATIONS) {
+    const base = gen.id.split('-')[0];
+    if ('ceiling' in gen && typeof gen.ceiling === 'string') out.set(base, gen.ceiling);
+  }
+  return out;
+})();
+
 function expectedCeiling(id: any) {
-  const [major, minor, patch] = id.split('-')[0].split('.').map((part: any) => Number(part));
+  const base = id.split('-')[0];
+  const declared = DECLARED_CEILINGS.get(base);
+  if (declared !== undefined) return declared;
+  const [major, minor, patch] = base.split('.').map((part: any) => Number(part));
   return `${major}.${minor}.${patch + 1}-0`;
 }
 
@@ -233,6 +250,35 @@ test('KERNEL_GENERATIONS 结构不变量（只登记能过类型面的代次，�
   const lower = '>=0.1.2-rc.1';
   assert.ok(String(pkg.engines?.dsh ?? '').includes(lower), `engines.dsh 应以 ${lower} 起：${pkg.engines?.dsh}`);
   assert.ok(!String(pkg.engines?.dsh ?? '').includes('0.1.1'), 'engines.dsh 不得再声称 0.1.1 起（该代无法自证）');
+});
+
+test('末段上界：显式 ceiling 只挂在末代 tuple 上，且严格宽于推导值（issue #257）', () => {
+  const last = KERNEL_GENERATIONS[KERNEL_GENERATIONS.length - 1];
+  assert.ok(last, '代次表不能为空');
+  const lastBase = last.id.split('-')[0];
+  for (const gen of KERNEL_GENERATIONS) {
+    const base = gen.id.split('-')[0];
+    const declared = 'ceiling' in gen ? gen.ceiling : undefined;
+    if (base !== lastBase) {
+      assert.equal(declared, undefined, `${gen.id} 不是末代，不该带 ceiling 声明`);
+      continue;
+    }
+    assert.equal(declared, '0.4.0-0', `末代 ${gen.id} 的 ceiling 应是 0.4.0-0（0.3.x 补丁线一次收掉）`);
+    // 严格宽于「下一 patch -0」的推导值：收紧方向（<0.3.1-0）就是 #257 要拆的那道门。
+    const [lmaj, lmin, lpat] = lastBase.split('.').map(Number);
+    const derivedCeiling = `${lmaj}.${lmin}.${(lpat ?? 0) + 1}-0`;
+    assert.ok(
+      (compareVersions(declared ?? '', derivedCeiling) ?? 0) > 0,
+      `末段上界 ${declared} 并不宽于 <${derivedCeiling}>`,
+    );
+    // 声明必须真的落到单代条款上（genPeerRange 与 engines 同走 segmentCeiling）。
+    assert.ok(
+      genPeerRange(gen.id).endsWith(` <${declared}`),
+      `${gen.id} 的 peer 条款没带上声明的末段上界：${genPeerRange(gen.id)}`,
+    );
+  }
+  // 其余六段仍逐 tuple 收紧：声明不得外溢成「全表一个松上界」。
+  assert.equal(DECLARED_CEILINGS.size, 1, `显式 ceiling 声明应恰好一个 tuple，实际 ${DECLARED_CEILINGS.size} 个`);
 });
 
 test('verGt / caretCovers 自身行为正确（防护栏本身失效）', () => {

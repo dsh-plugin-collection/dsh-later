@@ -1577,3 +1577,43 @@ Cannot read properties of undefined (reading 'parent')
 - `0.1.2-rc.1` 的 UI 面仍是红的（见上一节）。要让它转绿得动**版本树**而不是本仓：
   要么把 `dsh-agent-presets` 换成与 cordis 4.1.0 相配的那一版（代价是那一代不再"纯 0.1.2"），
   要么整棵树按 11-20 那时的组合重建。两者都超出 #255 的范围，故如实记红。
+
+## 末段上界放宽：`<0.3.1-0` → `<0.4.0-0`（issue #257，2026-12-15）
+
+### 结论
+
+- **改的全是声明宽度，验证面没变**：`engines.dsh` 与 8 个 `dsh-*` peer 的尾条款从
+  `>=0.3.0-rc.1 <0.3.1-0` 放宽到 `>=0.3.0-rc.1 <0.4.0-0`。`VERIFIED_ON` 与
+  `KERNEL_GENERATIONS` 台账都不动——0.3.x 的未验证补丁本就落在 engines
+  「同 tuple 内向后放行」的既定政策语义里。
+- **实现不是手抄**：末代 `0.3.0-rc.1` 在台账里加 `ceiling: '0.4.0-0'` 显式声明，
+  `enginesDshRange` 与 `genPeerRange` 两侧同走 `segmentCeiling`（声明优先，
+  无声明仍按「下一 patch `-0`」推导）。低段七条逐 tuple 收紧不动。
+- **动机**（2026-12-15 市场普查，top-120 按下载量实抓 registry manifest 的
+  `engines.dsh`）：34 家软上限已是 `<0.4.0-0`，org `dsh-plugins` 其余四枚插件的顶段
+  也都已是 `>=0.3.0-rc.1 <0.4.0-0`；本仓是唯一停在 `<0.3.1-0` 的。内核若先出
+  `0.3.1` / `0.3.2` 补丁线，旧上界会门禁 reject、插件整行消失，得重走一遍
+  #255 的「登记代次 + 放开上界 + 重发」。上界仍停在 0.4.0：跨线的登记 + 重发
+  成本只是推迟，没有消失。
+
+### 实测
+
+| 面 | 命令 / 取证 | 结论 |
+|---|---|---|
+| gate（防回归） | 对 `~/dsh-versions/0.3.0-rc.2` 树的 `evaluatePluginCompatibility` 逐个版本串判 | `0.3.0-rc.2` / `0.3.0` / `0.3.1` 全 **pass**；`0.4.0` **reject**（`engines.dsh` 尾条款）——0.4 线照旧拦在门外 |
+| 全量四面 | `node scripts/verify-across-kernels.ts --steps mount,function,type,gate --no-install` | **绿 16 / 红 0 / 未判定 0**，明细 `.verify/across-kernels-2026-12-15T03-09-57-689Z.json`（gate 面与 #255 那轮同形：14 代本代与最新都 `pass`，`0.1.2-rc.1` / `0.1.5-rc.3` 记 `absent`——内核的历史） |
+| UI（抽跑） | `PLAYWRIGHT_MODULE=… PLAYWRIGHT_CHROMIUM_PATH=… npm run verify:ui -- --versions 0.3.0-rc.1` | **通过**：按钮=Y、dock=1 行、面板=Y、badge=1、控制台错误=0 警告=0 |
+| 回归 | `npm test` + `npm run typecheck` | 131 个文件 **1230/1230** 全绿；两个 tsconfig 都通过 |
+
+### 护栏测试新增的用例（三个文件各钉一头）
+
+- `tests/upstream-compat.test.ts`：显式 `ceiling` **只许挂在末代 tuple** 上、
+  值严格宽于「下一 patch `-0`」的推导值、且必须真的落到 `genPeerRange` 的单代条款上；
+  声明总数恰为一个 tuple（防外溢成「全表一个松上界」）。
+- `tests/support-surface.test.ts`：末段条款上下界逐字断言（engines 与 8 枚 peer 两侧）；
+  `0.3.0-rc.2` / `0.3.0` / `0.3.1` / `0.3.1-rc.1` / `0.3.2-rc.1` / `0.3.9` 两侧全放行，
+  `0.4.0-0` / `0.4.0-rc.1` / `0.4.0` / `1.0.0` 两侧全拦，`0.1.3-alpha.2` /
+  `0.1.6-alpha.1` 不被末段放宽顺带吃掉。
+- `tests/peer-range-fold.test.ts`：折叠器的独立重算认台账 `ceiling` 声明（数据同源、
+  逻辑仍独立）；探针集补 `0.3.0` / `0.3.1` / `0.3.2-rc.1` / `0.4.0-0` / `0.4.0`；
+  变异验证新增第 4 条——把末段缩回 `<0.3.1-0` 必须判红，否则「末段放宽」这一维是空过。
