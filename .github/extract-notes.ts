@@ -32,8 +32,9 @@
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 
-// 顺序要紧：`## 功能摘要` 是给 Release 用的**精简版**（5 条一行式），
-// `## 特性一览` 是 README 的完整清单（10~15 条带说明）。有前者就只发前者 ——
+// `## 功能摘要` / `## Feature digest` 是旧形态的摘要小节；1.18.0 起摘要并入
+// `## 特性一览` 的**引言段**（readmeFeatures 把「引言散文 + bullet 清单」的散文
+// 当摘要），这两个标题只作向后兼容保留。有摘要就只发摘要 ——
 // 一条 Release 不需要把整份能力表抄一遍。
 const DIGEST_HEADINGS = ['## 功能摘要', '## Feature digest'];
 
@@ -466,8 +467,11 @@ function readmeFeatures() {
       else if (line.trim() && prose === null) prose = line.trim();
     }
     const heading = (lines[start] ?? '').trim();
-    // 一段散文形态的摘要（不含 bullet）：整段照用，**不再压缩**
-    if (!out.length && prose) {
+    // 散文形态的摘要：整段照用，**不再压缩**。两种形态 ——
+    // ① 小节只有散文（旧 `## 功能摘要` 形态）；② 小节引言段 + bullet 清单
+    // （1.18.0 起摘要位于 `## 特性一览` 开头）。形态②里若「引言」其实是表格
+    // 行或标签行（`|` / `<` 开头），它不是散文，退回用 bullet 清单。
+    if (prose && !(out.length && /^[|<]/.test(prose))) {
       return { lines: [prose], heading, digest: true };
     }
     if (out.length) {

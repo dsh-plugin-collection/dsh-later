@@ -24,21 +24,19 @@
 
 ### Supported DSH kernels
 
-| Kernel generation | Status | Install handle |
-|---|---|---|
-| `0.1.2-rc.1` | Supported | — |
-| `0.1.5-rc.3` | Supported | — |
-| `0.1.7-rc.1` / `0.1.7-rc.2` | Supported | — |
-| `0.2.0-rc.2` / `0.2.1-rc.2` | Supported | — |
-| `0.2.1-rc.3` / `0.2.1-rc.4` | Supported | — |
-| `0.2.2-alpha.2` | Supported | — |
-| `0.2.2-alpha.3` | Supported (`dsh-schedule` switched models; adapted) | — |
-| `0.2.2-rc.1` | Supported | — |
-| `0.2.2-rc.2` | Supported (one breaking change each in primitives / registry; adapted) | — |
-| `0.2.2-rc.3` | Supported (the `next` track of the kernel's three-track release; no new breaking change) | `dsh-later@dsh-0-2-2-rc-3` |
-| `0.2.2-rc.4` | Supported (`next` advanced to rc.4; zero runtime diff vs rc.3, covered via the `@next` channel) | — |
-| `0.2.2-rc.5` | Supported (`next` advanced once more; all 8 kernel-scoped packages are file-identical apart from versions, covered via the `@next` channel) | — |
-| `0.3.0-rc.1` | Supported (**the renumbered successor of the `0.2.3` line**; zero code adaptation, the ceiling simply moves — see [the note below](#why-030-deserves-its-own-note)) | — |
+All **16 generations** from `0.1.2-rc.1` through `0.3.0-rc.1` are supported; per-generation evidence (breaking changes and their adaptations, a real-GUI screenshot matrix) lives in [`docs/verification.md`](./docs/verification.md):
+
+| Kernel generation | Status |
+|---|---|
+| `0.1.2-rc.1` | Supported |
+| `0.1.5-rc.3` | Supported |
+| `0.1.7-rc.1` / `0.1.7-rc.2` | Supported |
+| `0.2.0-rc.2` / `0.2.1-rc.2` | Supported |
+| `0.2.1-rc.3` / `0.2.1-rc.4` | Supported |
+| `0.2.2-alpha.2` / `0.2.2-alpha.3` | Supported |
+| `0.2.2-rc.1` / `0.2.2-rc.2` | Supported |
+| `0.2.2-rc.3` / `0.2.2-rc.4` / `0.2.2-rc.5` | Supported |
+| `0.3.0-rc.1` | Supported |
 
 **Install channel** (follows the kernel's dist-tag):
 
@@ -48,35 +46,17 @@
 | `next` (release candidate) | `npm i dsh-later@next` |
 | `alpha` (early development) | `npm i dsh-later@alpha` |
 
-Channel tags are derived by `npm run sync:tags` from the kernel's live dist-tags: it looks up which generation the channel points at, then picks the **highest plugin version verified on that generation**. **An unverified channel is reported as undecided and the command exits non-zero; it never falls back to `latest`**.
+Each channel installs the **highest plugin version verified on the generation that channel currently points at**; the derivation rule and the never-fall-back-to-`latest` guarantee are in [verification.md](./docs/verification.md).
 
-**Install handle**: a dist-tag pinned to one kernel generation, e.g. `npm i dsh-later@dsh-0-2-2-rc-3` gives the release verified on `0.2.2-rc.3`.
+**Install handle**: a dist-tag pinned to one kernel generation, e.g. `npm i dsh-later@dsh-0-2-2-rc-3` gives the release verified on `0.2.2-rc.3`. Only that generation is tagged so far.
 
 The declaration lives in `package.json` under `engines.dsh`: `>=0.1.2-rc.1 <0.1.3-0 || >=0.1.5-rc.3 <0.1.6-0 || >=0.1.7-rc.1 <0.1.8-0 || >=0.2.0-rc.2 <0.2.1-0 || >=0.2.1-rc.2 <0.2.2-0 || >=0.2.2-alpha.2 <0.2.3-0 || >=0.3.0-rc.1 <0.4.0-0`. Node `^22.19 || >=24`.
 
 Three boundaries:
 
-- **`0.1.1-rc.2` is not supported.** Its dependency line cannot be installed at all (`@deepseek-ai/dsh-util-workspace-path@0.1.1-rc.2` was never published), so no tool can produce a verdict.
-- **`0.1.5` is verified as `rc.3`, not `rc.1`.** `dsh@0.1.5-rc.1` depends on `^0.1.5-rc.1`, so a default install resolves the whole plugin line to `rc.3`. **What you actually get is a uniform `rc.3`**, so that is the only shape we verify.
-- **The whole 0.3.x patch line is admitted; the ceiling stops at `0.4.0`.** The tail clause is `>=0.3.0-rc.1 <0.4.0-0`, not `<0.3.1-0`: had the kernel shipped a `0.3.1` / `0.3.2` patch line first, the old ceiling would have made the gate reject the plugin outright (issue #257). Backward admission within a tuple is what `engines` has always meant; crossing to 0.4.x still requires registering a new generation and republishing.
-
-### Why 0.3.0 deserves its own note
-
-Upstream skipped the whole `0.2.3` line — four alphas between 11-22 and 12-05 — and renamed it
-`0.3.0` (`next` = `0.3.0-rc.1`, while `latest` is still `0.2.2-rc.5`). This plugin's old ceiling
-`<0.2.3-0` blocked both lines at once, and the kernel's version gate is a **hard skip**: on
-`0.3.0-rc.1` the plugin row is disabled outright, so users saw the schedule button and the dock
-disappear overnight instead of getting a readable error. 1.18.0 appends `>=0.3.0-rc.1 <0.3.1-0`.
-(Its tail ceiling was later widened to `<0.4.0-0` per issue #257; see the boundary notes above.)
-
-**This generation needs zero code adaptation**: the host package's dependency set grew from 91 to
-99 packages (10 added, 2 removed — none of those 12 names appears anywhere in `src/`), the six
-dropped subpath exports are unreferenced here, and the Session shape is unchanged. The one
-semantic change is `SessionOrigin` widening from `'subagent'` to
-`'subagent' | 'side' | 'rewind'`, and this plugin's `origin !== 'subagent' && depth === 0` test
-already classifies both new values as root — which is right, since a user's own side conversation
-and a rewind child that takes its source's place should both receive reminders. Per-generation
-evidence is in [`docs/verification.md`](./docs/verification.md).
+- **`0.1.1-rc.2` is not supported**: its dependency line cannot be installed at all (`@deepseek-ai/dsh-util-workspace-path@0.1.1-rc.2` was never published).
+- **`0.1.5` is verified as `rc.3`, not `rc.1`**: a default install resolves the whole plugin line to `rc.3`, so that is the only shape we verify.
+- **The whole 0.3.x patch line is admitted**, with the ceiling stopping at `0.4.0` (issue #257).
 
 Old kernels come with four visible degradations. Nothing is lost, but the looks and the wording change.
 
@@ -143,7 +123,7 @@ All of these are accepted (`/schedule`, `/later`, and the panel's custom time sh
 
 The three bolded rows above are **[Advanced syntax (Beta)](#configuration)** and can be switched off together in settings; every other form is unaffected.
 
-**What "follows the UI language" means**: a row marked that way is accepted only when the UI language is exactly that language — `in 30 minutes` on a Chinese UI, or `明天9点` on an English UI, is rejected ("time format not recognized") rather than half-parsed by coincidence. With no UI language available the parser falls back to Chinese, the same rule as the UI copy; the exception is Chinese relative durations (`30分钟后`, `1天以后`) and Chinese character clock times (`9点`, `9点半`), which do not consult the word table and are accepted in every UI language. This language isolation is deliberate, not a defect: each language has its own word table (`src/time-words.ts` header: only the frequent, unambiguous forms of each language are collected; `src/commands.ts`'s `ScheduleSyntaxOptions.locale` comment: deliberately not "accept all eight") so that a German user's `morgen` is not stolen by another language and the error message can still say what your language supports. When your own form fails, use the language-independent forms above (`+30m`, `15:32`, `1532`, `9:30pm`, `8月21日 15:32` behave the same in every UI language).
+**What "follows the UI language" means**: a row marked that way is accepted only when the UI language is exactly that language — `in 30 minutes` on a Chinese UI, or `明天9点` on an English UI, is rejected ("time format not recognized") rather than half-parsed by coincidence. With no UI language available the parser falls back to Chinese, the same rule as the UI copy. Two exceptions: Chinese relative durations (`30分钟后`, `1天以后`) and Chinese character clock times (`9点`, `9点半`) do not consult the word table and are accepted in every UI language. The isolation is deliberate — each language has its own word table (the collection rule is stated in the `src/time-words.ts` header) — so that a German user's `morgen` is not stolen by another language. When your own form fails, use the language-independent forms above (`+30m`, `15:32`, `1532`, `9:30pm`, `8月21日 15:32` behave the same in every UI language).
 
 A bare time (like `1532`) rolls over to tomorrow if it has already passed today (up to 7 days). Writing `明天`/`后天` is taken literally — if that time has passed you are told to use a concrete date instead. A month/day only (like `8月21日`) rolls over to next year when this year's has passed.
 
@@ -246,11 +226,9 @@ The sidebar hover card gains one status line ("3 scheduled reminder(s), next 15:
 
 ---
 
-## Feature digest
-
-Set reminders for yourself inside DSH: three entry points (composer button, pending dock, `/later`), delivered server-side on time even with the page closed, shown as a "Reminder" rather than as your own words; a sidebar pixel clock shows status and next due time; the model can schedule on your behalf; works across 15 kernel generations with UI copy in 8 locales.
-
 ## Feature overview
+
+Set reminders for yourself inside DSH: three entry points (composer button, pending dock, `/later`), delivered server-side on time even with the page closed, shown as a "Reminder" rather than as your own words; a sidebar pixel clock shows status and next due time; the model can schedule on your behalf; verified across **16 kernel generations** (`0.1.2-rc.1` → `0.3.0-rc.1`), with UI copy in 8 locales.
 
 - **Schedule button in the composer**: one click opens the scheduling panel — smart windows, custom time, this session's task list, and a countdown.
 - **Pending dock**: the reminder list above the composer. Each row can be **cancelled**, **edited in place**, **paused / resumed** (for `after` timers), or **sent right now** (no waiting for the countdown, with delivery confirmation so nothing is lost silently).
@@ -295,11 +273,12 @@ Reminder content is limited to **1000 characters** by default. For longer conten
 
 ## Configuration
 
-Works out of the box. Adjust in **DSH Settings → Plugins → Session Scheduler** (applies live, no restart):
+Works out of the box. Adjust in **DSH Settings → Plugins → Session Scheduler** (applies live, no restart). Fields are grouped by purpose — **Appearance** (collapsed by default), Capacity limits, Time, Delivery, plus the experimental Advanced syntax:
 
 | Field | Description | Default |
 |---|---|---|
 | Show schedule button | Whether the timer button shows on the input bar (hiding it never affects existing reminders or the dock) | Shown |
+| Button placement | Which side of the input toolbar the clock button sits on: **right** (before the model picker) / **left** (grouped with the plus, permission/mode chips). Applies live, no refresh | Right |
 | Show scheduled in group badge | Whether the "Scheduled" cell appears on the folded-group badge of dsh-group-status; off = **we do not register the facet**, reminders still fire | Shown |
 | Sidebar status display | The schedule mark on sidebar session rows plus the schedule line inside the session hover card. Off makes both disappear and touches not a single byte of the host DOM (the observer and timer go away with it); reminders still fire, and the pending list and panel are unaffected | Shown |
 | Max schedules per session | Max reminders allowed in one conversation | 100 |
