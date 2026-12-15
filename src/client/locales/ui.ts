@@ -92,6 +92,8 @@ export const zh = {
   /** 精准倒计时（dock 行 + 折叠头） */
   countdownLeft: '剩',
   dueAnyMoment: '即将发送',
+  /** 进度条 aria-valuetext 前段：已过百分比（后接倒计时/状态人话） */
+  progressElapsed: '已过 {percent}%，',
   /** 状态 */
   sending: '正在发送…',
   /** dock 折叠头的状态摘要（issue #31：收起时也要播报「未确认」） */
@@ -237,6 +239,7 @@ const en: { [K in keyof typeof zh]: string } = {
   panelCount: '{n} scheduled reminders',
   countdownLeft: 'in',
   dueAnyMoment: 'Sending soon',
+  progressElapsed: '{percent}% elapsed, ',
   sending: 'Sending…',
   /** dock collapsed-header status summary (issue #31) */
   statusUnconfirmed: '{n} unconfirmed',
