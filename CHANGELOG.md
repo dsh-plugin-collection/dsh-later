@@ -49,7 +49,7 @@
 
 ### 致谢
 
-- **[@Turroise](https://github.com/Turroise)**：本版的 0.3.0 声明层适配由他先在 GitHub 提 PR（#15，基于 `v1.17.0`，`+78/-17` / 9 个文件，含 `engines.dsh` 上界、六个 peer、`src/kernel-matrix.ts` 的第十一代探针与台账）里做成了同一件事，并逐条核过四条本仓此前没碰过的上游破坏性变更（session 拆包、`ctx.sessionData`、`panel.indicator` 槽位删除、`SessionOrigin` 三值），这些结论已并入本版台账。该 PR 经 Gitea 侧收编，作者保留于 `b3eaac0` 的提交信息里。
+- **[@Turroise](https://github.com/Turroise)**：本版的 0.3.0 声明层适配由其先行提出，并核过四条上游破坏性变更，结论已并入台账。
 
 ### English
 
@@ -57,7 +57,7 @@
 
 
 
-- **[@Turroise](https://github.com/Turroise)** worked out the same declaration-layer adaptation of the 0.3.0 line first, in a GitHub PR (#15 against `v1.17.0`: the `engines.dsh` ceiling, the six peers, the eleventh-generation probe and the ledger), and checked four upstream breaking changes this repo had not looked at yet — the session package split, `ctx.sessionData`, the removed `panel.indicator` slot, and the third `SessionOrigin` value. Those findings are folded into this release. The PR was taken in through the Gitea side, with his authorship kept in `b3eaac0`.
+- **[@Turroise](https://github.com/Turroise)** proposed the 0.3.0 declaration-layer adaptation first, and checked four upstream breaking changes now folded into the ledger.
 
 ## 1.17.0 — 2026-12-11
 
