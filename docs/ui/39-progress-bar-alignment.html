@@ -1,0 +1,879 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>dsh-later · 进度条与官方 Timeline 的对齐预览</title>
+<style>
+  /* 这一页回答三个已经测过的问题，都可当场开关：
+       1. 条要不要描边（hairline）—— 决定"还剩多少"能不能被看见
+       2. 播报怎么给（aria-valuetext）—— 现在每行读同一句"定时提醒"，且 99.5% 四舍五入成 100%
+       3. 状态要不要能画（data-status）—— 到点了但没送出去，条本身毫无变化
+     另附两处"读它才对出来"的：等分刻度的口径、10px 保底宽度的代价。
+
+     颜色照 token 拆成常量（页面在 app 外拿不到宿主 CSS）：
+       宿主 --dsw-* 的解析值取自 dsh-client-ui-theme@0.3.0-rc.1 的 design-platform.css，
+       dock 面 = --dsw-specific-menu（浅 rgba(252,253,254,.7) / 深 rgba(48,49,54,.64)），
+       叠在页面底色上合成后才是条真正所处的底。真装进插件时一律换回 var(--dsw-alias-*)。 */
+
+  body[data-theme="light"] {
+    --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
+      'Hiragino Sans GB', 'Microsoft YaHei', 'Helvetica Neue', Arial, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+
+    --page: rgb(245,247,250);
+    --surface: rgb(250,251,253);
+    --layer2: rgb(255,255,255);
+    --layer1: rgb(255,255,255);
+    --label1: rgb(15,17,21);
+    --label2: rgb(97,102,107);
+    --label3: rgb(129,133,140);
+    --dimmed: rgb(21,21,23);
+    --l1: rgba(0,0,0,.04);
+    --l2: rgba(0,0,0,.10);
+    --l3: rgba(0,0,0,.12);
+    --hover: rgba(38,49,72,.06);
+    --brand: rgb(15,17,21);
+    --business: rgb(65,118,230);
+    --success: rgb(34,197,94);
+    --warn: rgb(245,158,11);
+    --warn2: rgb(247,173,49);
+    --error: rgb(236,19,19);
+    --divider: rgba(15,17,21,.35);
+    --trackDeep: rgba(15,17,21,.16);   /* 轨道加深：0.08 → 0.16 */
+  }
+  body[data-theme="dark"] {
+    --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
+      'Hiragino Sans GB', 'Microsoft YaHei', 'Helvetica Neue', Arial, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+
+    --page: rgb(21,21,23);
+    --surface: rgb(38,39,43);
+    --layer2: rgb(44,44,46);
+    --layer1: rgb(35,35,36);
+    --label1: rgb(249,250,251);
+    --label2: rgb(207,211,214);
+    --label3: rgb(173,178,184);
+    --dimmed: rgb(235,238,242);
+    --l1: rgba(255,255,255,.06);
+    --l2: rgba(255,255,255,.12);
+    --l3: rgba(255,255,255,.16);
+    --hover: rgba(255,255,255,.08);
+    --brand: rgb(249,250,251);
+    --business: rgb(122,170,255);
+    --success: rgb(34,197,94);
+    --warn: rgb(245,158,11);
+    --warn2: rgb(247,173,49);
+    --error: rgb(242,90,90);
+    --divider: rgba(249,250,251,.35);
+    --trackDeep: rgba(249,250,251,.16);   /* 轨道加深：0.08 → 0.16 */
+  }
+
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 30px 24px 80px; background: var(--page); color: var(--label1);
+    font: 14px/1.6 var(--font); -webkit-font-smoothing: antialiased; }
+  .page { max-width: 900px; margin: 0 auto; }
+  h1 { font-size: 26px; line-height: 1.3; margin: 0 0 10px; letter-spacing: -.01em; }
+  h3 { font-size: 14px; margin: 32px 0 10px; display: flex; align-items: baseline; gap: 8px; }
+  h3 .n { font: 500 11px/18px var(--mono); color: var(--label3);
+    border: .5px solid var(--l2); border-radius: 99px; padding: 0 7px; }
+  .lede { color: var(--label2); margin: 0 0 18px; font-size: 13px; }
+  code { font: 12px/1.5 var(--mono); background: var(--layer2); border: .5px solid var(--l2);
+    border-radius: 4px; padding: 1px 5px; }
+
+  .ctl { position: sticky; top: 0; z-index: 9; display: flex; flex-wrap: wrap; align-items: center;
+    gap: 8px 12px; padding: 10px 14px; margin: 0 0 26px; background: var(--layer2);
+    border-radius: 12px; box-shadow: 0 0 0 .5px var(--l3), 0 3px 8px rgba(0,0,0,.05); }
+  .btn { height: 30px; padding: 0 12px; border: 0; border-radius: 12px; background: var(--layer1);
+    color: var(--label2); font: 500 13px/20px var(--font); cursor: pointer; }
+  body[data-theme="light"] .btn { box-shadow: inset 0 0 0 .5px var(--l3); }
+  .btn[aria-pressed="true"] { background: var(--business); color: #fff; box-shadow: none; }
+  .btn:focus-visible { outline: 2px solid var(--business); outline-offset: 1px; }
+  .sep { width: 1px; height: 20px; background: var(--l2); }
+  .grow { flex: 1; }
+  .ctl .hint { color: var(--label3); font-size: 12px; }
+
+  /* ================= dock 外壳：与生产同几何 ================= */
+  .dock { background: var(--surface); border-radius: 16px; padding: 2px 0;
+    box-shadow: 0 0 0 .5px var(--l1); overflow: hidden; }
+  .row { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 4px 5px 4px 12px; }
+  .row + .row { box-shadow: inset 0 1px 0 var(--l1); }
+  .lead { flex: none; width: 16px; height: 16px; display: grid; place-items: center; color: var(--label2); }
+  .lead svg { display: block; }
+  .preview { flex: auto; min-width: 0; display: flex; flex-direction: column; gap: 4px;
+    font-size: 13px; font-family: Inter, var(--font); }
+  .line { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .time { flex: none; color: var(--label3); font-variant-numeric: tabular-nums; }
+  .count { flex: none; color: var(--label3); font-variant-numeric: tabular-nums; }
+  .count.due { color: var(--warn2); }
+  .prompt { flex: 1; min-width: 0; color: var(--dimmed); white-space: nowrap; overflow: hidden;
+    text-overflow: ellipsis; }
+  .actions { display: flex; flex: none; align-items: center; gap: 8px; }
+  .act { width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: 999px;
+    background: none; color: var(--label3); cursor: pointer; padding: 0; }
+  .act svg { display: block; }
+  .row.ss-paused .time, .row.ss-paused .prompt { color: var(--label2); }
+  .row.ss-paused .count { color: var(--label3); }
+
+  /* ================= 条本体：候选开关 ================= */
+  /* 开关只作用于 B 段那份真 dock（#dock），A 段四条候选各写死自己的形，
+     否则轨道开关会把 A 段的四条一起改形，对照就失效了。 */
+  .bar { position: relative; height: 6px; border-radius: 999px; overflow: hidden;
+    background: var(--hover); }
+  /* 轨道加深：把轨道底从 "白 8%"（= interactive-bg-hover）提到 16%。
+     这是「还剩多少」真正的杠杆 —— 实测轨道 vs 面 1.26:1 → 1.63:1（+30%），
+     而描边只有 1.12:1（比现状的轨道底还弱）。 */
+  body[data-track="deep"] #dock .bar { background: var(--trackDeep); }
+  body[data-track="hair"] #dock .bar {
+    box-sizing: border-box; border: .5px solid var(--l1); background: var(--layer1);
+  }
+  /* 叠加档：加深的底 + 一条边界线。两条规则同时生效，
+     因为实测下来它们是两个独立杠杆（描边只 1.12:1，轨道底才是 1.26:1→1.63:1）。 */
+  body[data-track="deepHair"] #dock .bar {
+    box-sizing: border-box; border: .5px solid var(--l1); background: var(--trackDeep);
+  }
+  /* 条高：官方 .timeline-progress 默认 6px，但它的 dock 里是 8px（timeline.css:179）。
+     later 的 dock 现在是 6px（紧凑 4px）。这条开关只为看清描边吃掉的高度。 */
+  body[data-height="8"] #dock .bar { height: 8px; }
+  /* 极小比例那一行，专门用来量 10px 保底宽度：0.2% of 747 ≈ 1.5px，
+     开着保底是 10px（约 6.7 倍），关掉才是真实长度。 */
+  .bar.compact { height: 4px; }
+  .fill { position: relative; z-index: 1; height: 100%; border-radius: 999px;
+    background: var(--brand); min-width: 10px; }
+  body[data-status="on"] #dock .row.overdue .fill { background: var(--warn2); }
+  body[data-status="on"] #dock .row.overdue .bar {
+    background: color-mix(in srgb, var(--warn2) 12%, var(--hover)); }
+  body[data-min="off"] #dock .fill { min-width: 0; }
+  .divider { position: absolute; inset: 0; pointer-events: none; background-repeat: no-repeat; }
+  .badge { flex: none; font: 500 10px/16px var(--mono); color: var(--label3);
+    border: .5px solid var(--l2); border-radius: 99px; padding: 0 6px; }
+
+  /* 推进动画：只有「进行中」那一行动，其余行按静态宽度。
+     生产里的做法是 duration=完整窗口 + 负 delay 把播放头定位到绝对相位；
+     这里 30s 一轮、循环播放，只为让"活着 vs 静止"一眼可分。 */
+  .fill { width: var(--static, 62%); }
+  .row.active .fill { animation: grow 30s linear infinite; animation-fill-mode: both; }
+  @keyframes grow { from { width: 0; } to { width: 100%; } }
+  body[data-rm="on"] #dock .fill { animation: none !important; width: var(--static, 62%) !important; }
+
+  /* ================= 对照表 ================= */
+  table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 12.5px; }
+  th, td { border-bottom: .5px solid var(--l2); padding: 9px 10px; text-align: left; vertical-align: top; }
+  th { color: var(--label3); font-weight: 500; }
+  td.num { font-variant-numeric: tabular-nums; font-family: var(--mono); white-space: nowrap; }
+  .good { color: var(--success); } .bad { color: var(--error); } .mid { color: var(--warn2); }
+  .noteBox { margin-top: 12px; padding: 11px 13px; border-left: 2px solid var(--business);
+    background: var(--layer2); border-radius: 0 12px 12px 0; font-size: 12.5px; color: var(--label2); }
+  .noteBox b { color: var(--label1); }
+  .noteBox.warn { border-left-color: var(--warn2); }
+
+  .aria { margin-top: 10px; font: 11.5px/1.75 var(--mono); color: var(--label2);
+    background: var(--layer2); border: .5px solid var(--l2); border-radius: 10px; padding: 10px 12px;
+    white-space: pre-wrap; }
+  .aria b { color: var(--label1); font-weight: 600; }
+  .aria .bad { color: var(--error); font-weight: 600; }
+  .aria .good { color: var(--success); font-weight: 600; }
+
+  /* ================= 朗读面板：把 aria 值从 DOM 里读出来，不是重算 =================
+     这一块不复制任何数字，全部来自 #dock 里真实的 role="progressbar" 元素。
+     切"播报：现状/提案"时，这里显示的就是读屏器此刻会念的内容。 */
+  .sr { margin-top: 14px; background: var(--layer2); border: .5px solid var(--l2);
+    border-radius: 12px; overflow: hidden; }
+  .sr .srhead { display: flex; align-items: center; gap: 8px; padding: 9px 12px;
+    border-bottom: .5px solid var(--l2); font-size: 12px; color: var(--label3); }
+  .sr .srhead b { color: var(--label1); font-weight: 600; font-size: 12.5px; }
+  .sr .srhead .mode { margin-inline-start: auto; font: 500 11px/1.6 var(--mono);
+    padding: 1px 7px; border-radius: 99px; border: .5px solid var(--l2); color: var(--label2); }
+  .sr .srhead .mode[data-verdict="bad"] { color: var(--error); border-color: currentColor; }
+  .sr .srhead .mode[data-verdict="good"] { color: var(--success); border-color: currentColor; }
+  .srrow { display: grid; grid-template-columns: 22px 1fr; gap: 10px; padding: 9px 12px;
+    font: 11.5px/1.65 var(--mono); border-bottom: .5px solid var(--l2); }
+  .srrow:last-child { border-bottom: 0; }
+  .srrow .idx { color: var(--label3); font-variant-numeric: tabular-nums; }
+  .srrow dl { margin: 0; display: grid; grid-template-columns: 96px 1fr; gap: 1px 10px; }
+  .srrow dt { color: var(--label3); }
+  .srrow dd { margin: 0; color: var(--label1); overflow-wrap: anywhere; }
+  .srrow[data-verdict="bad"] dd { color: var(--error); }
+  .srrow[data-verdict="good"] dd { color: var(--success); }
+  .srrow .why { grid-column: 1 / -1; color: var(--label3); font-size: 11px;
+    margin-top: 3px; font-family: var(--font); }
+
+  /* 条真的可聚焦时（官方"分段才进 Tab 序"的做法）露个焦点环，方便验证 tabIndex 的效果 */
+  body[data-tabbable="on"] #dock .bar:focus-visible {
+    outline: 2px solid var(--business); outline-offset: 3px; border-radius: 999px;
+  }
+
+  /* 四个候选并排：同一宽度、同一个比例，只有轨道不同 */
+  .tri { display: grid; gap: 0; background: var(--surface); border-radius: 16px; padding: 4px 0;
+    box-shadow: 0 0 0 .5px var(--l1); overflow: hidden; }
+  .tri .r { display: flex; align-items: center; gap: 12px; padding: 12px 14px; }
+  .tri .r + .r { box-shadow: inset 0 1px 0 var(--l1); }
+  .tri .tag { flex: none; width: 168px; font-size: 12.5px; color: var(--label2); }
+  .tri .tag b { display: block; color: var(--label1); font-weight: 600; font-size: 13px; }
+  .tri .tag span { font: 11px/1.6 var(--mono); color: var(--label3); }
+  .tri .trackwrap { flex: 1; min-width: 0; }
+  .tri .cr { flex: none; font: 11.5px/1.6 var(--mono); color: var(--label3); text-align: right;
+    /* 固定宽度 + nowrap：让最长的那串也能在一行内放下。
+       用 min-width 会让长文本撑宽这一列、挤掉轨道（实测 564 vs 572）；
+       不加 nowrap 则会在中文标签处折行，四行高度不齐。 */
+    width: 112px; white-space: nowrap; }
+
+  /* 强制三条轨道同形，不受上方开关影响 */
+  /* 四条候选必须同宽同高，否则对比无效。
+     注意：宽度不齐的**真实原因不是 box-sizing**，而是右侧 .cr 那一列的文本长度 ——
+     ④ 的数字串最长，把 min-width:108px 撑到 116px，于是轨道少了 8px（实测 564 vs 572）。
+     所以下面给 .cr 一个固定宽度，而不是让内容决定。 */
+  .tri .bar { background: var(--hover); border: 0; height: 6px; box-sizing: border-box; }
+  /* A 段四条候选（与上方开关无关，各写死自己的形） */
+  .tri .bar.deep { background: var(--trackDeep); }
+  .tri .bar.layer1 { background: var(--layer1); border: .5px solid var(--l1); box-sizing: border-box; }
+  .tri .bar.deepHair { background: var(--trackDeep); border: .5px solid var(--l1); box-sizing: border-box; }
+  .tri .fill { animation: none !important; width: 62%; min-width: 0; }
+
+  .legend { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 10px; font-size: 12px;
+    color: var(--label3); }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px;
+    vertical-align: -1px; }
+</style>
+</head>
+<body data-theme="dark" data-track="deep" data-status="on" data-rm="off" data-min="on">
+<div class="page">
+
+  <h1>进度条对齐预览</h1>
+  <p class="lede">
+    上半是<b>对照</b>：轨道四个候选摆在同一个 dock 面上，附逐像素实测的对比度。<br />
+    下半是 dsh-later 的 dock 真形，三条开关各自只动一件事；三个都开 = 上一轮建议的落地组合。
+  </p>
+
+  <div class="ctl">
+    <button class="btn" id="themeBtn" aria-pressed="false">切成浅色</button>
+    <span class="sep"></span>
+    <button class="btn" id="tBase" aria-pressed="false">轨道：现状（白 8%）</button>
+    <button class="btn" id="tDeep" aria-pressed="true">轨道加深（白 16%）</button>
+    <button class="btn" id="tHair" aria-pressed="false">叠描边</button>
+    <button class="btn" id="tDeepHair" aria-pressed="false">加深 + 描边</button>
+    <span class="sep"></span>
+    <button class="btn" id="statusBtn" aria-pressed="true">overdue 条染色</button>
+    <button class="btn" id="minBtn" aria-pressed="true">10px 保底宽度</button>
+    <button class="btn" id="heightBtn" aria-pressed="false">条高 6→8px</button>
+    <button class="btn" id="rmBtn" aria-pressed="false">模拟 reduced-motion</button>
+    <span class="sep"></span>
+    <button class="btn" id="srBtn" aria-pressed="false">播报：现状</button>
+    <button class="btn" id="tabBtn" aria-pressed="false">进度条进 Tab 序</button>
+    <span class="grow"></span>
+    <span class="hint">动的是 30s 一轮的演示动画</span>
+  </div>
+
+  <!-- ============ A. 轨道四候选 ============ -->
+  <h3><span class="n">A</span> 「还剩多少」到底靠什么可见</h3>
+  <p class="lede">
+    三条都在真实的 dock 面上（<code>--dsw-specific-menu</code>），同一比例、同一高度。
+    右边数字是<b>逐像素量出来的</b>（DPR=1，扫的是未填充段，不是填充段）；<b>深/浅</b>两套主题都给，
+    因为同一档在两套主题下的值不同。
+  </p>
+
+  <div class="tri">
+    <div class="r">
+      <div class="tag"><b>① 现状：hover 底色</b><span>interactive-bg-hover（白 8%）</span></div>
+      <div class="trackwrap"><div class="bar"><div class="fill"></div></div></div>
+      <div class="cr" id="crBase">轨道/面<br />深 1.26 · 浅 1.11</div>
+    </div>
+    <div class="r">
+      <div class="tag"><b>② 轨道加深</b><span>白 16%（真正提升可见度）</span></div>
+      <div class="trackwrap"><div class="bar deep"><div class="fill"></div></div></div>
+      <div class="cr" id="crDeep">轨道/面<br />深 <b>1.63</b> · 浅 <b>1.41</b></div>
+    </div>
+    <div class="r">
+      <div class="tag"><b>③ 描边 + layer-1</b><span>.5px border-l1 · bg-layer-1</span></div>
+      <div class="trackwrap"><div class="bar layer1"><div class="fill"></div></div></div>
+      <div class="cr" id="crHair">描边/面<br />深 1.12 · 浅 1.09</div>
+    </div>
+    <div class="r">
+      <div class="tag"><b>④ 加深 + 描边</b><span>白 16% + .5px border-l1</span></div>
+      <div class="trackwrap"><div class="bar deepHair"><div class="fill"></div></div></div>
+      <div class="cr" id="crDeepHair">描边/轨道<br />深 1.17 · 浅 1.09</div>
+    </div>
+  </div>
+
+  <div class="noteBox warn">
+    <b>读法（数字全部来自上面四条候选的逐像素实测，前几版的说法有两处是错的）。</b>
+    「还剩多少」的可见度 = <b>轨道底与面板面之间的差</b>，不是描边。
+    <br />· <b>① 现状</b>：轨道 vs 面 <b>1.26:1</b> —— 这就是剩余量目前的全部可见度。
+    <br />· <b>② 加深轨道底</b>（白 8% → 16%）：<b>1.63:1</b>，<b>+30%</b>。这是唯一直接提升
+    「还剩多少」可见度的改动；代价是填充与轨道的差从 11.3:1 降到 8.7:1，仍很充足。
+    浅色主题下同一改动是 1.11:1 → <b>1.41:1</b>（填充 vs 轨道 12.9:1），两套主题都成立。
+    <br />· <b>③ 描边 + layer-1</b>：描边 vs 面只有 <b>1.12:1</b>，<b>比 ① 的轨道底还弱</b>；
+    框内 vs 面 1.05:1，几乎等于没有。<b>它划出了边界，但不提升剩余量的可见度。</b>
+    <br />· <b>④ 加深 + 描边</b>：轨道底 1.63:1，描边 vs 轨道底 <b>1.17:1</b>
+    （描边 vs 面 1.92:1）。边界最清楚的一档。
+    <br /><br />
+    <b>结论：真正的问题不是"要不要描边"，而是"轨道底要不要加深"。</b>
+    描边是修饰边界，加深才是让剩余量可见。两者可叠加（④），但只选一个的话选 ②。
+  </div>
+
+  <div class="noteBox">
+    <b>为什么「加描边」（③/④）不能只写 border。</b>官方能直接写 <code>border: .5px</code>，是因为它自己铺了两层 reset：
+    <code>.dsh-timeline *{box-sizing:border-box}</code>（timeline.css:45）与
+    <code>.timeline-dock *{box-sizing:border-box}</code>（timeline.css:168）。
+    宿主主题包<b>没有</b>全局 box-sizing（<code>grep box-sizing</code> 只命中一个模块 CSS），
+    later 的 <code>.ss-dock-bar</code> 也没写 —— 直接加 border 会让 6px 变 7px、宽度溢出 1px。
+    落地时必须给同一条规则补 <code>box-sizing: border-box</code>。<br />
+    <b>注意本页证明不了这件事</b>：这个演示页自己有 <code>* { box-sizing: border-box }</code>（第 72 行），
+    所以这里看不到 7px 的漂移；那条结论是从插件 <code>styles.ts</code> 与宿主主题包的源码里读出来的，
+    不是从本页看出来的。
+  </div>
+
+  <p class="lede" style="margin-top:18px">
+    本页 <code>④（加深+描边）+ 条高 8px</code> 组合下的实测（真 Chromium，DPR=1，逐像素扫过条带）：
+  </p>
+  <table>
+    <thead><tr><th>量</th><th class="num">数值</th><th>读法</th></tr></thead>
+    <tbody>
+      <tr><td>条外框高</td><td class="num">8.00 px</td><td>与官方 dock 同值（timeline.css:179）</td></tr>
+      <tr><td>描边实测</td><td class="num">1.00 px × 2</td><td>DPR=1 下 <code>.5px</code> 被抬成整像素，上下各一条</td></tr>
+      <tr><td>填充净高</td><td class="num">6.00 px</td><td><b>与现状 6px 等粗</b>，不因描边变细</td></tr>
+      <tr><td>描边色（深色）</td><td class="num">rgb(47,47,48)</td><td><code>border-l1</code> 6% 白叠在 layer-1 上，成一条可分辨的线</td></tr>
+      <tr><td>描边色（浅色）</td><td class="num">rgb(240,241,243)</td><td><code>border-l1</code> 4% 黑叠在 #fff 上，比深色档更淡但仍在</td></tr>
+    </tbody>
+  </table>
+
+  <div class="noteBox warn">
+    <b>但 border-box 会把填充吃掉 2px</b>（DPR=1 下 <code>.5px</code> 被抬成 1px，上下各一条）：
+    6px 的条只剩 <b>4px</b> 填充 —— 本页实测 <code>fillH = 4px</code>。这在语义上不是退化，
+    官方算的也是同一笔账，因为它<b>在 dock 里把条高设成 8px</b>
+    （<code>.timeline-dock .timeline-progress { height: 8px }</code>，timeline.css:179），
+    6px 只是它在别的场景的默认值。<br />
+    所以「加描边（③ 或 ④）+ 条高 8px」才是完整的对齐：8px − 2px 描边 = <b>填充仍是 6px</b>，与现状等粗，
+    同时条例两侧有了边界线。只加描边不加高度，条会看起来比现在细一档。
+  </div>
+
+  <!-- ============ B. dock 真形 ============ -->
+  <h3><span class="n">B</span> dock 真形：四种状态各一行</h3>
+  <p class="lede">行几何照生产：min-height 36 / gap 10 / padding 4px 5px 4px 12px；面板面与顶部圆角同一套。</p>
+
+  <div class="dock" id="dock">
+    <div class="row active">
+      <span class="lead">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3">
+          <circle cx="8" cy="8" r="6.2" /><path d="M8 4.6V8l2.4 1.6" /></svg>
+      </span>
+      <div class="preview">
+        <div class="line">
+          <span class="time">14:30</span>
+          <span class="count">剩 12:30</span>
+          <span class="prompt">帮我看下这条 PR 的测试为啥挂</span>
+        </div>
+        <div class="bar" data-bar data-ratio="0.62" data-time="14:30" data-state="活动"
+             data-prompt="帮我看下这条 PR 的测试为啥挂" data-tail="剩 12:30">
+          <div class="fill" style="--static:62%"></div>
+        </div>
+      </div>
+      <div class="actions">
+        <button class="act" aria-label="编辑">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3">
+            <path d="M10.8 2.7l2.5 2.5-8 8H2.8v-2.5l8-8z" /></svg>
+        </button>
+        <button class="act" aria-label="暂停">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3">
+            <path d="M5.6 3.4v9.2M10.4 3.4v9.2" /></svg>
+        </button>
+        <button class="act" aria-label="删除">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3">
+            <path d="M2.8 4.4h10.4M6 4.4V2.8h4v1.6M4.2 4.4l.6 8.8h6.4l.6-8.8" /></svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="row">
+      <span class="lead">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3">
+          <circle cx="8" cy="8" r="6.2" /><path d="M8 4.6V8l2.4 1.6" /></svg>
+      </span>
+      <div class="preview">
+        <div class="line">
+          <span class="time">17:00</span>
+          <span class="count">剩 2:30:00</span>
+          <span class="prompt">三小时后提醒我把构建产物清一下</span>
+          <span class="badge">3 段刻度</span>
+        </div>
+        <div class="bar" data-bar data-ratio="0.38" data-time="17:00" data-state="活动（3 段刻度）"
+             data-prompt="三小时后提醒我把构建产物清一下" data-tail="剩 2:30:00">
+          <div class="divider" style="background-image: repeating-linear-gradient(to right, transparent 0, transparent calc((100% - 1px) / 3), var(--divider) calc((100% - 1px) / 3), var(--divider) calc(100% / 3))"></div>
+          <div class="fill" style="--static:38%; animation:none"></div>
+        </div>
+      </div>
+      <div class="actions">
+        <button class="act" aria-label="编辑">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3">
+            <path d="M10.8 2.7l2.5 2.5-8 8H2.8v-2.5l8-8z" /></svg>
+        </button>
+        <button class="act" aria-label="暂停">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3">
+            <path d="M5.6 3.4v9.2M10.4 3.4v9.2" /></svg>
+        </button>
+        <button class="act" aria-label="删除">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3">
+            <path d="M2.8 4.4h10.4M6 4.4V2.8h4v1.6M4.2 4.4l.6 8.8h6.4l.6-8.8" /></svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="row overdue">
+      <span class="lead">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3">
+          <circle cx="8" cy="8" r="6.2" /><path d="M8 4.6V8l2.4 1.6" /></svg>
+      </span>
+      <div class="preview">
+        <div class="line">
+          <span class="time">15:00</span>
+          <span class="count due">即将发送</span>
+          <span class="prompt">到点了但会话正忙，这条还压着</span>
+          <span class="badge">overdue</span>
+        </div>
+        <div class="bar" data-bar data-ratio="0.995" data-time="15:00" data-state="overdue（满格未送出）"
+             data-prompt="到点了但会话正忙，这条还压着" data-tail="即将发送">
+          <div class="fill" style="--static:100%; animation:none"></div>
+        </div>
+      </div>
+      <div class="actions">
+        <button class="act" aria-label="编辑">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3">
+            <path d="M10.8 2.7l2.5 2.5-8 8H2.8v-2.5l8-8z" /></svg>
+        </button>
+        <button class="act" aria-label="暂停">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3">
+            <path d="M5.6 3.4v9.2M10.4 3.4v9.2" /></svg>
+        </button>
+        <button class="act" aria-label="删除">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3">
+            <path d="M2.8 4.4h10.4M6 4.4V2.8h4v1.6M4.2 4.4l.6 8.8h6.4l.6-8.8" /></svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="row early" data-fill="0.2">
+      <span class="lead">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3">
+          <circle cx="8" cy="8" r="6.2" /><path d="M8 4.6V8l2.4 1.6" /></svg>
+      </span>
+      <div class="preview">
+        <div class="line">
+          <span class="time">18:10</span>
+          <span class="count">剩 1:58:00</span>
+          <span class="prompt">刚建好两小时窗口，实际只走了 0.2%</span>
+          <span class="badge">保底宽度对照</span>
+        </div>
+        <div class="bar" data-bar data-ratio="0.002" data-time="18:10" data-state="刚起步"
+             data-prompt="刚建好两小时窗口，实际只走了 0.2%" data-tail="剩 1:58:00">
+          <div class="fill" data-minprobe="1" style="--static:0.2%; animation:none"></div>
+        </div>
+      </div>
+      <div class="actions">
+        <button class="act" aria-label="编辑">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3">
+            <path d="M10.8 2.7l2.5 2.5-8 8H2.8v-2.5l8-8z" /></svg>
+        </button>
+        <button class="act" aria-label="暂停">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3">
+            <path d="M5.6 3.4v9.2M10.4 3.4v9.2" /></svg>
+        </button>
+        <button class="act" aria-label="删除">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3">
+            <path d="M2.8 4.4h10.4M6 4.4V2.8h4v1.6M4.2 4.4l.6 8.8h6.4l.6-8.8" /></svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="row ss-paused">
+      <span class="lead">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3">
+          <circle cx="8" cy="8" r="6.2" /><path d="M8 4.6V8l2.4 1.6" /></svg>
+      </span>
+      <div class="preview">
+        <div class="line">
+          <span class="time">16:20</span>
+          <span class="count">已暂停</span>
+          <span class="prompt">这条停住了，条长与点暂停前一帧严格一致</span>
+          <span class="badge">paused</span>
+        </div>
+        <div class="bar" data-bar data-ratio="0.47" data-time="16:20" data-state="已暂停"
+             data-prompt="这条停住了，条长与点暂停前一帧严格一致" data-tail="已暂停">
+          <div class="fill" style="--static:47%; animation:none"></div>
+        </div>
+      </div>
+      <div class="actions">
+        <button class="act" aria-label="编辑">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3">
+            <path d="M10.8 2.7l2.5 2.5-8 8H2.8v-2.5l8-8z" /></svg>
+        </button>
+        <button class="act" aria-label="恢复">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3">
+            <path d="M4.2 3.4l8.4 4.6-8.4 4.6z" /></svg>
+        </button>
+        <button class="act" aria-label="删除">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3">
+            <path d="M2.8 4.4h10.4M6 4.4V2.8h4v1.6M4.2 4.4l.6 8.8h6.4l.6-8.8" /></svg>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <div class="legend">
+    <span><i style="background:var(--brand)"></i>填充 = brand-primary（已过时间）</span>
+    <span><i style="background:var(--hover)"></i>轨道 = 剩余时间</span>
+    <span><i style="background:var(--warn2)"></i>overdue 染色（开关，默认关）</span>
+    <span><i style="background:var(--divider)"></i>等分刻度（每段 ≈ 1h）</span>
+  </div>
+
+  <div class="noteBox">
+    <b>暂停态不动色。</b>生产口径是"暂停 = 原条 + 完全静止，不叠斜纹也不变色"（design-decisions §P1）。
+    上方 overdue 染色只作用于"到点了还没送出去"，是另一档；两者不冲突。
+  </div>
+
+  <!-- ============ B2. 朗读面板：可访问语义在这里，不在 C 段 ============ -->
+  <h3><span class="n">B2</span> 这五根条真的会念什么</h3>
+  <p class="lede">
+    上面 B 段的条现在是<b>真的</b> <code>role="progressbar"</code>，不再是画出来的 div。
+    这一块不复制任何数字：每次切换都<b>重新从 DOM 里读</b>它们的 <code>aria-*</code>。
+    用上方的<b>播报：现状 / 提案</b>切一次，五行会立刻变。
+  </p>
+
+  <div class="noteBox warn">
+    <b>这块是"DOM 声明了什么"，不是"读屏器实际念什么"。</b>两者不能画等号，本页也证明不了后者 ——
+    这里没有真实读屏器。我实测过能确认的部分：DOM 上的 <code>aria-valuetext</code> 确实设进去了，
+    Chromium 的 IDL 反射（<code>el.ariaValueText</code>）也读得到值。<br />
+    而用 CDP 读浏览器<b>无障碍树</b>时，这个属性对 <code>progressbar</code> / <code>meter</code> /
+    <code>spinbutton</code> 一律报成空字符串 —— 我用一个只有三行标记的最简对照页复现了同样的结果，
+    所以这是 CDP 的序列化口径，不是本页写错。<br />
+    <b>结论边界</b>：属性值对得上，浏览器是否把它念出来，要靠真机读屏器（VoiceOver / NVDA）验证，本页不做此断言。
+  </div>
+
+  <div class="sr">
+    <div class="srhead">
+      <b id="srTitle">播报对照</b>
+      <span id="srVerdict" class="mode" data-verdict="bad">五行同值</span>
+    </div>
+    <div id="srBody"></div>
+  </div>
+
+  <div class="noteBox">
+    <b>怎么自己验一遍。</b>把上方切到「播报：现状」，然后用读屏器（VoiceOver <code>Ctrl+Opt</code>、
+    NVDA <code>Insert</code>）在 B 段附近上下走一遍：五根条都只报「定时提醒」，比例念「100%」时
+    那条其实还没送出去。<br />
+    再切到「播报：提案」重听一遍：每行报的是「时间 + 正文」，并且 overdue 那条会明确说
+    「已过 99.5%，即将发送」——<b>满格与已送达被区分开了</b>，这是现状最实质的那个错。
+  </div>
+
+  <div class="noteBox warn">
+    <b>「进度条进 Tab 序」这个开关是另一件事。</b>可访问语义不止属性值：它该不该被键盘走到也是语义的一部分。
+    官方只在<b>分段模式</b>下给 <code>tabIndex={0}</code>（Progress.tsx:99），并配
+    <code>aria-keyshortcuts="ArrowLeft ArrowRight"</code> 让人按方向键逐段听；
+    later 的条既不分段也不聚焦，所以<b>不需要</b>这个 tabIndex。打开这个开关后你可以用 Tab 走一遍，
+    自己判断多为一个 Tab 停靠点是否划算。
+  </div>
+
+  <!-- ============ C. 播报 ============ -->
+  <h3><span class="n">C</span> 播报的取值依据（静态说明）</h3>
+  <p class="lede">
+    上面 B2 是<b>能实测的</b>那部分；这里只留"为什么这么取"的依据。
+    现状每行都读同一句面板标题，没有 <code>aria-valuetext</code>；而且 99.5% 会被
+    <code>Math.round</code> 抬成 100% —— 可这条任务还没送出去。官方为此专门做了钳制。
+  </p>
+
+  <div class="aria" id="ariaBox">
+<b>现状（ScheduleDock.tsx:1265-1271）</b>
+  role="progressbar" aria-label="<span class="bad">定时提醒</span>" aria-valuemin="0" aria-valuemax="100"
+  aria-valuenow="<span class="bad">100</span>"        ← ratio 0.995 时
+  <span class="bad">✗ 四条任务播报完全相同，看不出是哪一条；满格被读成"已完成"</span>
+
+<b>提案（复用行内已有的 countdownText）</b>
+  role="progressbar" aria-label="<span class="good">14:30 帮我看下这条 PR 的测试为啥挂</span>"
+  aria-valuemin="0" aria-valuemax="100" aria-valuenow="<span class="good">99.5</span>"
+  aria-valuetext="<span class="good">已过 99.5%，即将发送</span>"
+  <span class="good">✓ 一行一句人话；overdue 时明确播报"满格但还没送出"</span>
+
+<b>官方 Timeline 的做法（Progress.tsx:93-100）</b>
+  aria-label={label}   ← 由调用方给「任务标题 进度」，TaskTree.tsx:216
+  aria-valuetext={parts ? 分段拆分 : `${formatProgress(value)}%`}
+  formatProgress 的钳制：Math.min(percent, value &lt; 1 ? 100 - 10**-decimals : 100)
+</div>
+
+  <table>
+    <thead><tr><th>项</th><th>现状</th><th>提案</th><th>依据</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>aria-label</td>
+        <td class="bad">t('panelTitle') —— 四行同值</td>
+        <td class="good">时间 + 正文，每行唯一</td>
+        <td>官方给「任务标题 进度」；later 行内已有 time / prompt</td>
+      </tr>
+      <tr>
+        <td>aria-valuetext</td>
+        <td class="bad">缺省</td>
+        <td class="good">沿用 countdownText</td>
+        <td>多个 progressbar 无 valuetext 时读屏只念百分比</td>
+      </tr>
+      <tr>
+        <td>满格钳制</td>
+        <td class="bad">0.995 → 100</td>
+        <td class="good">99.5，且 < 1 时永不报 100</td>
+        <td>官方 formatProgress 的 <code>100 - 10**-decimals</code></td>
+      </tr>
+      <tr>
+        <td>护栏</td>
+        <td class="bad">grep progressbar tests/ = 0 命中</td>
+        <td class="good">加一条 aria 断言</td>
+        <td>几何锁在 bar-geometry.test.ts，播报侧此前零覆盖</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <!-- ============ D. 顺手发现的两处 ============ -->
+  <h3><span class="n">D</span> 读它才对出来的两处</h3>
+
+  <p class="lede"><b>1. 刻度的口径与注释不符。</b>注释写"每段代表 1h"，实现是
+    <code>count = ceil(总时长 / 1h)</code> 再把整条<b>等分</b> count 段：</p>
+
+  <table>
+    <thead><tr><th>窗口</th><th class="num">count</th><th class="num">每段实际</th><th>"每段 1h"成立？</th></tr></thead>
+    <tbody>
+      <tr><td class="num">45 分钟</td><td class="num">1</td><td class="num">45 分钟</td><td class="mid">无刻度</td></tr>
+      <tr><td class="num">75 分钟</td><td class="num">2</td><td class="num">37.5 分钟</td><td class="bad">否</td></tr>
+      <tr><td class="num">90 分钟</td><td class="num">2</td><td class="num">45 分钟</td><td class="bad">否</td></tr>
+      <tr><td class="num">3 小时</td><td class="num">3</td><td class="num">60 分钟</td><td class="good">是</td></tr>
+    </tbody>
+  </table>
+
+  <div class="noteBox">
+    只有整小时档成立。零成本修法是改注释为"等分刻度，段数 ≈ 时长 / 小时"；真要严格 1h 一格，
+    末段会不等长，需要另定视觉。这一条不动代码也行。
+  </div>
+
+  <p class="lede" style="margin-top:20px"><b>2. 10px 保底宽度会把极小比例放大 6 倍。</b>
+    上面 dock 里最后一行（<code>badge = 保底宽度对照</code>）是真的 <b>0.2%</b>。本页实测：</p>
+
+  <table>
+    <thead><tr><th>保底开关</th><th class="num">填充实测</th><th class="num">占轨道</th><th>读起来像</th></tr></thead>
+    <tbody>
+      <tr><td>开（现状 <code>min-width: 10px</code>）</td><td class="num">10.00 px</td><td class="num">1.34%</td><td class="bad">真实值的 6.7 倍</td></tr>
+      <tr><td>关</td><td class="num">1.48 px</td><td class="num">0.20%</td><td class="good">与真实一致</td></tr>
+    </tbody>
+  </table>
+
+  <div class="noteBox">
+    语义上"条上已经有一小段"读作"起步了"，而它实际是"还没走"。官方没有保底宽度，
+    靠<b>轨道本身</b>（描边画出的完整长度）承担"这根条存在"的可见性 ——
+    所以只要轨道底被加深（A②）或描边把边界画出来（A③/④），这条 10px 保底就可以撤掉 —— 两件事是配套的。
+    注意 6.7 倍只在极短比例出现；窗口走到 10% 以上时两者打平。
+  </div>
+
+  <div class="aria">
+<b>已确认不需要照抄的三条（理由抄自上一轮实测）</b>
+  transition: width 320ms      官方进度由写任务树触发、离散跳变，靠它补间；
+                               later 是时间驱动连续推进，宽度交给 CSS 动画，
+                               两者叠加会双重补间、反而更抖（styles.ts:205-208 已记）。
+
+  var(--state-business, --link) --dsw-alias-link 在 0.1.2-rc.1 的主题包里 0 条定义
+                               (grep -c = 0)，内层兜底等于没有。later 的兜底落字面值。
+
+  四态分段 done/active/...     官方条编码"工作量构成"，later 条编码"时间已过比例"，
+                               再切四态是把两个问题塞进一根条。
+</div>
+
+  <div class="noteBox warn">
+    <b>一句话。</b>值得对齐的只有三层：<b>描边画边界</b>、<b>播报说人话</b>、<b>状态能画</b>。
+    三处都在插件自己的代码里，不引新依赖；几何与 token 在 0.1.2-rc.1 → 0.3.0-rc.1 全部存在（已逐代验过）。
+  </div>
+
+</div>
+
+<script>
+  (function () {
+    var body = document.body;
+
+    function pressed(id, on) {
+      var el = document.getElementById(id);
+      if (el) el.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+
+    var btn = document.getElementById('themeBtn');
+    btn.addEventListener('click', function () {
+      var dark = body.dataset.theme === 'dark';
+      body.dataset.theme = dark ? 'light' : 'dark';
+      pressed('themeBtn', dark);
+      btn.textContent = dark ? '切成深色' : '切成浅色';
+    });
+
+    /* 四个档：base / deep / hair / deepHair。
+       "加深"是轨道底的白 alpha（0.08 → 0.16）；"描边"是叠 .5px border-l1。
+       两者可叠加 —— 因为实测证明它们是两个独立的杠杆，不是一件事。 */
+    function track(mode) {
+      body.dataset.track = mode;
+      pressed('tBase', mode === 'base');
+      pressed('tDeep', mode === 'deep');
+      pressed('tHair', mode === 'hair');
+      pressed('tDeepHair', mode === 'deepHair');
+    }
+    document.getElementById('tBase').addEventListener('click', function () { track('base'); });
+    document.getElementById('tDeep').addEventListener('click', function () { track('deep'); });
+    document.getElementById('tHair').addEventListener('click', function () { track('hair'); });
+    document.getElementById('tDeepHair').addEventListener('click', function () { track('deepHair'); });
+
+    document.getElementById('statusBtn').addEventListener('click', function () {
+      var on = body.dataset.status !== 'on';
+      body.dataset.status = on ? 'on' : 'off';
+      pressed('statusBtn', on);
+    });
+
+    document.getElementById('minBtn').addEventListener('click', function () {
+      var on = body.dataset.min !== 'off';
+      body.dataset.min = on ? 'off' : 'on';
+      pressed('minBtn', !on);
+    });
+
+    document.getElementById('rmBtn').addEventListener('click', function () {
+      var on = body.dataset.rm !== 'on';
+      body.dataset.rm = on ? 'on' : 'off';
+      pressed('rmBtn', on);
+    });
+
+    document.getElementById('heightBtn').addEventListener('click', function () {
+      var on = body.dataset.height !== '8';
+      body.dataset.height = on ? '8' : '6';
+      pressed('heightBtn', on);
+    });
+
+    /* ============ 可访问语义：真元素 + 从 DOM 回读 ============
+       两根条都不复制比例，ratio 写在 data-ratio 上；下面按比例算 aria-valuenow / valuetext。
+       「现状」复刻 ScheduleDock.tsx:1265-1271：每行同 label、无 valuetext、Math.round。
+       「提案」改成行唯一的 label + valuetext，并套官方 formatProgress 的满格钳制。 */
+
+    /* 官方 Progress.tsx:19-21 的钳制：value < 1 时永不到 100。 */
+    function formatProgress(value, decimals) {
+      var pct = Math.max(0, Math.min(1, value)) * 100;
+      var cap = value < 1 ? 100 - Math.pow(10, -decimals) : 100;
+      return Math.min(pct, cap).toFixed(decimals);
+    }
+
+    var bars = [].slice.call(document.querySelectorAll('#dock [data-bar]'));
+
+    function applyAria(mode) {
+      body.dataset.sr = mode;
+      bars.forEach(function (bar) {
+        var ratio = Number(bar.getAttribute('data-ratio'));
+        var time = bar.getAttribute('data-time');
+        var prompt = bar.getAttribute('data-prompt');
+        var state = bar.getAttribute('data-state') || '';
+        var tail = bar.getAttribute('data-tail') || '';
+
+        bar.setAttribute('role', 'progressbar');
+        bar.setAttribute('aria-valuemin', '0');
+        bar.setAttribute('aria-valuemax', '100');
+
+        if (mode === 'now') {
+          /* 现状：四行（这里五行）同一个 label；valuenow 直接四舍五入；无 valuetext。 */
+          bar.setAttribute('aria-label', '定时提醒');
+          bar.setAttribute('aria-valuenow', String(Math.round(ratio * 100)));
+          bar.removeAttribute('aria-valuetext');
+          bar.removeAttribute('data-verdict');
+          /* 满格但未送出，是现状最实质的错：0.995 被念成 100。 */
+          if (ratio < 1 && Math.round(ratio * 100) === 100) {
+            bar.setAttribute('data-verdict', 'bad');
+          } else {
+            bar.removeAttribute('data-verdict');
+          }
+        } else {
+          /* 提案：label = 时间 + 正文（每行唯一）；valuenow 走钳制；valuetext = 人话。 */
+          bar.setAttribute('aria-label', time + ' ' + prompt);
+          var shown = Number(formatProgress(ratio, 1));
+          bar.setAttribute('aria-valuenow', String(shown));
+          bar.setAttribute('aria-valuetext', '已过 ' + shown + '%，' + (tail || state));
+          bar.removeAttribute('data-verdict');
+        }
+
+        if (body.dataset.tabbable === 'on') {
+          bar.setAttribute('tabindex', '0');
+          bar.setAttribute('aria-keyshortcuts', 'ArrowLeft ArrowRight');
+        } else {
+          bar.removeAttribute('tabindex');
+          bar.removeAttribute('aria-keyshortcuts');
+        }
+      });
+      renderSr();
+    }
+
+    /* 朗读面板：只读 DOM 上的 aria-*，不重算任何比例 —— 面板与实际元素必须一致。 */
+    function renderSr() {
+      var host = document.getElementById('srBody');
+      if (!host) return;
+      var mode = body.dataset.sr || 'now';
+      var title = document.getElementById('srTitle');
+      var verdict = document.getElementById('srVerdict');
+      var rows = [];
+
+      bars.forEach(function (bar, i) {
+        var label = bar.getAttribute('aria-label') || '';
+        var now = bar.getAttribute('aria-valuenow');
+        var vtext = bar.getAttribute('aria-valuetext');
+        var tab = bar.getAttribute('tabindex');
+        var bad = bar.getAttribute('data-verdict') === 'bad';
+        var state = bar.getAttribute('data-state') || '';
+
+        var why = '';
+        if (mode === 'now') {
+          if (bad) {
+            why = '✗ 比例 0.995 被四舍五入成 100%，听到的是"已完成"，但它还在排队';
+          } else if (/满格/.test(state)) {
+            why = '✗ 满格但未送出，读屏只念比例，分不出"完成"与"刚满"';
+          } else {
+            why = '✗ label 与上面四行完全相同，听不出是哪一条任务';
+          }
+        } else {
+          why = '✓ 行唯一的 label + 人话 valuetext；< 1 时永不报 100';
+        }
+
+        rows.push(
+          '<div class="srrow" data-verdict="' + (mode === 'now' ? 'bad' : 'good') + '">' +
+            '<span class="idx">' + (i + 1) + '</span>' +
+            '<dl>' +
+              '<dt>aria-label</dt><dd>' + esc(label) + '</dd>' +
+              '<dt>aria-valuenow</dt><dd>' + esc(now) + '</dd>' +
+              '<dt>aria-valuetext</dt><dd>' + (vtext ? esc(vtext) : '<span style="opacity:.55">（缺省 → 只念百分比）</span>') + '</dd>' +
+              '<dt>tabindex</dt><dd>' + (tab ? esc(tab) : '<span style="opacity:.55">无（不进 Tab 序）</span>') + '</dd>' +
+              '<dt class="why">' + esc(why) + '</dt>' +
+            '</dl>' +
+          '</div>'
+        );
+      });
+
+      host.innerHTML = rows.join('');
+      title.textContent = mode === 'now' ? '现状：ScheduleDock.tsx:1265-1271 的写法' : '提案：行唯一 label + 人话 valuetext';
+      verdict.textContent = mode === 'now' ? '五行同值，满格被念成完成' : '每行可分，满格与已送达分开';
+      verdict.setAttribute('data-verdict', mode === 'now' ? 'bad' : 'good');
+    }
+
+    function esc(s) {
+      return String(s === null ? '' : s)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    document.getElementById('srBtn').addEventListener('click', function () {
+      var next = body.dataset.sr === 'now' ? 'proposal' : 'now';
+      applyAria(next);
+      pressed('srBtn', next === 'proposal');
+      this.textContent = next === 'now' ? '播报：现状' : '播报：提案';
+    });
+
+    document.getElementById('tabBtn').addEventListener('click', function () {
+      var on = body.dataset.tabbable !== 'on';
+      body.dataset.tabbable = on ? 'on' : 'off';
+      pressed('tabBtn', on);
+      applyAria(body.dataset.sr || 'now');
+    });
+
+    /* 首帧就按"现状"渲染，让页面一打开读屏器听到的就是真现状。 */
+    applyAria('now');
+  })();
+</script>
+</body>
+</html>
