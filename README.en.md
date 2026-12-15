@@ -52,12 +52,13 @@ Channel tags are derived by `npm run sync:tags` from the kernel's live dist-tags
 
 **Install handle**: a dist-tag pinned to one kernel generation, e.g. `npm i dsh-later@dsh-0-2-2-rc-3` gives the release verified on `0.2.2-rc.3`.
 
-The declaration lives in `package.json` under `engines.dsh`: `>=0.1.2-rc.1 <0.1.3-0 || >=0.1.5-rc.3 <0.1.6-0 || >=0.1.7-rc.1 <0.1.8-0 || >=0.2.0-rc.2 <0.2.1-0 || >=0.2.1-rc.2 <0.2.2-0 || >=0.2.2-alpha.2 <0.2.3-0 || >=0.3.0-rc.1 <0.3.1-0`. Node `^22.19 || >=24`.
+The declaration lives in `package.json` under `engines.dsh`: `>=0.1.2-rc.1 <0.1.3-0 || >=0.1.5-rc.3 <0.1.6-0 || >=0.1.7-rc.1 <0.1.8-0 || >=0.2.0-rc.2 <0.2.1-0 || >=0.2.1-rc.2 <0.2.2-0 || >=0.2.2-alpha.2 <0.2.3-0 || >=0.3.0-rc.1 <0.4.0-0`. Node `^22.19 || >=24`.
 
-Two boundaries:
+Three boundaries:
 
 - **`0.1.1-rc.2` is not supported.** Its dependency line cannot be installed at all (`@deepseek-ai/dsh-util-workspace-path@0.1.1-rc.2` was never published), so no tool can produce a verdict.
 - **`0.1.5` is verified as `rc.3`, not `rc.1`.** `dsh@0.1.5-rc.1` depends on `^0.1.5-rc.1`, so a default install resolves the whole plugin line to `rc.3`. **What you actually get is a uniform `rc.3`**, so that is the only shape we verify.
+- **The whole 0.3.x patch line is admitted; the ceiling stops at `0.4.0`.** The tail clause is `>=0.3.0-rc.1 <0.4.0-0`, not `<0.3.1-0`: had the kernel shipped a `0.3.1` / `0.3.2` patch line first, the old ceiling would have made the gate reject the plugin outright (issue #257). Backward admission within a tuple is what `engines` has always meant; crossing to 0.4.x still requires registering a new generation and republishing.
 
 ### Why 0.3.0 deserves its own note
 
@@ -66,6 +67,7 @@ Upstream skipped the whole `0.2.3` line — four alphas between 11-22 and 12-05 
 `<0.2.3-0` blocked both lines at once, and the kernel's version gate is a **hard skip**: on
 `0.3.0-rc.1` the plugin row is disabled outright, so users saw the schedule button and the dock
 disappear overnight instead of getting a readable error. 1.18.0 appends `>=0.3.0-rc.1 <0.3.1-0`.
+(Its tail ceiling was later widened to `<0.4.0-0` per issue #257; see the boundary notes above.)
 
 **This generation needs zero code adaptation**: the host package's dependency set grew from 91 to
 99 packages (10 added, 2 removed — none of those 12 names appears anywhere in `src/`), the six

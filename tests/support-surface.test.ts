@@ -47,6 +47,21 @@ const admitted = (version: string, range: string) =>
       (versionAtLeast(version, floor) ?? false) && (compareVersions(version, ceiling) ?? 1) < 0,
   );
 
+/**
+ * tuple → 台账显式声明的排他上界（issue #257 的末段放宽）。
+ *
+ * 上界 override 是台账里的**数据**（`ceiling` 字段）而不是推导逻辑：测试读同一份
+ * 数据、重算其余部分。没有声明的 tuple 仍是「下一 patch `-0`」。
+ */
+const DECLARED_CEILINGS: ReadonlyMap<string, string> = (() => {
+  const out = new Map<string, string>();
+  for (const gen of KERNEL_GENERATIONS) {
+    const base = gen.id.split('-')[0];
+    if ('ceiling' in gen && typeof gen.ceiling === 'string') out.set(base, gen.ceiling);
+  }
+  return out;
+})();
+
 test('engines.dsh 必须由 KERNEL_GENERATIONS 推导，不许再手抄（防两处漂移）', () => {
   assert.equal(
     pkg.engines.dsh,
@@ -75,7 +90,7 @@ test('错误消息指向 `npm run sync:peers`，且该入口真的存在', () =>
   assert.match(self, /跑 npm run sync:peers/, '本文件的报错消息也要指同一入口');
 });
 
-test('形状：每个 tuple 一条款，上界是下一 patch 的 `-0`', () => {
+test('形状：每个 tuple 一条款，上界是下一 patch 的 `-0`（末段按台账声明放宽）', () => {
   const list = clauses(pkg.engines.dsh);
   const tuples = [...new Set(KERNEL_GENERATIONS.map((g) => g.id.split('-')[0]))];
   assert.equal(list.length, tuples.length, '条款数应等于 tuple 数（同 tuple 的多个 rc 合成一条）');
@@ -84,10 +99,13 @@ test('形状：每个 tuple 一条款，上界是下一 patch 的 `-0`', () => {
     const [base, pre] = floor.split('-');
     assert.ok(pre !== undefined, `下界应带预发布标记（逐代留痕），却是 ${floor}`);
     const [major, minor, patch] = base.split('.').map(Number);
+    // 末段例外（issue #257）：台账带 `ceiling` 声明的 tuple 用声明值，其余仍逐 tuple 收紧。
+    const expected =
+      DECLARED_CEILINGS.get(base) ?? `${major}.${minor}.${patch + 1}-0`;
     assert.equal(
       ceiling,
-      `${major}.${minor}.${patch + 1}-0`,
-      `上界必须是下一 patch 的 -0（它低于该版任何预发布），实际 ${ceiling}`,
+      expected,
+      `上界必须是下一 patch 的 -0（它低于该版任何预发布；末段例外见台账 ceiling 声明，issue #257），实际 ${ceiling}`,
     );
     // 下界必须是**该 tuple 里最早已验证的那一代**，不是借来的更早范围。
     const inTuple = KERNEL_GENERATIONS.filter((g) => g.id.split('-')[0] === base).map((g) => g.id);
@@ -120,6 +138,11 @@ test('别的 tuple 上的预发布必须被拦住（这次收紧的实际内容�
     // 它入表后移到下面那条「同 tuple 放行」的用例里，这里补上**同 tuple 更早的预发布**——
     // 入表的是 rc.1，alpha.1 低于它，照样拦。拦的不是 tuple，是"没验过的那一代"。
     '0.3.0-alpha.1',
+    // 末段放宽（issue #257）只吃到 0.3.x：0.4 线照旧拦在 `<0.4.0-0` 之外。
+    // 换线（0.4.x）的登记 + 重发成本没有消失，只是推迟。
+    '0.4.0-0',
+    '0.4.0-rc.1',
+    '0.4.0',
   ];
   for (const version of rejected) {
     assert.equal(admitted(version, pkg.engines.dsh), false, `${version} 不该被判「支持」`);
@@ -139,6 +162,34 @@ test('同 tuple 向后放行是**契约**而非漏洞（range 写不出白名单
   // 各 tuple 的正式版同样放行——这是 range 语法的固有结果。
   assert.equal(admitted('0.2.1', pkg.engines.dsh), true);
   assert.equal(admitted('0.1.7', pkg.engines.dsh), true);
+});
+
+test('末段上界放宽到 <0.4.0-0（issue #257）：0.3.x 补丁线两侧都放行，0.4 线两侧都拦', () => {
+  // 声明侧的事实：末段条款的上界就是台账声明值，engines 与 peer 同走 segmentCeiling。
+  const enginesTail = clauses(pkg.engines.dsh).at(-1);
+  assert.equal(enginesTail?.floor, '0.3.0-rc.1');
+  assert.equal(enginesTail?.ceiling, '0.4.0-0', 'engines 末段上界应是声明的 0.4.0-0');
+  for (const [packageName, rawRange] of Object.entries(pkg.peerDependencies ?? {})) {
+    if (!packageName.startsWith('@deepseek-ai/dsh-')) continue;
+    const tail = clauses(String(rawRange)).at(-1);
+    assert.equal(tail?.ceiling, '0.4.0-0', `${packageName} 的 peer 末段上界应是 0.4.0-0`);
+  }
+  // 放行面：0.3.x 的补丁线与预发布（内核还没发，放行靠的正是区间语义）。
+  for (const version of ['0.3.0-rc.2', '0.3.0', '0.3.1', '0.3.1-rc.1', '0.3.2-rc.1', '0.3.9']) {
+    assert.equal(admitted(version, pkg.engines.dsh), true, `engines 应放行 0.3.x 补丁线 ${version}`);
+    const peer = pkg.peerDependencies['@deepseek-ai/dsh-session'];
+    assert.equal(admitted(version, String(peer)), true, `peer 应放行 0.3.x 补丁线 ${version}`);
+  }
+  // 拦洗面：0.4 线在两侧都照旧拦——上界仍停在 0.4.0，跨线要登记 + 重发。
+  for (const version of ['0.4.0-0', '0.4.0-rc.1', '0.4.0', '1.0.0']) {
+    assert.equal(admitted(version, pkg.engines.dsh), false, `engines 不该放行 ${version}`);
+    const peer = pkg.peerDependencies['@deepseek-ai/dsh-session'];
+    assert.equal(admitted(version, String(peer)), false, `peer 不该放行 ${version}`);
+  }
+  // 低段收紧不动：0.1.3 / 0.1.6 这类真没跑过的 tuple 不被末段放宽顺带吃掉。
+  for (const version of ['0.1.3-alpha.2', '0.1.6-alpha.1']) {
+    assert.equal(admitted(version, pkg.engines.dsh), false, `末段放宽不该顺带放行 ${version}`);
+  }
 });
 
 test('peer 侧按段收口且**每段都带上界**（peer 是老内核唯一有执行力的声明）', () => {

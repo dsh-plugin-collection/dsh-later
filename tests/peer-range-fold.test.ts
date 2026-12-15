@@ -75,13 +75,24 @@ function clauses(range: string): Array<{ floor: string; ceiling: string }> {
  * 故意在测试里独立实现一遍，不复用 `src/upstream-compat.ts` 的 `foldSegmentClauses`：
  * 实现写错时不能用实现算出的期望值自证。
  *
+ * 上界例外（issue #257）：末段上界是台账里的**数据**（`ceiling` 字段），测试读同一份
+ * 数据、独立重算折叠——数据同源不算自证，被守卫的折叠逻辑照旧只信这份重算。
+ *
  * @param {readonly string[]} ids 代次 id（已按表顺序）。
  */
 function foldExpected(ids: readonly string[]): string {
+  const declared = new Map<string, string>();
+  for (const gen of KERNEL_GENERATIONS) {
+    const base = gen.id.split('-')[0];
+    if ('ceiling' in gen && typeof gen.ceiling === 'string') declared.set(base, gen.ceiling);
+  }
   const segments = new Map<string, string>();
   for (const id of ids) {
     const parts = id.split('-')[0]?.split('.') ?? [];
-    const ceiling = `${parts.map(Number).slice(0, 2).join('.')}.${Number(parts[2]) + 1}-0`;
+    const base = id.split('-')[0];
+    const ceiling =
+      declared.get(base) ??
+      `${parts.map(Number).slice(0, 2).join('.')}.${Number(parts[2]) + 1}-0`;
     const held = segments.get(ceiling);
     if (held === undefined || compare(id, held) < 0) segments.set(ceiling, id);
   }
@@ -142,7 +153,7 @@ const FIXED_PROBES = Object.freeze([
   '0.2.1-rc.1', '0.2.1-rc.2', '0.2.1-rc.3', '0.2.1-rc.4', '0.2.1-rc.5', '0.2.1', '0.2.2-0',
   '0.2.2-alpha.0', '0.2.2-alpha.1', '0.2.2-alpha.2', '0.2.2-alpha.3', '0.2.2-alpha.4',
   '0.2.2-beta.1', '0.2.2-rc.0', '0.2.2-rc.1', '0.2.2-rc.2', '0.2.2', '0.2.3-0', '0.2.3-alpha.1', '0.2.3',
-  '0.3.0-rc.1', '1.0.0',
+   '0.3.0-rc.1', '0.3.0', '0.3.1', '0.3.1-rc.1', '0.3.2-rc.1', '0.4.0-0', '0.4.0', '1.0.0',
 ]);
 
 const PRE_LABELS = Object.freeze(['0', 'alpha.1', 'alpha.2', 'alpha.3', 'beta.1', 'rc.0', 'rc.1', 'rc.2', 'rc.3', 'rc.4']);
@@ -277,6 +288,12 @@ test('变异验证：把一段并掉、或把下界抬高，等价性判据必�
   assert.ok(
     differs('>=0.1.2-rc.1 <0.1.3-0 || >=0.1.5-rc.3 <0.1.6-0 || >=0.1.7-rc.1 <0.1.8-0 || >=0.2.1-rc.2 <0.2.2-0 || >=0.2.2-alpha.2 <0.2.3-0'),
     '丢段的变异没被判红',
+  );
+  // 变异 4：末段上界缩回 `<0.3.1-0`（issue #257 之前的形状）——0.3.x 补丁线被挡掉，
+  // 等价性判据必须判红，否则「末段放宽」这一维是空过。
+  assert.ok(
+    differs('>=0.1.2-rc.1 <0.1.3-0 || >=0.1.5-rc.3 <0.1.6-0 || >=0.1.7-rc.1 <0.1.8-0 || >=0.2.0-rc.2 <0.2.1-0 || >=0.2.1-rc.2 <0.2.2-0 || >=0.2.2-alpha.2 <0.2.3-0 || >=0.3.0-rc.1 <0.3.1-0'),
+    '末段上界缩回的变异没被判红',
   );
   // 对照：真值本身必须判绿，否则上面三条"判红"没有意义。
   assert.equal(
