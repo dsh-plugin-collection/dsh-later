@@ -23,8 +23,13 @@ import {
   resolveButtonPlacement,
   type ButtonPlacement,
 } from '../button-placement.js';
+import {
+  DEFAULT_PROGRESS_BAR_STYLE,
+  resolveProgressBarStyle,
+  type ProgressBarStyle,
+} from '../bar-style.js';
 
-export type { BubbleMarkerStyle, ButtonPlacement };
+export type { BubbleMarkerStyle, ButtonPlacement, ProgressBarStyle };
 
 /** 设置面需要的最小快照形状（与 dsh-client-runtime 的 SettingsScope 快照兼容）。 */
 export interface SchedulerSettingsSnapshot {
@@ -54,6 +59,8 @@ export interface ResolvedSchedulerSettings {
   buttonPlacement: ButtonPlacement;
   /** 定时消息气泡标记档位。 */
   bubbleMarker: BubbleMarkerStyle;
+  /** 进度条档位（默认 official：官方同步）。 */
+  progressBarStyle: ProgressBarStyle;
   /** 智能时段配置（非法字段已逐项回落默认）。 */
   smartWindow: SmartWindowConfig;
   /** 提示字符上限（allowLong=false 时恒等于 1000）。 */
@@ -73,6 +80,7 @@ const FALLBACK: ResolvedSchedulerSettings = {
   showButton: true,
   buttonPlacement: DEFAULT_BUTTON_PLACEMENT,
   bubbleMarker: 'left',
+  progressBarStyle: DEFAULT_PROGRESS_BAR_STYLE,
   smartWindow: sanitizeSmartWindowConfig(undefined),
   promptLimits: FALLBACK_PROMPT,
 };
@@ -97,6 +105,7 @@ function resolveFromSnapshot(snap: SchedulerSettingsSnapshot): ResolvedScheduler
       showButton: true,
       buttonPlacement: DEFAULT_BUTTON_PLACEMENT,
       bubbleMarker: 'left',
+      progressBarStyle: DEFAULT_PROGRESS_BAR_STYLE,
       smartWindow: FALLBACK.smartWindow,
       promptLimits: FALLBACK_PROMPT,
     };
@@ -108,6 +117,7 @@ function resolveFromSnapshot(snap: SchedulerSettingsSnapshot): ResolvedScheduler
     showButton: value['showButton'] !== false,
     buttonPlacement: resolveButtonPlacement(snap),
     bubbleMarker: resolveBubbleMarker(snap),
+    progressBarStyle: resolveProgressBarStyle(snap),
     smartWindow: sanitizeSmartWindowConfig(
       value as Partial<Record<keyof SmartWindowConfig, unknown>>,
     ),

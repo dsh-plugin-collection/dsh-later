@@ -68,6 +68,8 @@ export interface SchedulerSettings {
   clockIconStyle?: 'auto' | 'modern' | 'classic';
   /** 定时消息气泡标记档位（issue #112）。 */
   bubbleMarker?: 'off' | 'left' | 'meta' | 'hover';
+  /** 进度条风格：`official` = 官方同步（默认），`classic` = 原外观。 */
+  progressBarStyle?: 'official' | 'classic';
   /** 侧栏 presence 档位（issue #193）：关掉后侧栏 badge 与悬停卡状态行都不再出现。 */
   presence?: 'sidebar-and-hover' | 'off';
   /** 高级语法（Beta）：多次写法开关，默认开。 */
@@ -100,7 +102,7 @@ type FieldDef =
       readonly requiresEnabled?: 'allowLongPrompts';
     }
   | { readonly kind: 'time'; readonly key: 'workStart' | 'workEnd' | 'lunchStart' | 'lunchEnd' | 'eveningEnd'; readonly labelKey: string; readonly hintKey?: string }
-  | { readonly kind: 'enum'; readonly key: 'steerDelivery' | 'onUnconfirmed' | 'clockIconStyle' | 'bubbleMarker' | 'presence' | 'buttonPlacement'; readonly labelKey: string; readonly hintKey?: string; readonly options: readonly string[]; readonly defaultValue: string };
+  | { readonly kind: 'enum'; readonly key: 'steerDelivery' | 'onUnconfirmed' | 'clockIconStyle' | 'bubbleMarker' | 'presence' | 'buttonPlacement' | 'progressBarStyle'; readonly labelKey: string; readonly hintKey?: string; readonly options: readonly string[]; readonly defaultValue: string };
 
 
 /**
@@ -145,8 +147,8 @@ const SECTIONS: readonly SectionDef[] = [
     /**
      * 外观段：**默认折叠**。
      *
-     * 这 6 个字段全是「调一次就不再管」的视觉偏好（按钮显隐与位置、徽标、图标风格、
-     * 气泡标记、侧栏状态）。常开时设置页首屏被它们占满，「容量限制」与「时间设置」
+     * 这 7 个字段全是「调一次就不再管」的视觉偏好（按钮显隐与位置、徽标、图标风格、
+     * 气泡标记、进度条风格、侧栏状态）。常开时设置页首屏被它们占满，「容量限制」与「时间设置」
      * 这些真正会反复调的东西被挤到下面——这正是 `dsh-suggest-ghost` 把它的外观段
      * 默认折叠的同一个理由（见其 `settings-card.tsx` 的 `appearanceOpen` 注释）。
      *
@@ -204,6 +206,23 @@ const SECTIONS: readonly SectionDef[] = [
         hintKey: 'bubbleMarkerHint',
         options: ['left', 'meta', 'hover', 'off'],
         defaultValue: 'left',
+      },
+      {
+        /**
+         * 进度条风格（官方同步 / 原外观）。
+         *
+         * 默认 `official`：与宿主官方 `Progress` 同款轨道（8px 高、8px 圆角、
+         * `.5px` 描边、`bg-layer-1` 轨道底、非暂停流光）。`classic` 是原外观
+         * （6px 胶囊 + `corner-shape: round` + `interactive-bg-hover`）。
+         * 切换即时生效：`ScheduleDock` 订阅同一条设置轨道，根元素挂
+         * `data-bar-style`，CSS 只靠它选档。
+         */
+        kind: 'enum',
+        key: 'progressBarStyle',
+        labelKey: 'progressBarStyleLabel',
+        hintKey: 'progressBarStyleHint',
+        options: ['official', 'classic'],
+        defaultValue: 'official',
       },
       {
         /**

@@ -129,6 +129,7 @@ dsh-later/
 │   │   │   ├── src/client/components/ScheduleDock.tsx     # 折叠 dock 条：行内编辑 / 暂停恢复 / 删除 / 插话
 │   │   │   ├── src/client/dock-stack.ts                   # 栈内位置探测：兼容 0.3.0 data-slot-item 包装层，跳过空包装与崩溃锚点
 │   │   │   ├── src/client/bar-geometry.ts                 # 进度条窗口与比例，活动期与冻结期同一基准
+│   │   │   ├── src/client/bar-style.ts                    # 进度条风格（官方同步 / 原效果）的设置解析（纯逻辑）
 │   │   │   ├── src/client/useCountdown.ts                 # 间隔重渲染 hook（倒计时与紧急度共用）
 │   │   │   ├── src/client/rel-phrases.ts                  # 客户端字典 → formatRelative 所需措辞面的映射
 │   │   │   └── src/client/attachment-failure.ts           # 附件读取失败分类（宿主拒绝 ≠ 真损坏）

@@ -13,6 +13,7 @@ export interface SchedulerSettings {
     readonly confirmDelivery: boolean;
     readonly onUnconfirmed: UserScheduleOnUnconfirmed;
     readonly clockIconStyle: 'auto' | 'modern' | 'classic';
+    readonly progressBarStyle: 'official' | 'classic';
     readonly advancedSyntax: boolean;
 }
 export type UserScheduleSteerDelivery = 'followup' | 'steer';
