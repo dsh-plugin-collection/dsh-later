@@ -869,6 +869,21 @@ if (MODE === 'dsh') {
           `两边应当说的是同一批事，检查英文半有没有漏条。`,
       );
     }
+    // 密度对等：中文半被 shortLine 压成只剩标题，英文半原样搬 ——
+    // 英文写成整段论证时正文就是「中文短条 + 英文墙」（group-status 0.6.0 实测）。
+    const cnChars = orderedTypes.reduce(
+      (n, t) => n + (groups.get(t) ?? []).reduce((m, l) => m + shortLine(l).length, 0), 0,
+    );
+    const enChars = english
+      .split('\n')
+      .filter((l) => /^-\s/.test(l) && !/^-\s+\*\*\[@/.test(l))
+      .reduce((n, l) => n + l.length, 0);
+    if (cnChars > 0 && enChars > cnChars * 4 && enChars > 400) {
+      console.error(
+        `⚠ 中英密度失衡：中文 ${cnChars} 字符 / 英文 ${enChars} 字符（>4x）—— ` +
+          `中文半会被压成只剩标题，英文半原样搬；英文每条请写「一句标题 + 至多一个短说明」。`,
+      );
+    }
     block.push(`<h3 id="${enId}">English</h3>`, '', english, '');
   }
 
