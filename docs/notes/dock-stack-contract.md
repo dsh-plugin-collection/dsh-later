@@ -1,13 +1,14 @@
 # dock 栈位置契约：把「借邻居私有钩子」换成「读自己的位置」
 
-> 状态：**待实现**。配套 [设计决策 §8](../design-decisions.md) 与 [dock-alignment.md](dock-alignment.md) §5 G3。
+> 状态：**已实现，0.3.0 条目包装层适配见 §2/§4**。配套 [设计决策 §8](../design-decisions.md) 与 [dock-alignment.md](dock-alignment.md) §5 G3。
 > 上游诉求（宿主提供 dock 栈契约）另跟踪 **#43**；本文件是**本仓这一半**——不等宿主就能落地的部分。
 
 ## §0 一句话
 
 #41 的管子接缝靠 `[data-queue-dock] + .ss-dock-root` 实现，那是**宿主 QueueDock 的私有属性**。
-本文件把它换成一条与邻居身份无关的判据：**我在 dock 栈里排第几**。选择器只依赖
-`[data-slot]`（渲染器给每个插槽出口的公开标记）与我们自己的 `.ss-dock-root`。
+本文件把它换成一条与邻居身份无关的判据：**我的可见邻居是什么几何**。选择器只依赖
+`[data-slot]`（渲染器给每个插槽出口的公开标记）、我们自己的 `.ss-dock-root`，以及组件运行时
+探测后落在根上的两个类 `.ss-dock-attach-above` / `.ss-dock-has-below`。
 
 ## §1 为什么「位置」比「邻居是谁」对
 
@@ -26,11 +27,22 @@
    多一条 dock，前提就悄悄翻转。这不是补一个特例能收口的，是缺一个「栈内位置」的表达；#43 向宿主所要的
    正是它，本文件先把**我们能自己表达的那一半**做掉。
 
-位置判据在浏览器里是免费的：渲染器把 `list` 型插槽的每个条目**直接**渲染成
-`[data-slot="<插槽名>"]` 锚点的兄弟子元素（`display:contents`，见
-`@deepseek-ai/dsh-client-ui-renderer` 的 `SlotOutlet` / `renderOutletContent`），
-条目组件自己不额外包一层 DOM —— 我们的 dock 根正是 `.ss-dock-root`（`ScheduleDock.tsx` 里唯一一处
-`className="ss-dock-root"`，`tests/dock-tube-seam.test.mjs` 已有断言守着这条）。
+**判据怎么算**（`src/client/dock-stack.ts`，组件 ref callback 调用）：从 `.ss-dock-root` 向上找
+`[data-slot="conversation.input.dock"]` 锚点，取锚点下包含自己的那一格 entry，然后：
+
+- 向前找最近的**可见**条目，把 `display:contents` 的包装层一路展开到真正产生布局盒的渲染根，
+  该根 `margin-bottom < 0` ⇒ `attachesAbove = true`（宿主的 attach 式定义就是负边距）；
+- 向后找最近的可见条目 ⇒ `hasBelow = true`（不是栈底，A 规则收回负边距）；
+- 空包装层、`display:none`、零尺寸节点与渲染崩掉留下的 `[data-slot-error]` 空锚点**都不算可见 dock**；
+- 探测不到锚点或没有可见邻居 ⇒ 两个结论都是 `false`（fail-open）。
+
+**0.2.x 与 0.3.0 的 DOM 形状差异**：0.2.x 的渲染器把 `list` 型插槽的每个条目**直接**渲染成
+`[data-slot="<插槽名>"]` 锚点的兄弟子元素（`display:contents`）；0.3.0 起每个条目外面多了一层
+`<div data-plugin=… data-slot-item="" style="display:contents">`。所以旧写法
+`[data-slot] > .ss-dock-root:not(:first-child)` 与 `node.previousElementSibling` 在 0.3.0 上
+**双双静默失效**（直接子代不再是 dock 根；前一个兄弟是空壳包装层、margin 恒为 0）。现在选择器
+改用后代组合，位置结论落到 class 上，两代 DOM 都命中。`ScheduleDock.tsx` 里 `.ss-dock-root` 唯一一处，
+`tests/dock-tube-seam.test.ts` 有断言守着。
 
 ## §2 钉死的选择器（实现与测试都以此为准，不许各自再发明一遍）
 
@@ -39,20 +51,23 @@
 
 ```css
 /* A. 不是栈底 → 不再占「贴 composer」那个位置（负下边距收回 0） */
-[data-slot="conversation.input.dock"] > .ss-dock-root:not(:last-child) { margin-bottom: 0; }
+[data-slot="conversation.input.dock"] .ss-dock-root.ss-dock-has-below { margin-bottom: 0; }
 
-/* B. 上面还有兄弟 → 本段是管子的下段：顶边直角 + 无顶描边 */
-[data-slot="conversation.input.dock"] > .ss-dock-root:not(:first-child) .ss-dock-body { border-radius: 0; }
-[data-slot="conversation.input.dock"] > .ss-dock-root:not(:first-child) .ss-dock-body::after { border-top: none; }
+/* B. 上方最近可见条目是 attach 式 → 本段是管子的下段：顶边直角 + 无顶描边 */
+[data-slot="conversation.input.dock"] .ss-dock-root.ss-dock-attach-above .ss-dock-body { border-radius: 0; }
+[data-slot="conversation.input.dock"] .ss-dock-root.ss-dock-attach-above .ss-dock-body::after { border-top: none; }
 ```
 
-**A 与 B 不争优先级**（写下来免得后人以为次序是载荷）：A 的特指度是 (0,3,0)、B 是 (0,4,0)
-（B 走 `::after` 的那一支是 (0,4,1)，对应基础规则 `.ss-dock-body::after` 的 (0,1,1)），
-而且两者命中**不同元素的不同声明**（A 打 `.ss-dock-root` 的 `margin-bottom`，B 打 `.ss-dock-body`
-的 `border-radius` / `::after` 的 `border-top`）。真正让它们盖过基础规则的是特指度——基础规则
-`.ss-dock-root{…}` / `.ss-dock-body{…}` 只有 (0,1,0)——**不是源码次序**。所以次序只是为了读起来
-按「先说让位、再说接缝」的因果，挪动它不会改变渲染结果；写测试的人如果要保留一条「源序」断言，
-必须先说清它在防什么，防不住就别留（见 §3 判据 3 的备注）。
+**为什么是两个类而不是 `:first-child` / `:last-child`**：#250 之后 B 的判据是「上方那条**确实是
+attach 式**」（负边距），不是「上方有兄弟」；0.3.0 之后连「兄弟位」也不能直接数（每个条目都有包装层）。
+`dock-stack.ts` 运行时算出的两个布尔值落在根节点的 class 上，选择器只负责按类命中。A 与 B **不争优先级**
+（写下来免得后人以为次序是载荷）：A 的特指度是 (0,3,0)、B 是 (0,4,0)（B 走 `::after` 的那一支是
+(0,4,1)，对应基础规则 `.ss-dock-body::after` 的 (0,1,1)），而且两者命中**不同元素的不同声明**
+（A 打 `.ss-dock-root` 的 `margin-bottom`，B 打 `.ss-dock-body` 的 `border-radius` / `::after` 的
+`border-top`）。真正让它们盖过基础规则的是特指度——基础规则 `.ss-dock-root{…}` / `.ss-dock-body{…}`
+只有 (0,1,0)——**不是源码次序**。所以次序只是为了读起来按「先说让位、再说接缝」的因果，挪动它不会
+改变渲染结果；写测试的人如果要保留一条「源序」断言，必须先说清它在防什么，防不住就别留
+（见 §3 判据 3 的备注）。
 
 三条就够，**不要**再加「非末位时闭合底边」一类规则：底边开口是基础态（`::after` 无 bottom 边），
 它同时正确于「贴 composer」与「下面还有一段管子」两种情形——下一段自己的顶边规则负责那个接缝。
@@ -61,29 +76,32 @@
 
 ### 与 #41 现物的一致性（回归基线）
 
-| 现场 | #41（借钩子） | 本方案（读位置） |
+| 现场 | #41（借钩子） | 本方案（读可见邻居的几何） |
 |---|---|---|
-| 只有我们一条 dock | `:first-child` 成立、两条规则都不命中 → 观感不变 | 同：`:first-child` 且 `:last-child` → 两条都不命中 → **逐像素不变** |
-| 队列条在上、我们在下 | 命中 `[data-queue-dock] + …` → 顶直角、无顶描边 | 命中 `:not(:first-child)` → 同上，**逐像素不变** |
-| 上面是 goal / todo / 第三方 dock | **不命中**（邻居身份不对）→ 圆角顶，接缝错 | 命中 → 正确 |
-| 我们不在末位（将来 order>30 的插件） | 无此概念（我们仍占着负边距） | A 命中 → 让出栈底位 |
-| 上面那条渲染崩了（宿主插 `[data-slot-error]` 空锚点） | 不命中 → 圆角顶 | `:not(:first-child)` 命中 → 顶方角，而上方无实际内容 → **已知降级**，见 §4 |
+| 只有我们一条 dock | `:first-child` 成立、两条规则都不命中 → 观感不变 | 无可见上/下邻居 → 两个类都不挂 → **逐像素不变** |
+| 队列条在上、我们在下 | 命中 `[data-queue-dock] + …` → 顶直角、无顶描边 | 上邻居 -9px ⇒ `attach-above` 命中 → 同上，**逐像素不变** |
+| 上面是 goal / todo 浮卡（margin 0） | **不命中** → 圆角顶 | 上邻居 margin 0 ⇒ 不成管 → 圆角顶（不会被硬接成半根管子） |
+| 上面是第三方 attach 式 dock（负边距） | **不命中**（邻居身份不对）→ 圆角顶，接缝错 | 上邻居 -9px ⇒ 命中 → 正确成管 |
+| 我们不在末位（下面还有可见 dock） | 无此概念（我们仍占着负边距） | 下邻居可见 ⇒ A 命中 → 让出栈底位 |
+| 下面只有空包装层（组件返回 null） | 无此概念 | 空包装层不算可见 dock ⇒ 仍贴 composer（与旧直接子元素结构里「没有元素」等价） |
+| 上面那条渲染崩了（宿主的 `[data-slot-error]` 空锚点） | 不命中 → 圆角顶 | 空锚点被跳过、再往上没有可见 dock ⇒ 不成管 → 圆角顶（不再出现上方空无一物的方角顶） |
 
-**fail-open 方向**：任何一条新选择器在真实宿主里永不命中（例如出口结构与我们理解的不一致），
-结果就是回到 #41 之前的观感（接缝多一条描边），**不会更糟**。这是刻意的：改动不能让常见路径依赖
-「选择器必须命中」，所以基础态仍是 attach（末位态），只有明确不是末位时才让位。
+**fail-open 方向**：探测不到锚点、没有可见邻居或解析不出数时结论都是 `false`，结果就是回到基础态
+（圆角顶 + 贴 composer 的 `-9px`），只可能接缝多一条描边，**不会更糟**。基础态仍是末位 attach，
+只有明确探测到 attach 式上邻 / 可见下邻时才改变。
 
 ## §3 验收（每条都要有可跑的判据，不接受「看着没问题」）
 
 | # | 判据 | 落在哪 |
 |---|---|---|
-| 1 | `styles.ts` 里不再出现 `data-queue-dock`；三条新规则**逐字**出现且次序为 A→B（这条次序只是**文本锁**，防有人改写规则文本；按 §2 它**不承载优先级**，别读成「次序错了就渲染错」） | `tests/dock-tube-seam.test.mjs` 静态断言 |
+| 1 | `styles.ts` 里不再出现 `data-queue-dock`；三条新规则**逐字**出现且次序为 A→B（这条次序只是**文本锁**，防有人改写规则文本；按 §2 它**不承载优先级**，别读成「次序错了就渲染错」） | `tests/dock-tube-seam.test.ts` 静态断言 |
 | 2 | 反面自证：把 `data-queue-dock` 塞回去，判据 1 必须变红（防永真） | 同上（内存内改文本再跑，同 `client-class-guard` 的手法） |
 | 3 | demo `docs/dock-stacking-demo.html` 的 B3 段选择器与 `styles.ts` 同源（剥掉 `.scheme[data-scheme=…]` 前缀后逐字相同），且声明体含同一条声明 | 同文件的 demo 同源判据（扩到 B3） |
-| 4 | demo 四种现场（独存 / 上方队列 / 上方非队列 dock / 上方崩溃空锚点）各有截图与像素结论 | demo 页 + `tests/seam-pixel-criteria.test.mjs` 既有口径；结果写进本文件 §6 |
-| 5 | 真机结构前提：`.ss-dock-root` 确实是 `[data-slot="conversation.input.dock"]` 的**直接子元素**，且其 `display` 为 `contents` | 隔离实例 + 独立 headless 浏览器，结论写进 §6。**工具不在本仓**：`devkit/` 是本工作区的兄弟目录（`../devkit/instance.mjs`），不随插件发布——没有它的人只能把这条判据交给维护者采集 |
-| 6 | 真机观感零变化：单独存在时改前/改后截图逐像素相同（这是**唯一**不能靠静态断言保证的一条） | 同上 |
-| 7 | `npm run typecheck` + `npm run build` + `npm test` 全绿；`lib/client.js` 随提交更新 | CI / 本地 |
+| 4 | demo 五种现场（独存 / 上方队列 / 上方非队列 attach dock / 上方崩溃空锚点 / 我们不在末位）各有截图与像素结论 | demo 页 + `tests/seam-pixel-criteria.test.ts` 既有口径；结果写进本文件 §6 |
+| 5 | 真机结构前提：`.ss-dock-root` 在 `[data-slot="conversation.input.dock"]` 锚点下——0.2.x 为直接子元素，0.3.0 位于 `data-slot-item`（`display:contents`）包装层内，且锚点为 `contents` | 隔离实例 + 独立 headless 浏览器，结论写进 §6。**工具不在本仓**：`devkit/` 是本工作区的兄弟目录（`../devkit/instance.mjs`），不随插件发布——没有它的人只能把这条判据交给维护者采集 |
+| 6 | 两代 DOM 形状的探测正确性：0.3.0 包装层下 attach 上邻 / 空包装层 / `[data-slot-error]` / 浮卡 / 旧直接子元素结构 | `tests/dock-stack.test.ts`（真实转译 `src/client/dock-stack.ts` 跑假 DOM） |
+| 7 | 真机观感零变化：单独存在时改前/改后截图逐像素相同；0.3.0 上队列在上与 composer 接缝复验 | 隔离实例 / live 实例量 computed 与截图；结论写进 §6 |
+| 8 | `npm run typecheck` + `npm run build` + `npm test` 全绿；`lib/client.js` 随提交更新 | CI / 本地 |
 
 ### §3 附注：判据落在 src 还是 lib（踩过一次，写死口径）
 
@@ -97,22 +115,26 @@
 
 ## §4 已知边界（写清楚，不留「以后再补」）
 
-- **崩溃锚点会占一个兄弟位**：上方某条 dock 抛错时，渲染器在同一父节点下留一个
-  `[data-slot-error]` 空 div，于是我们 `:not(:first-child)` 成立而上方并无可见内容 → 顶边画成方角。
-  这是**已经在降级**的场景（少一条 dock）里的次级观感问题，本文件不为此引入 `:nth-child(… of …)`
-  之类的脆弱写法；demo 第 4 变体把它量化，若实测刺眼，后续用「上方兄弟是否有可见尺寸」的
-  单独选择器再收（需要宿主提供语义 → #43 的 a 方案）。
+- **条目包装层是 0.3.0 的形状，0.2.x 没有**：探测同时接受两代——从锚点找包含自己的直接子条目，
+  `display:contents` 的节点向下递归展开；若宿主再改出口结构（例如把锚点改成非 contents、或在条目与
+  锚点之间再插一层非 contents 的包装），探测会退回 fail-open。升级复查（dock-alignment.md §8 第 10 项）
+  需重新量一次真实 DOM。
+- **「可见」的判据是几何**：`display:none`、零尺寸节点、空 `data-slot-item` 包装层、
+  `[data-slot-error]` 空锚点都跳过。若将来某条合法 dock 自身不产生盒子（例如 `display:contents`
+  且唯一子元素是零尺寸），它也会被当成不可见；这与「上面没有可见内容就不该成管」一致。
 - **仍然依赖 `[data-slot]` 这一手**：比私有属性公开得多（它是渲染器给**所有**插槽的通用锚点，
-  不是某一家 dock 的身份牌），但终归是 DOM 结构耦合。真正的收口在宿主侧：#43 的 a
-  （`data-dock-attach="first|mid|last"`）或 b（共享壳公共导出）。**a 单独落地不解决壳复用**——
-  几何仍四方各抄一遍，#28–#32 那类「人工追平」不会消失；所以本仓把 a 视为止血、b 视为收口。
+  不是某一家 dock 的身份牌），但终归是 DOM 结构耦合 + 对 `data-slot-item` / `display:contents`
+  的形态判断。真正的收口在宿主侧：#43 的 a（`data-dock-attach="first|mid|last"`）或 b（共享壳公共导出）。
+  **a 单独落地不解决壳复用**——几何仍四方各抄一遍，#28–#32 那类「人工追平」不会消失；
+  所以本仓把 a 视为止血、b 视为收口。
 - **不做**：不给「我们不在末位」发明闭合底边规则（§2 已述理由）；不改 `order: 30`；不动宿主。
 
 ## §5 退出路径
 
-宿主若落地 #43 的 a：本文件三条选择器的 `:first-child` / `:last-child` 换成
-`[data-dock-attach="…"]`，`#42` 的升级复查项从「`[data-queue-dock]` 还在不在」改成
-「attach 标记值与 order 是否一致」；若长期不做，本方案就是**最终形态**（它已不再依赖任何邻居身份）。
+宿主若落地 #43 的 a：本文件三条选择器的 `.ss-dock-attach-above` / `.ss-dock-has-below` 换成
+`[data-dock-attach="…"]`，`dock-stack.ts` 的探测整体可删；`#42` 的升级复查项从「`[data-queue-dock]`
+还在不在」改成「attach 标记值与 order 是否一致」；若长期不做，本方案就是**最终形态**
+（它已不再依赖任何邻居身份，只需读可见邻条的负边距事实）。
 
 ## §6 实测结论（实现后填，逐条对应 §3）
 
@@ -203,17 +225,17 @@
   **替代证据（CSS 求值实验，非现场观感）**：真机 DOM 里在我们**后面**临时 append 一个空 div →
   改前 `margin-bottom` 仍 `-9px`（旧方案没有这个概念，仍占着栈底位），改后变 `0px`（规则 A 命中）；
   删除后两边都回到 `-9px`、`childElementCount` 回到 1、无残留节点（两份 `*-css-eval.json` 的 `expA`）。
-- **上方 dock 抛错留 `[data-slot-error]` 空锚点（§4 的已知降级）：未能用真实崩溃构造**（要让宿主某条 dock 抛错
-  得改宿主或注入故障装置，超出本仓范围）。
-  **替代证据（CSS 求值实验，非现场观感）**：真机 DOM 里在我们前面插一个 `div[data-slot-error]`（无尺寸无内容）→
-  改后 `border-radius` 变 `0px`、`::after border-top` 变 `0px none`，即 §4 预测的「顶边画成方角而上方无可见内容」
-  在真机样式表上量化成立；改前不命中（仍 `16px` / `1px solid`）。删除后复原（`expB`）。
+- **上方 dock 抛错留 `[data-slot-error]` 空锚点**：仍未能用真实崩溃构造（要让宿主某条 dock 抛错得改宿主或注入故障装置，
+  超出本仓范围）。**0.3.0 适配后的判据**：`dock-stack.ts` 跳过 `[data-slot-error]` 与空包装层，只按可见条目算几何，
+  故这一档的应然从旧版的「round → square（已降级）」改为「round → round」（上方无可见内容就不成管）；
+  假 DOM 证据见 `tests/dock-stack.test.ts`（`[data-slot-error]` 被跳过 → `attachesAbove=false`），demo 现场④
+  的像素对照（round → round、AE=0）见下一节。`scripts/seam-check/capture-b3-scenes.mjs` 已按新应然采集。
 - **实验卫生要求**：插假兄弟只用于测 CSS 命中，测完必须删除并回读一次干净探针确认复原。
   脚本已把 `restored` 与 `childCountRestored` 写进 JSON，本轮全部为复原态（`clean.leftoverFake=false`）。
 
 ### 判据 4：demo 页 B2 ↔ B3 成对像素对照（**demo 采集、DPR=1、非真机现场**）
 
-**这一节不是真机结论**（真机见上面判据 5 与 6 那两节，deviceScaleFactor 2 的隔离实例）。它回答的是另一件事：**同一份 DOM 形状下，两套判据各自画出什么**。每档成对采集：左半套 #41 的 B2（`[data-queue-dock] + .ss-dock-root` 那两条），右半套本文件 §2 的三条；两半 DOM 逐字符相同（每档 `shape.anchorDataSlot` 都是 `"conversation.input.dock"`、`shape.anchorDisplay` 都是 `"contents"`，即锚点把各条目包成兄弟），**差别只在套哪份规则 → 任何像素差都只能来自判据本身**。
+**这一节不是真机结论**（真机见上面判据 5 与 6 那两节，deviceScaleFactor 2 的隔离实例）。它回答的是另一件事：**同一份 DOM 形状下，两套判据各自画出什么**。每档成对采集：左半套 #41 的 B2（`[data-queue-dock] + .ss-dock-root` 那两条，0.2.x 直接子元素历史形状），右半套本文件 §2 的三条且条目带 0.3.0 的 `data-slot-item` 包装层；右半的 `.ss-dock-attach-above` / `.ss-dock-has-below` 按现场实然写死（与 `dock-stack.ts` 探测结果一一对应）。**0.3.0 适配后（2026-12-16）重跑 `capture-b3-scenes.ts`**：现场①②③⑤的顶边观感、判据真值与像素 AE 与上表一致（② 0、③ 726 顶边带、⑤ 1845 只落底边 5 行）；现场④从旧的「round → square（已知降级）」改成「round → round、AE=0」，因为空锚点不再算可见 dock。
 
 | 项 | 值 |
 |---|---|
@@ -228,7 +250,7 @@
 | ① | 独存：`siblingCount=1`、`isFirst=isLast=true` | 全 false | `16px 1px solid` → 同 | **0**/28796（0 行）；stack 0/66930 | 新旧判据在这格都不命中 → 逐像素相同，即 §3 判据 6「单条观感零变化」的 demo 侧（那一格真机也测了，见上） |
 | ② | 上方 = 宿主队列条：`prevSibling=data-queue-dock`、`isFirst=false` | 嗅探 true、位置 true | square → square（两边 `overlap=3`、`margin-bottom:-9px`） | **0**/74494；stack 0/117300；两边接缝判据 1 都 PASS（`worstSpanPct` 均 0.2%） | 与 #41 **等价**：换判据没把已经修好的那一格改坏 |
 | ③ | 上方 = 非队列的别的 dock：`prevSibling=data-other-dock` | 嗅探 **false**、位置 **true** | **round → square** | **726**/51958（差异行 39..54，全在顶边带；stack 726/92460） | **整套改动的理由**：同一现场 B2 的接缝带是 **95.8%** 满宽横线（判据 1 FAIL），B3 是 0.2%（PASS）。§1 理由②「邻居身份对了、位置也可能错」的像素证据 |
-| ④ | 上方 = 崩溃空锚点：`prevSibling=data-slot-error`、`errorAnchorHeight=0` | 位置 true | **round → square** | **778**/28796（差异行 2..17；stack 778/66930） | §4 的**已知降级**量化到像素、不藏：上方没有任何可见内容，顶边仍画方角 |
+| ④ | 上方 = 崩溃空锚点：`prevSibling=data-slot-error`、`errorAnchorHeight=0` | 嗅探 false、位置 false | **round → round** | **0**/28796；stack 0/66930 | 空白锚点不算可见 dock（`dock-stack.ts` 跳过 `[data-slot-error]`）：两半都保持圆角顶，不再出现「上方空无一物的方角顶」（旧判据的已知降级已消除） |
 | ⑤ | 我们不在栈底：`nextSibling=data-other-dock`、`isLast=false` | 非末位 **true** | `16px 1px solid` → **同**（顶边零差异） | **1845**/28796，差异只在最后 5 行（41..45）；stack 半区**不可比**（高 129.5 → 138.5，差 9px） | 规则 A 唯一的可见覆盖：`margin-bottom: -9px → 0px`。stack 那 9px 高度差正是 A 让出来的，所以这档只能比 tube |
 
 **⑤ 的判据是实测校正过的**（值得记，因为"判据写错了"和"实现错了"长得一模一样）：原判据写「顶边带应相同」，第一次跑出 AE=1845，看着像实现失败；查差异行才确认顶边带确实是 0，1845 全落在底边 5 行 —— B2 的 `-9px` 让下段压回我们底边 3px，B3 让出栈底位后不再叠，那是**预期的底边差异**。判据遂改成「差异只许在底边带」，其余行仍必须为 0。
@@ -240,3 +262,35 @@
 3. **clip 用视口坐标，别再减一次 `scrollY`**：`getBoundingClientRect()` 已经是视口坐标，多减一次会把裁框推出视口，截出 2px 高的空条，而「逐像素相同」对一张空图返回成功 —— 典型假绿。脚本头注释第 28–30 行记着这条，全程用 rect 原值。
 
 **像素 AE 不进 CI**：CI 是 node:22 容器、没有浏览器，`tests/dock-tube-seam.test.mjs` 只守结构判据（同源 + 形状 + 五现场存在），AE 这一段靠上面的手工脚本。本节的数字是 **demo 页证据**，与真机那两节互补而非互证：真机构造不出的 ④⑤ 两档（见上节「未能构造的现场」）在这里有像素对照；反过来，demo 的 ② 档不能当成"真机也验过了"。
+
+### 0.3.0 适配实测（2026-12-16，live 0.3.0-rc.2 与隔离实例）
+
+**背景**：0.3.0-rc.1 起渲染器给 list 插槽每个条目加了
+`<div data-plugin=… data-slot-item="" style="display:contents">` 包装层；live 0.3.0-rc.2 的
+`[data-slot="conversation.input.dock"]` 直接子元素是 6 个 `data-slot-item` 包装（conversation(todo) →
+goal → timeline → conversation(queue) → dsh-later → dsh-cost-meter），无会话时 6 个包装全为空。
+旧实现的两处前提同时失效：`> .ss-dock-root` 直接子代选择器不命中；`previousElementSibling`
+读到的是空壳包装层（margin 0），`attachesAbove` 恒为 false。
+
+**隔离实例**（`scripts/ui-matrix/instance.ts` create/startWeb，0.3.0-rc.2，DSH_HOME 独立，端口 3311）：
+发 `/later +30m` 造出提醒 dock 后实测：
+
+| 现场 | root class | root `margin-bottom` | body 顶圆角 | `::after` 顶描边 |
+|---|---|---|---|---|
+| 独存（锚点下 4 个包装，我们排第 4） | `ss-dock-root` | `-9px` | `16px` | `1px solid` |
+| 上方插入可见 attach 式包装条目（`height:40px; margin-bottom:-9px`，`data-slot-item`） | `ss-dock-root ss-dock-attach-above` | `-9px` | `0px` | `0px none` |
+| 移除上邻后复原 | `ss-dock-root` | `-9px` | `16px` | `1px solid` |
+| 下方插入可见包装条目（`height:20px`） | `ss-dock-root ss-dock-has-below` | `0px` | `16px` | `1px solid` |
+| 移除下邻后复原 | `ss-dock-root` | `-9px` | `16px` | `1px solid` |
+
+- 实测 `.ss-dock-root` 的 `parentElement` 是 `div[data-slot-item][style="display:contents"]`（`data-plugin=dsh-later`）；
+  上方插入的合成条目同样是 `data-slot-item` 包装，`margin-bottom:-9px` 的渲染根在包装内。
+- 探测由 ref callback + 500ms 低频重测驱动，插入/移除后 900ms 内 class 已更新（隔离实例无真实队列，
+  上方 attach 用合成条目验证几何；样式命中与真机走同一套 `dock-stack.ts` + `styles.ts`）。
+- live 0.3.0-rc.2（`127.0.0.1:3080`）页面加载的 `dsh-later/client.js` 里已含 `ss-dock-has-below` /
+  `ss-dock-attach-above`；当前无会话时 6 个包装均为空，`.ss-dock-root` 不在 DOM 中（与「空列表不渲染」一致）。
+
+**回归测试**（进 CI，不需要浏览器）：`tests/dock-stack.test.ts` 用假 DOM 覆盖 0.3.0 包装层与 0.2.x
+直接子元素两代形状、空包装层、`display:none` / 零尺寸、`[data-slot-error]` 崩溃空锚点与浮卡；
+`tests/dock-tube-seam.test.ts` 守住契约三条选择器、demo 同源、B3 段 `data-slot-item` 包装形状与变异自证。
+

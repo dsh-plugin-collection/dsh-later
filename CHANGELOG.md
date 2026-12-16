@@ -4,6 +4,12 @@
 
 ## 未发布
 
+- **fix** **DSH 0.3.0 上提醒 dock 与原生队列条之间的接缝恢复无缝**。0.3.0 起渲染器给输入框 dock 插槽的每个条目加了 `data-slot-item`（`display:contents`）包装层，旧的 `> .ss-dock-root` 直接子代选择器与 `previousElementSibling` 探测全部静默失效——原生队列条下沿与提醒 dock 顶边之间重新出现圆角和一条顶描边。现在位置由 `src/client/dock-stack.ts` 在包装层两侧找最近的**可见**条目后算出（跳过空包装层与 `[data-slot-error]` 崩溃空锚点），落到 `.ss-dock-attach-above` / `.ss-dock-has-below` 两个类上；三条接缝规则改为后代选择器，兼容 0.2.x 直接子元素与 0.3.0 包装层。已在 0.3.0-rc.2 隔离实例验证：上方是 attach 式 dock 时顶圆角 0、无顶描边，下方还有 dock 时让出贴 composer 的负边距；单条提醒与旧代观感不变。注意这与功能面无关：底部「插话发送全部排队消息」快捷键仍只作用于原生待发送队列，定时提醒每行仍用自己的插话按钮。
+
+### English
+
+- **fix** **The seam between the reminder dock and the native queue bar is seamless again on DSH 0.3.0.** Since 0.3.0, the renderer wraps every list-slot entry in a `data-slot-item` (`display:contents`) layer, which silently broke both the old `> .ss-dock-root` child combinator and the `previousElementSibling` probe — the rounded top and its border line reappeared between the native queue bar and the reminder dock. Position is now computed by `src/client/dock-stack.ts`: it walks the nearest **visible** entries on both sides of the wrapper, skipping empty wrappers and `[data-slot-error]` crash anchors, and toggles `.ss-dock-attach-above` / `.ss-dock-has-below`; the three seam rules use descendant selectors and work with both the 0.2.x direct-child DOM and the 0.3.0 wrapper DOM. Verified on an isolated 0.3.0-rc.2 instance: with an attach-style dock above, the top radius is 0 and there is no top border; with a dock below, the composer overlap margin is released; a lone reminder is visually unchanged from earlier generations. This is unrelated to functionality: the bottom "steer all queued messages" shortcut still applies only to the native next-turn queue, and each reminder row keeps its own steer button.
+
 ## 1.19.0 — 2026-12-15
 
 - **feat** **dock 里每行进度条现在能逐行播报了**（对应提交 [`1ee2981`](https://github.com/dsh-plugin-collection/dsh-later/commit/1ee2981)）。`aria-label` 逐行唯一，未走完时永不报 100，`aria-valuetext` 带上行内那句人话。旧实现所有行共用同一个「定时提醒」，读屏器连读 N 遍同样的名字；而 `Math.round(0.995*100)` = 100，`ratio < 1` 却表示还在排队。此前 `role="progressbar"` 只有几何锁、没有播报侧判据。

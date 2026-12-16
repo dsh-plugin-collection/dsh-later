@@ -84,6 +84,7 @@ const read = (rel: any) => readFileSync(new URL(`../${rel}`, import.meta.url), '
 
 const styles = read('src/client/styles.ts');
 const component = read('src/client/components/ScheduleDock.tsx');
+const dockStackSource = read('src/client/dock-stack.ts');
 const demoUrl = new URL('../docs/dock-stacking-demo.html', import.meta.url);
 const demoExists = existsSync(demoUrl);
 
@@ -103,16 +104,20 @@ const count = (haystack: any, needle: any) => haystack.split(needle).length - 1;
  */
 /*
  * issue #250：B1/B2 的判据从「上面有兄弟」（`:not(:first-child)`）改成「上面那条**确实是
- * attach 式**」（`.ss-dock-attach-above`）。后者由 `ScheduleDock.tsx` 运行时测上一条的
- * `margin-bottom` 得出：负值 ⇒ attach 式（queue -9px），0 ⇒ 浮卡（goal/todo）。
+ * attach 式**」（`.ss-dock-attach-above`）。后者由 `dock-stack.ts` 运行时测上方最近可见条目的
+ * 渲染根 `margin-bottom` 得出：负值 ⇒ attach 式（queue -9px），0 ⇒ 浮卡（goal/todo）。
  *
- * 只改选择器、不改行为契约：**只有**「上面是 attach 式」时才成管，A 那条（不是栈底就让位）
- * 与位置无关、保持不变。见 `docs/notes/dock-stack-contract.md` §2 与 #250 的实测数据。
+ * 0.3.0 的条目包装层：渲染器给 list 插槽的每个条目包了 `<div data-slot-item
+ * style="display:contents">`，`> .ss-dock-root` 直接子代选择器与 `:first-child`/`:last-child`
+ * 全部静默失效。选择器改用后代组合，位置结论落到 `.ss-dock-has-below`（下方还有可见条目）
+ * 与 `.ss-dock-attach-above` 两个类上，旧代次（直接子元素）与新代次（包装层）都命中。
+ * 只改选择器、不改行为契约：**只有**「上方是 attach 式」时才成管，A 那条（不是栈底就让位）
+ * 与邻居身份无关、保持不变。见 `docs/notes/dock-stack-contract.md` §2。
  */
 const TUBE = [
-  { name: 'A', selector: '[data-slot="conversation.input.dock"] > .ss-dock-root:not(:last-child)', decl: 'margin-bottom: 0;' },
-  { name: 'B1', selector: '[data-slot="conversation.input.dock"] > .ss-dock-root.ss-dock-attach-above .ss-dock-body', decl: 'border-radius: 0;' },
-  { name: 'B2', selector: '[data-slot="conversation.input.dock"] > .ss-dock-root.ss-dock-attach-above .ss-dock-body::after', decl: 'border-top: none;' },
+  { name: 'A', selector: '[data-slot="conversation.input.dock"] .ss-dock-root.ss-dock-has-below', decl: 'margin-bottom: 0;' },
+  { name: 'B1', selector: '[data-slot="conversation.input.dock"] .ss-dock-root.ss-dock-attach-above .ss-dock-body', decl: 'border-radius: 0;' },
+  { name: 'B2', selector: '[data-slot="conversation.input.dock"] .ss-dock-root.ss-dock-attach-above .ss-dock-body::after', decl: 'border-top: none;' },
 ];
 /** 单行规则全文（styles.ts 里每条规则是一个数组元素）。 */
 const tubeRule = (t: any) => `${t.selector} { ${t.decl} }`;
@@ -327,8 +332,8 @@ test('选择器目标仍在：ScheduleDock 根节点挂 ss-dock-root（#42 §1 �
     1,
     'ScheduleDock.tsx 的 dock 根不再是唯一一处挂着 ss-dock-root 的元素：' +
       '契约三条规则以 .ss-dock-root 为锚，类名一改就永不命中，接缝双缘重影复发（且 CSS 侧一切照旧，最难查）。' +
-      '另一头的前提（.ss-dock-root 必须是 [data-slot] 锚点的直接子元素）在真实宿主里，静态断言管不到，' +
-      '由 #42 §3 判据 5 的隔离实例实测兜（见设计文档 §6）',
+      '另一头的前提（.ss-dock-root 在 [data-slot] 锚点下是直接子元素或位于 data-slot-item 包装层内）在真实宿主里，' +
+      '静态断言管不到，由 #42 §3 判据 5 的隔离实例实测兜（见设计文档 §6）',
   );
 });
 
@@ -384,7 +389,7 @@ const assertOnlyContractFlattens = (source: any) => {
     flattenersOf(source),
     [tubeRule(TUBE[0])],
     '把 .ss-dock-root 下边距收回 0 的规则，与 §2 A 逐字的那一条对不上（actual 见上）。' +
-      '契约只允许「不是栈底（:not(:last-child))」让位；任何别的形态 —— 无前缀、`:last-child` 反向、' +
+      '契约只允许「不是栈底（.ss-dock-has-below）」让位；任何别的形态 —— 无前缀、`:last-child` 反向、' +
       '改成 margin 简写 —— 都会把 attach 态那 3px 消缝重叠弄丢（' + OVERLAP + '），' +
       '接缝亮线回来，而那正是初稿 B 被否决的死法（#41 选型过程第一条 ❌）',
   );
@@ -518,6 +523,28 @@ test(
     };
     const hasSection = (impl: any, scene: any) => sectionBody(impl, scene) !== null;
 
+
+    /*
+     * 0.3.0 的形状：list 插槽的每个条目外面多一层
+     * `<div data-slot-item style="display:contents">`。B3 段必须照这个形状搭，
+     * 否则「选择器穿过包装层、探测透过包装层找邻居」这件事根本没被验到。
+     * B2 段保留 #41 的直接子元素写法作为 0.2.x 历史基线。
+     */
+    for (const scene of ['1', '2', '3', '4', '5']) {
+      const body = sectionBody('B3', scene);
+      if (body === null) continue;
+      const markerRe = /<div\b[^>]*\b(?:data-ss-dock|data-queue-dock|data-other-dock|data-slot-error)\b[^>]*>/g;
+      const markers = [...body.matchAll(markerRe)];
+      const wrappers = [...body.matchAll(/<div data-slot-item style="display:contents">/g)];
+      need(`现场 ${scene} 的 B3 段有 0.3.0 条目包装层（data-slot-item × ${markers.length}）`,
+        markers.length > 0 && wrappers.length === markers.length);
+      need(`现场 ${scene} 的 B3 段每个条目都被 data-slot-item 直接包住`,
+        markers.every((m) => {
+          const before = body.slice(Math.max(0, (m.index ?? 0) - 60), m.index ?? 0);
+          return /<div data-slot-item style="display:contents">\s*$/.test(before);
+        }));
+    }
+
     // 四个现场，每个都要 B2（历史判据）与 B3（现行契约）同框，否则「肉眼可比」不成立。
     for (const scene of ['1', '2', '3', '4']) {
       need(`现场 ${scene} 的 B2 对照段`, hasSection('B2', scene));
@@ -543,7 +570,7 @@ test(
     const scene5 = sectionBody('B3', '5') ?? '';
     const s5Ours = scene5.search(/<div\b[^>]*\bdata-ss-dock\b[^>]*>/);
     const s5Below = scene5.search(/<div\b[^>]*\bdata-other-dock\b[^>]*>/);
-    need('现场 5：我们之后还有一条 dock（:not(:last-child) 真的成立，不是摆设）',
+    need('现场 5：我们之后还有一条 dock（.ss-dock-has-below 真的成立，不是摆设）',
       s5Ours >= 0 && s5Below > s5Ours);
 
     assert.deepEqual(missing, [], `demo 的 B3 段缺以下形状（缺任何一项，四现场的证据就不成立）：\n  - ${missing.join('\n  - ')}`);
@@ -594,12 +621,12 @@ test('反向自证：把嗅探规则或别的 margin 覆盖塞回 styles.ts，�
     /data-queue-dock/,
     '把 [data-queue-dock] + .ss-dock-root … 塞回 styles.ts，守卫 1 却没过 —— 它是个摆设',
   );
-  // ② 抄 A 时把落点写成 B 的 `:not(:first-child)`（上面有东西就让位，而不是「不是栈底才让位」）
+  // ② 抄 A 时把判据写成 `.ss-dock-attach-above`（上面有东西就让位，而不是「不是栈底才让位」）
   //    → 守卫 2 必须红：solo 时若上面有 goal 浮卡，attach 的 -9px 就没了。
   assert.throws(
-    () => assertOnlyContractFlattens(withExtraRule('[data-slot="conversation.input.dock"] > .ss-dock-root:not(:first-child) { margin-bottom: 0; }')),
+    () => assertOnlyContractFlattens(withExtraRule('[data-slot="conversation.input.dock"] .ss-dock-root.ss-dock-attach-above { margin-bottom: 0; }')),
     /下边距收回 0/,
-    '多一条 :not(:first-child) 的下边距覆盖，守卫 2 却没抓到 —— 豁免范围写宽了',
+    '多一条 .ss-dock-attach-above 的下边距覆盖，守卫 2 却没抓到 —— 豁免范围写宽了',
   );
   // ③ 无前缀的裸类名覆盖（历史上初稿 B「把 -6px 拉平成 0」就是这么写的）→ 守卫 2 必须红。
   assert.throws(
@@ -654,11 +681,40 @@ test('attach 探测用 ref callback 接线：不得退回 useRef + useLayoutEffe
     'ScheduleDock.tsx 里仍有 `useLayoutEffect(() => { const node = rootRef.current; … }, [])` 形态：' +
       '这正是 #250 踩到的时序陷阱（effect 只跑一次，ref 为 null 时永不重试）',
   );
-  // ④ 判据本体：负边距 ⇒ attach（写死这条，防止有人把比较方向改反）。
+  // ④ 判据本体在 dock-stack.ts 里：负边距 ⇒ attach（写死这条，防止有人把比较方向改反）。
   assert.match(
-    component,
-    /px < 0/,
-    'attach 判据的比较方向不见了：判据是「上一条 margin-bottom < 0 ⇒ attach 式」，' +
+    dockStackSource,
+    /marginBottom < 0/,
+    'attach 判据的比较方向不见了：判据是「上方最近可见条目的 margin-bottom < 0 ⇒ attach 式」，' +
       '改成 <= 0 会把 margin 为 0 的浮卡（goal/todo）也当管子',
   );
+  // ⑤ 0.3.0 包装层：必须从锚点下找条目并跳过空包装层 / 崩溃锚点，不能退回直接读 previousElementSibling。
+  assert.match(
+    component,
+    /evaluateDockStack\(/,
+    'ScheduleDock.tsx 不再调用 evaluateDockStack：位置判据被绕过了',
+  );
+  assert.match(
+    component,
+    /ss-dock-has-below/,
+    'ScheduleDock.tsx 里找不到 ss-dock-has-below：A 规则（不是栈底就让位）不再被挂上类',
+  );
+  assert.match(
+    dockStackSource,
+    /data-slot-error/,
+    'dock-stack.ts 不再跳过 [data-slot-error] 崩溃空锚点：上方崩掉的条目会被当成可见 dock，' +
+      '顶边被错误切成方角',
+  );
+  assert.match(
+    dockStackSource,
+    /display !== 'contents'/,
+    'dock-stack.ts 不再递归展开 display:contents 的条目包装层：0.3.0 的 data-slot-item 下找不到真实渲染根',
+  );
+  // ⑥ 选择器不得再退回直接子代（0.3.0 包装层会让 `> .ss-dock-root` 永不命中）。
+  for (const t of TUBE) {
+    assert.ok(
+      !t.selector.includes(' > '),
+      `契约选择器 ${t.selector} 带直接子代组合符：0.3.0 的 data-slot-item 包装层会让它静默失效`,
+    );
+  }
 });

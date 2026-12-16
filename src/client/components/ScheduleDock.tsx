@@ -35,6 +35,7 @@ import { useNow } from '../useCountdown.js';
 import { useSchedT, type SchedTranslate } from '../useSchedT.js';
 import type { CommandOutcome } from '../command-outcome.js';
 import { classifyAttachmentFailure, type AttachmentImageFailure } from '../attachment-failure.js';
+import { evaluateDockStack, type DockStackFlags, type DockStackProbe } from '../dock-stack.js';
 import {
   barSegments,
   barWindow,
@@ -671,19 +672,27 @@ export function ScheduleDock({ callCommand, loadImage, peekImage, localMediaUrl,
    * 来自它自己的 CSS module，类名构建期哈希、逐代次可能变）。所以只能在 JS 里测一次，
    * 把结论落到一个类名上，让样式表按类选。
    *
-   * ## 为什么放 layout effect + 为什么还要监听
+   * ## 为什么放 ref callback + 为什么还要监听
    *
-   * - `useLayoutEffect`：要在浏览器绘制**之前**把类挂上，否则会先画一帧「顶边平的浮卡」再跳正。
-   * - 监听 `ResizeObserver` + 一个短周期的重测：邻居可能比我们晚挂载、或中途换人（比如 goal 结束、
-   *   queue 冒出来）。宿主不给我们「栈变了」的事件，所以只能低频重测。重测是幂等的：
-   *   只在结论变化时 setState，避免无谓重渲染。
+   * 监听 `ResizeObserver` + 一个短周期的重测：邻居可能比我们晚挂载、或中途换人（比如 goal
+   * 结束、queue 冒出来），下面可能多一条/少一条 dock。宿主不给我们「栈变了」的事件，所以只能
+   * 低频重测。重测是幂等的：只在结论变化时 setState，避免无谓重渲染。
+   *
+   * ## 0.3.0 的条目包装层
+   *
+   * 0.3.0 起渲染器给 list 插槽的每个条目包了 `<div data-slot-item style="display:contents">`，
+   * 我们的根与队列根都不再是锚点的直接子元素，旧写法里的 `previousElementSibling` 会读到
+   * 一个空的包装层（margin 0），以「根必须是锚点直接子元素」为前提的旧选择器也全部不命中。
+   * 位置判据改由 `../dock-stack.js` 在包装层两侧找**最近的可见条目**后得出；
+   * 本组件只读取几何并在类名上落结论。
    *
    * ## fail-open 方向（与原判据一致）
    *
-   * 取不到上一条（我们就是 `:first-child`）时 → `false`（不成管），与原判据的 `:not(:first-child)`
-   * 不命中等价。取不到 computed style / 解析不出数时也 → `false`：宁可单独成卡，不要错误地接成半根管子。
+   * 取不到上一条可见条目时 → `false`（不成管）。取不到 computed style / 解析不出数时也 → `false`：
+   * 宁可单独成卡，不要错误地接成半根管子。下面没有可见条目时 `hasBelow = false`，
+   * 我们保持贴 composer 的负边距（栈底态）。
    */
-  const [attachesAbove, setAttachesAbove] = useState(false);
+  const [dockStack, setDockStack] = useState<DockStackFlags>({ attachesAbove: false, hasBelow: false });
   /*
    * 用 **ref callback** 而不是 `useRef + useLayoutEffect([])`。
    *
@@ -692,35 +701,41 @@ export function ScheduleDock({ callCommand, loadImage, peekImage, localMediaUrl,
    * 即首挂载那一刻 ref 还没赋值，探测于是永久失效（class 挂不上，queue 明明 -9px 在上方却按浮卡画）。
    * ref callback 在元素**真正挂到 DOM 时**被调用，没有这个时序窗口。
    *
-   * 判据本身（见上方长注释）：上一条的 margin-bottom < 0 ⇒ attach 式 ⇒ 本例才成管。
+   * 判据本身（见上方长注释与 `../dock-stack.js`）：上方最近可见条目的 margin-bottom < 0
+   * ⇒ attach 式 ⇒ 本例才成管；下方还有可见条目 ⇒ 让出栈底位（收回负边距）。
    */
   const stopProbeRef = useRef<(() => void) | null>(null);
   const rootRef = useCallback((node: HTMLDivElement | null): void => {
     stopProbeRef.current?.();
     stopProbeRef.current = null;
     if (node === null) {
-      setAttachesAbove(false);
+      setDockStack({ attachesAbove: false, hasBelow: false });
       return;
     }
-    let last: boolean | null = null;
+    let last: DockStackFlags = { attachesAbove: false, hasBelow: false };
     const measure = (): void => {
-      const prev = node.previousElementSibling;
-      let next = false;
-      if (prev !== null && prev instanceof HTMLElement) {
-        const raw = (node.ownerDocument.defaultView ?? window).getComputedStyle(prev).marginBottom;
-        const px = Number.parseFloat(raw);
-        // 负边距 ⇒ attach 式；0 或正数 ⇒ 浮卡。解析不出数时按「不是」处理（保守）。
-        next = Number.isFinite(px) && px < 0;
-      }
-      if (next !== last) {
+      const view = node.ownerDocument.defaultView ?? window;
+      const probe: DockStackProbe = {
+        display: (element) => view.getComputedStyle(element).display,
+        visible: (element) => {
+          const rect = element.getBoundingClientRect();
+          return rect.width > 0 || rect.height > 0;
+        },
+        marginBottom: (element) => Number.parseFloat(view.getComputedStyle(element).marginBottom),
+      };
+      const next = evaluateDockStack(node, probe);
+      if (next.attachesAbove !== last.attachesAbove || next.hasBelow !== last.hasBelow) {
         last = next;
-        setAttachesAbove(next);
+        setDockStack(next);
       }
     };
     measure();
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
     observer?.observe(node);
-    if (node.parentElement !== null) observer?.observe(node.parentElement);
+    // 0.3.0 起我们外面多了一层 data-slot-item（display:contents，本身没有盒子），
+    // 真正带布局的祖先是锚点；没有盒子的元素不 observe，交给下面的低频重测。
+    const anchor = node.closest('[data-slot="conversation.input.dock"]');
+    if (anchor !== null && anchor.getClientRects().length > 0) observer?.observe(anchor);
     // 邻居挂载/卸载不改变我们自己的尺寸，ResizeObserver 未必触发 —— 补一个低频重测。
     const timer = window.setInterval(measure, 500);
     stopProbeRef.current = (): void => {
@@ -1126,7 +1141,7 @@ export function ScheduleDock({ callCommand, loadImage, peekImage, localMediaUrl,
   return (
     <div
       ref={rootRef}
-      className={`ss-dock-root${attachesAbove ? ' ss-dock-attach-above' : ''}`}
+      className={`ss-dock-root${dockStack.attachesAbove ? ' ss-dock-attach-above' : ''}${dockStack.hasBelow ? ' ss-dock-has-below' : ''}`}
       data-ss-dock=""
     >
       <div className="ss-dock-body">
