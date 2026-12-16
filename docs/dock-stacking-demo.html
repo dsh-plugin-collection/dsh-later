@@ -536,20 +536,28 @@
      以 src/client/styles.ts 为唯一基准做同源比对：剥掉 `.scheme[data-scheme="B3"] ` 前缀后
      选择器必须逐字相同、声明体必须含同一条声明）。所以这里不许"顺手优化"选择器，也不许加规则。
      与 B2 的分工：B2 问「上面那条是不是宿主队列条」（邻居身份，宿主私有属性），
-     B3 问「我在 dock 栈里排第几」（自己的位置，只依赖公开的 [data-slot] 锚点）。
+     B3 问「我的可见邻居算不算 attach 式 / 下面还有没有可见 dock」（只依赖公开的 [data-slot] 锚点、
+     运行时探测到的两个类，与邻居身份无关）。
      两条判据在「队列条在上、我们在下」这一格给同一个观感，差别在另外三格：
-     上面是别的 dock（B2 漏、B3 中）、上面是崩溃留下的空锚点（B2 漏、B3 中＝已知降级）、
+     上面是别的 dock（B2 漏、B3 中）、上面是崩溃留下的空锚点（两边都跳过它 → 圆角顶）、
      我们不在栈底（B2 没有这个概念、B3 让出贴 composer 的位置）。
-     形状前提：.ss-dock-root 必须是 [data-slot] 锚点的**直接子元素**（渲染器的 list 型插槽如此，
-     锚点本身 display:contents 不产生盒子）—— 所以 B3 段的 DOM 比 B2 段多这一层包裹，
-     不包就等于没验。B2 段保持 #41 当时的写法原样，作为历史基线（它不依赖这一层）。 */
-  .scheme[data-scheme="B3"] [data-slot="conversation.input.dock"] > .ss-dock-root:not(:last-child) { margin-bottom: 0; }
+     形状前提：0.3.0 起渲染器给 list 型插槽的每个条目包了一层
+     `<div data-slot-item style="display:contents">`（0.2.x 是条目根直接挂在 [data-slot] 锚点下）。
+     B3 段照 0.3.0 真机形状给每个条目都包上 data-slot-item，我们的根是包装层的子元素 ——
+     不包就等于没验「选择器穿过包装层」这件事。B2 段保持 #41 当时的直接子元素写法原样，
+     作为历史基线（它不依赖包装层，与 0.2.x 真机同形）。 */
+  .scheme[data-scheme="B3"] [data-slot="conversation.input.dock"] .ss-dock-root.ss-dock-has-below { margin-bottom: 0; }
   /* issue #250：B 段判据从「上面有兄弟」改成「上面那条确实是 attach 式」。
-     `.ss-dock-attach-above` 由组件运行时测上一条的 margin-bottom 得出（负值 ⇒ attach 式），
-     demo 里直接写死这个类：本 demo 的 B3 段场景**本来就是「上面是队列条」**，
-     所以静态等价于探测结果为 true。改判据的理由与真机数据见 src/client/components/ScheduleDock.tsx。 */
-  .scheme[data-scheme="B3"] [data-slot="conversation.input.dock"] > .ss-dock-root.ss-dock-attach-above .ss-dock-body { border-radius: 0; }
-  .scheme[data-scheme="B3"] [data-slot="conversation.input.dock"] > .ss-dock-root.ss-dock-attach-above .ss-dock-body::after { border-top: none; }
+     `.ss-dock-attach-above` 由组件运行时在 `src/client/dock-stack.ts` 里测出来：从锚点下找到包含
+     自己的 entry，向前跳过空包装层与 `[data-slot-error]` 崩溃锚点，取最近可见条目的渲染根，
+     margin-bottom < 0 ⇒ attach 式；下面还有可见条目 ⇒ `.ss-dock-has-below`（A 规则让位）。
+     0.3.0 起每个条目都包在 `<div data-slot-item style="display:contents">` 里，所以选择器改用
+     后代组合，旧代次（直接子元素）与新代次（包装层）都命中。
+     demo 里按每个现场的实然直接写这两个类（与运行时探测结果一致，见 b3Verdicts 的 contractA/B）：
+     ②③ 上方是队列 / 非队列 attach 式 → attach-above；⑤ 下面还有一条 dock → has-below；
+     ④ 上方是崩溃空锚点 → 跳过它、上方无可见条目 → 两个类都不挂（圆角顶，不再降级成方角）。 */
+  .scheme[data-scheme="B3"] [data-slot="conversation.input.dock"] .ss-dock-root.ss-dock-attach-above .ss-dock-body { border-radius: 0; }
+  .scheme[data-scheme="B3"] [data-slot="conversation.input.dock"] .ss-dock-root.ss-dock-attach-above .ss-dock-body::after { border-top: none; }
 
   /* ---- B3 段的排版与判定读数（demo 自己的，不属于任何方案的几何） ---- */
   /* 每个现场一个 .b3-scene：标题 + 左右两半。左半 data-impl="B2"（沿用上面 B2 段**原有**那两条规则，
@@ -901,9 +909,9 @@
         <div class="scheme-stage">
           <div class="wSkVaW_composerStack" data-stack>
             <div data-slot="conversation.input.dock" style="display:contents">
-              <div class="ss-dock-root" data-ss-dock><div class="ss-dock-body" data-ss-body>
+              <div data-slot-item style="display:contents"><div class="ss-dock-root" data-ss-dock><div class="ss-dock-body" data-ss-body>
                 <ul class="ss-dock-list" data-ss-list></ul>
-              </div></div>
+              </div></div></div>
             </div>
             <div class="host-composer">输入消息…<span class="host-composer-send">↑</span></div>
           </div>
@@ -953,13 +961,13 @@
         <div class="scheme-stage">
           <div class="wSkVaW_composerStack" data-stack>
             <div data-slot="conversation.input.dock" style="display:contents">
-              <div class="host-dock" data-queue-dock><div class="host-panel" data-host-panel>
+              <div data-slot-item style="display:contents"><div class="host-dock" data-queue-dock><div class="host-panel" data-host-panel>
                 <div class="host-header"><span class="host-lead">☰</span><span class="host-count" data-host-count>1 条排队消息</span></div>
                 <ul class="host-list" data-host-list></ul>
-              </div></div>
-              <div class="ss-dock-root" data-ss-dock><div class="ss-dock-body" data-ss-body>
+              </div></div></div>
+              <div data-slot-item style="display:contents"><div class="ss-dock-root ss-dock-attach-above" data-ss-dock><div class="ss-dock-body" data-ss-body>
                 <ul class="ss-dock-list" data-ss-list></ul>
-              </div></div>
+              </div></div></div>
             </div>
             <div class="host-composer">输入消息…<span class="host-composer-send">↑</span></div>
           </div>
@@ -1011,12 +1019,12 @@
         <div class="scheme-stage">
           <div class="wSkVaW_composerStack" data-stack>
             <div data-slot="conversation.input.dock" style="display:contents">
-              <div class="host-dock" data-other-dock><div class="host-panel" data-above-panel>
+              <div data-slot-item style="display:contents"><div class="host-dock" data-other-dock><div class="host-panel" data-above-panel>
                 <div class="host-header"><span class="host-lead">◇</span><span class="host-count">一条别的 dock（非队列）</span></div>
-              </div></div>
-              <div class="ss-dock-root" data-ss-dock><div class="ss-dock-body" data-ss-body>
+              </div></div></div>
+              <div data-slot-item style="display:contents"><div class="ss-dock-root ss-dock-attach-above" data-ss-dock><div class="ss-dock-body" data-ss-body>
                 <ul class="ss-dock-list" data-ss-list></ul>
-              </div></div>
+              </div></div></div>
             </div>
             <div class="host-composer">输入消息…<span class="host-composer-send">↑</span></div>
           </div>
@@ -1029,13 +1037,13 @@
 
   <div class="b3-scene" data-b3-scene="4">
     <div class="b3-scene-head">
-      <b>现场④ 上方是崩溃留下的空锚点（<code>&lt;div data-slot-error&gt;</code>）· 已知降级，如实标出</b>
+      <b>现场④ 上方是崩溃留下的空锚点（<code>&lt;div data-slot-error&gt;</code>）· 空锚点不算可见 dock</b>
       上方某条 dock 渲染抛错时，渲染器在同一父节点下留一个 <code>[data-slot-error]</code> 空锚点：
-      它是零盒（<code>display:contents</code> 且无子节点，所以不产生任何高度），但<b>照旧占一个兄弟位</b>，
-      于是 <code>:not(:first-child)</code> 成立而上方<b>没有任何可见内容</b> → 右半顶边画成方角、上方是空的。
-      这是设计文档 §4 明确承认的<b>降级</b>，不是本 demo 的 bug，也不是可以悄悄修掉的东西：
-      要收口得靠宿主给「上方兄弟是否有可见尺寸」的语义（#43 的 a 方案）。左半（B2）在这一格不命中、
-      仍是圆角顶 —— 两种观感都不理想，差别在于 B3 的错是<b>位置判据的固有边界</b>，可预期、已登记。
+      它是零盒（无内容、不产生高度），<b>不是一条可见 dock</b>。旧的 <code>:not(:first-child)</code>
+      只数兄弟位，会把它当成「上面有东西」→ 顶边画成方角、上方却是空的（设计文档 §4 的已知降级）。
+      现行的 `<code>dock-stack.ts</code>` 探测跳过 <code>[data-slot-error]</code> 与空包装层，
+      只看<b>可见条目</b>的几何：上方没有可见 dock ⇒ 不成管，右半与左半一样是圆角顶。
+      左半（B2 嗅探）同样不命中（空锚点没有 <code>[data-queue-dock]</code>），两半行为一致。
     </div>
     <div class="b3-duo">
       <section class="scheme" data-scheme="B2" data-scene="4" data-impl="B2">
@@ -1058,19 +1066,19 @@
         <div class="b3-verdict" data-verdict></div>
         <div class="scheme-meta" data-meta></div>
       </section>
-      <section class="scheme" data-scheme="B3" data-scene="4" data-impl="B3" data-known-degradation="1">
+      <section class="scheme" data-scheme="B3" data-scene="4" data-impl="B3">
         <div class="scheme-head">
           <span class="scheme-badge">④·B3</span>
           <span class="scheme-title">B3 判据（读栈内位置）</span>
-          <span class="scheme-verdict"><b>已知降级</b> · 方角顶 + 上方空无一物（§4）</span>
+          <span class="scheme-verdict"><b>跳过空锚点</b> · 圆角顶（与左半一致，不再降级）</span>
         </div>
         <div class="scheme-stage">
           <div class="wSkVaW_composerStack" data-stack>
             <div data-slot="conversation.input.dock" style="display:contents">
-              <div data-slot-error class="b3-error-anchor" style="display:contents"></div>
-              <div class="ss-dock-root" data-ss-dock><div class="ss-dock-body" data-ss-body>
+              <div data-slot-item style="display:contents"><div data-slot-error class="b3-error-anchor" style="display:contents"></div></div>
+              <div data-slot-item style="display:contents"><div class="ss-dock-root" data-ss-dock><div class="ss-dock-body" data-ss-body>
                 <ul class="ss-dock-list" data-ss-list></ul>
-              </div></div>
+              </div></div></div>
             </div>
             <div class="host-composer">输入消息…<span class="host-composer-send">↑</span></div>
           </div>
@@ -1123,12 +1131,12 @@
         <div class="scheme-stage">
           <div class="wSkVaW_composerStack" data-stack>
             <div data-slot="conversation.input.dock" style="display:contents">
-              <div class="ss-dock-root" data-ss-dock><div class="ss-dock-body" data-ss-body>
+              <div data-slot-item style="display:contents"><div class="ss-dock-root ss-dock-has-below" data-ss-dock><div class="ss-dock-body" data-ss-body>
                 <ul class="ss-dock-list" data-ss-list></ul>
-              </div></div>
-              <div class="host-dock" data-other-dock data-lower-dock><div class="host-panel" data-lower-panel>
+              </div></div></div>
+              <div data-slot-item style="display:contents"><div class="host-dock" data-other-dock data-lower-dock><div class="host-panel" data-lower-panel>
                 <div class="host-header"><span class="host-lead">◇</span><span class="host-count">order 40 的 dock（在我们下面）</span></div>
-              </div></div>
+              </div></div></div>
             </div>
             <div class="host-composer">输入消息…<span class="host-composer-send">↑</span></div>
           </div>
@@ -1340,7 +1348,8 @@ function measure() {
  *
  * 为什么要两个真值：这一段存在的意义就是证明**两者会分道扬镳**。
  *  - 嗅探真值（B2/#41）：上面紧邻那条是不是宿主队列条（`[data-queue-dock]`，宿主私有属性）；
- *  - 契约真值（B3/#42）：我自己在这个 [data-slot] 锚点里排第几（`:first-child` / `:last-child`）。
+ *  - 契约真值（B3/#42 与 0.3.0 包装层适配）：组件在 0.3.0 包装层下算出的 `.ss-dock-attach-above` / `.ss-dock-has-below`
+ *    两个类（demo 里按现场实然写死，与 dock-stack.ts 的探测结果一一对应）。
  * 观感一律取**计算值**（顶圆角 / ::after 顶描边 / margin-bottom），不取方案名，
  * 于是「本段有没有兑现它该兑现的判据」是可核对的，而不是图上看着像。
  *
@@ -1349,8 +1358,8 @@ function measure() {
  *   才把描边读数当真，否则显式打 `未就绪` 并再排一轮（见 b3AfterReady）。
  */
 const B3_CONTRACT = {
-  a: '[data-slot="conversation.input.dock"] > .ss-dock-root:not(:last-child)',
-  b: '[data-slot="conversation.input.dock"] > .ss-dock-root:not(:first-child) .ss-dock-body',
+  a: '[data-slot="conversation.input.dock"] .ss-dock-root.ss-dock-has-below',
+  b: '[data-slot="conversation.input.dock"] .ss-dock-root.ss-dock-attach-above .ss-dock-body',
 };
 
 function b3AfterReady(body) {
@@ -1400,9 +1409,7 @@ function b3Verdicts() {
       `<span>嗅探真值 <b>${snifHit ? '命中' : '不命中'}</b></span>`,
       `<span>契约真值 <b>${contractB ? '命中' : '不命中'}</b>${contractA ? ' · A 让位' : ''}</span>`,
     ];
-    if (pane.dataset.knownDegradation === '1') {
-      chips.push('<span class="call-warn">已知降级（§4）：方角顶 + 上方无内容</span>');
-    } else if (honoured) {
+    if (honoured) {
       chips.push(`<span class="call-ok">${pane.dataset.impl} 兑现判据（${wantSquare ? '方角顶' : '圆角顶'}）</span>`);
     } else {
       chips.push(`<span class="call-bad">${pane.dataset.impl} 未兑现判据（应 ${wantSquare ? '方角' : '圆角'}，实 ${isSquare ? '方角' : '圆角'}）</span>`);

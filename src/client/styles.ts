@@ -65,13 +65,13 @@ const COMPONENTS = [
 '}',
 /* 管子接缝：判据从「上面那条是不是宿主队列条」（#41 嗅探宿主 QueueDock 的私有属性）换成「我在
    dock 栈里排第几」。选择器只依赖 [data-slot]（渲染器给每个插槽出口的公开标记）与我们自己的
-   .ss-dock-root，与邻居是谁无关。唯一事实来源 docs/notes/dock-stack-contract.md §2：下面三条逐字照抄，
+   .ss-dock-root，与邻居是谁无关。唯一事实来源 docs/notes/dock-stack-contract.md §2：下面三条逐字照抄。
    次序只是 A→B 的阅读因果、不承载优先级：A 改 .ss-dock-root 的 margin-bottom、B 改 .ss-dock-body 的顶边，
    两者命中不同元素的不同声明、互不争优先级；能盖过基础规则靠的是特指度本身（基础规则 (0,1,0)、
    A (0,3,0)、B (0,4,0)，走 ::after 的那支 (0,4,1)）。机制没变：上段底边本就是「直角 + 开口」（panel
    的 :after 无 bottom 边），两段的侧描边在同一 x 上首尾相接、底色同为 --dsw-specific-menu，接缝处
-   不存在任何一条线；-9px 重叠保留（与接 composer 同款消缝手法，勿"修平"）。solo 时我们既 :first-child
-   又 :last-child，三条全不命中，单条 dock 逐像素不变。 */
+   不存在任何一条线；-9px 重叠保留（与接 composer 同款消缝手法，勿"修平"）。solo 时
+   attach-above 与 has-below 两个类都不挂，三条全不命中，单条 dock 逐像素不变。 */
 /* 为什么「位置」优于「邻居身份」（§1 三条理由）：① 耦合邻居身份——绑死在队列条一家的类名/属性上，
    它改属性、或上面换成 goal／todo／第三方 dock，判据就静默失效；② 答不上真正的问题——要表达的从来
    是「我上面还有东西」与「我是栈底」，邻居身份对了而位置不对时（上面是别的 dock）该方角仍是圆角，
@@ -80,24 +80,28 @@ const COMPONENTS = [
    todo/goal 是 margin:0 auto 的浮卡。把「我是栈底」当隐含前提的是 queue 与我们（order: 30）两家，
    而没有任何 API 说谁是栈底 —— 上面多一条 dock 就悄悄翻转，补特例收不了口。回归矩阵见 #42；
    向宿主要 dock 栈契约（data-dock-attach 或共享壳导出）是上游那一半，另追 #43。 */
-/* fail-open 方向（刻意如此）：任何一条新选择器若在真实宿主里永不命中（例如 [data-slot] 的出口结构与
-   我们理解的不一致），结果只是退回 #41 之前的观感（接缝多一条描边），不会更糟——所以基础态仍是末位
-   attach、只有明确不是末位时才让位，常见路径不依赖「选择器必须命中」。两条已知边界（§4）：① 上方某条
-   dock 抛错时渲染器在同一父节点下留一个 [data-slot-error] 空 div，占掉一个兄弟位，于是
-   :not(:first-child) 成立而上方并无可见内容 → 顶边画成方角；那是「已经在降级」的场景里的次级观感
-   问题，不为此引入 :nth-child(… of …) 这类脆弱写法。② 仍然耦合 [data-slot] 这一手出口 DOM——它比
-   私有属性公开得多（那是渲染器给所有插槽的通用锚点，不是某一家 dock 的身份牌），但终归是结构耦合，
-   真正的收口在宿主侧（#43）。另：接缝像素判据目前只在 DPR=1 实测过，DPR=2 视网膜屏下的复测是遗留项
-   #62；本改动不动任何几何，对它既不利也不弊。 */
+/* 0.3.0 的条目包装层：渲染器给 list 插槽的每个条目套了
+   <div data-slot-item style="display:contents">，我们的根不再是 [data-slot] 锚点的直接子元素，
+   旧的 `> .ss-dock-root` 直接子代选择器与 `:first-child` / `:last-child` 全都静默失效。
+   因此位置结论不再由 CSS 的兄弟伪类算，改由 `src/client/dock-stack.ts` 运行时在锚点下找
+   包含我们的条目、跳过空包装层与 [data-slot-error] 崩溃锚点后测几何，落到两个类上：
+   `.ss-dock-attach-above`（上方最近可见条目的 margin-bottom < 0）与 `.ss-dock-has-below`
+   （下方还有可见条目）。选择器只用后代组合，旧代次直接子元素与新代次包装层都命中。 */
+/* fail-open 方向（刻意如此）：探测不到锚点或没有可见邻居时两个类都不挂，退回基础态（圆角顶 + 贴
+   composer 的负边距，#41 之前的观感，接缝多一条描边），不会更糟——常见路径不依赖「选择器必须命中」。
+   已知边界（§4）：① 上方条目渲染崩了（渲染器留 [data-slot-error] 空 div）时按不可见跳过，
+   不再把方角顶硬接在空处（旧实现的已降级场景）；② 仍然耦合 [data-slot] 这一手出口 DOM——它比
+   私有属性公开得多，但终归是结构耦合，真正的收口在宿主侧（#43）。另：接缝像素判据目前只在
+   DPR=1 实测过，DPR=2 视网膜屏下的复测是遗留项 #62；本改动不动任何几何，对它既不利也不弊。 */
 /* A. 不是栈底 → 不再占「贴 composer」那个位置（负下边距收回 0） */
-'[data-slot="conversation.input.dock"] > .ss-dock-root:not(:last-child) { margin-bottom: 0; }',
+'[data-slot="conversation.input.dock"] .ss-dock-root.ss-dock-has-below { margin-bottom: 0; }',
 /* B. 上面那条**确实是 attach 式**（负边距压上来）→ 本段才当管子的下段：顶边直角 + 无顶描边。
    issue #250：判据从 `:not(:first-child)`（只看「上面有没有东西」）改成 `.ss-dock-attach-above`
-   —— 那个类由组件**运行时测出来**（上一条的 margin-bottom < 0 ⇒ attach 式），理由与真机实测数据
-   见 `ScheduleDock.tsx` 里 `attachesAbove` 那段注释。宿主同一个插槽上有 attach 式（queue，-9px）
-   与浮卡（goal/todo，0px）两种壳，只看「有兄弟」会把浮卡也接成半根管子。 */
-'[data-slot="conversation.input.dock"] > .ss-dock-root.ss-dock-attach-above .ss-dock-body { border-radius: 0; }',
-'[data-slot="conversation.input.dock"] > .ss-dock-root.ss-dock-attach-above .ss-dock-body::after { border-top: none; }',
+   —— 那个类由组件**运行时测出来**（上方最近可见条目的 margin-bottom < 0 ⇒ attach 式），理由与
+   真机实测数据见 `ScheduleDock.tsx` 里 `dockStack` 那段注释。宿主同一个插槽上有 attach 式
+   （queue，-9px）与浮卡（goal/todo，0px）两种壳，只看「有兄弟」会把浮卡也接成半根管子。 */
+'[data-slot="conversation.input.dock"] .ss-dock-root.ss-dock-attach-above .ss-dock-body { border-radius: 0; }',
+'[data-slot="conversation.input.dock"] .ss-dock-root.ss-dock-attach-above .ss-dock-body::after { border-top: none; }',
 '.ss-dock-header {',
 '  box-sizing: border-box; display: flex; align-items: center; gap: 10px;',
 '  width: 100%; height: 36px; padding: 4px 12px;',

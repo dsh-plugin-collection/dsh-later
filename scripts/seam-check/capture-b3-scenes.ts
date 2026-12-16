@@ -122,7 +122,7 @@ const SCENES: SceneSpec[] = [
   { scene: '1', name: '独存（栈里只有我们）', want: { B2: 'round', B3: 'round' }, same: { tube: true, stack: true } },
   { scene: '2', name: '上方=宿主队列条 [data-queue-dock]', want: { B2: 'square', B3: 'square' }, same: { tube: true, stack: true } },
   { scene: '3', name: '上方=非队列的别的 dock（关键对照）', want: { B2: 'round', B3: 'square' }, same: { tube: false, stack: false }, band: 'top' },
-  { scene: '4', name: '上方=崩溃空锚点 [data-slot-error]（已知降级）', want: { B2: 'round', B3: 'square' }, same: { tube: false, stack: false }, band: 'top', degradation: true },
+  { scene: '4', name: '上方=崩溃空锚点 [data-slot-error]（空锚点不算可见 dock）', want: { B2: 'round', B3: 'round' }, same: { tube: true, stack: true } },
   { scene: '5', name: '我们不在栈底（下面还有一条 dock）', want: { B2: 'round', B3: 'round' }, same: { tube: false, stack: false }, band: 'bottom' },
 ];
 
@@ -195,14 +195,32 @@ function sampleInPage(): Record<string, unknown> {
     const composer = pane.querySelector('.host-composer');
     if (!root || !body || !stack) return;
     const after = getComputedStyle(body, '::after');
-    const anchor = root.parentElement;
+    /* 0.3.0 起根不再直接挂在 [data-slot] 锚点下，而是包在 data-slot-item(display:contents) 里；
+       anchor 取最近的锚点，entry 取锚点下包含 root 的直接子条目（B2 段是 root 自己）。 */
+    const anchor = root.closest('[data-slot="conversation.input.dock"]');
+    const entry = (() => {
+      let cur: Element | null = root;
+      while (cur !== null && anchor !== null && cur.parentElement !== anchor) cur = cur.parentElement;
+      return cur;
+    })();
     const above = pane.querySelector('[data-host-panel], [data-above-panel]');
     const errorAnchor = pane.querySelector('[data-slot-error]');
     const lower = pane.querySelector('[data-lower-dock]');
-    const prev = root.previousElementSibling;
-    const attrOf = (el: Element | null): string | null => (!el ? null : el.hasAttribute('data-queue-dock') ? 'data-queue-dock'
-      : el.hasAttribute('data-other-dock') ? 'data-other-dock'
-      : el.hasAttribute('data-slot-error') ? 'data-slot-error' : (el.getAttribute('data-slot') ?? 'other'));
+    const prev = entry ? entry.previousElementSibling : root.previousElementSibling;
+    /** 条目或其包装层里的第一个实际渲染元素（用于读出上/下邻是谁）。 */
+    const unwrap = (el: Element | null): Element | null => {
+      let cur = el;
+      while (cur !== null && cur.hasAttribute('data-slot-item')) cur = cur.firstElementChild;
+      return cur;
+    };
+    const prevRoot = unwrap(prev);
+    const nextRoot = unwrap(entry ? entry.nextElementSibling : root.nextElementSibling);
+    const attrOf = (el: Element | null): string | null => {
+      const target = unwrap(el);
+      return !target ? null : target.hasAttribute('data-queue-dock') ? 'data-queue-dock'
+      : target.hasAttribute('data-other-dock') ? 'data-other-dock'
+      : target.hasAttribute('data-slot-error') ? 'data-slot-error' : (target.getAttribute('data-slot') ?? 'other');
+    };
     const r = (el: Element): { top: number; bottom: number; left: number; right: number; width: number; height: number } => { const b = el.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right, width: b.width, height: b.height }; };
     const ss = r(body);
     out.push({
@@ -212,11 +230,13 @@ function sampleInPage(): Record<string, unknown> {
         anchorDataSlot: anchor ? anchor.getAttribute('data-slot') : null,
         anchorDisplay: anchor ? getComputedStyle(anchor).display : null,
         siblingCount: anchor ? anchor.children.length : 0,
-        indexOfOurs: anchor ? [...anchor.children].indexOf(root) : -1,
+        indexOfOurs: anchor && entry ? [...anchor.children].indexOf(entry) : -1,
+        entryWrapped: entry !== null && entry.hasAttribute('data-slot-item'),
+        entryDisplay: entry ? getComputedStyle(entry).display : null,
         isFirst: root.matches(':first-child'),
         isLast: root.matches(':last-child'),
         prevSibling: attrOf(prev),
-        nextSibling: attrOf(root.nextElementSibling),
+        nextSibling: attrOf(entry ? entry.nextElementSibling : root.nextElementSibling),
         errorAnchorPresent: !!errorAnchor,
         errorAnchorHeight: errorAnchor ? +errorAnchor.getBoundingClientRect().height.toFixed(2) : null,
       },
@@ -229,9 +249,10 @@ function sampleInPage(): Record<string, unknown> {
         marginBottom: getComputedStyle(root).marginBottom,
       },
       criteria: {
-        sniffHit: prev ? prev.hasAttribute('data-queue-dock') : false,
-        positionHit: body.matches('[data-slot="conversation.input.dock"] > .ss-dock-root:not(:first-child) .ss-dock-body'),
-        notLastHit: root.matches('[data-slot="conversation.input.dock"] > .ss-dock-root:not(:last-child)'),
+        sniffHit: prevRoot ? prevRoot.hasAttribute('data-queue-dock') : false,
+        /* B3 段按运行时类名核对（0.3.0 包装层下旧直接子代选择器永不命中，不能再用它当真值）。 */
+        positionHit: body.matches('[data-slot="conversation.input.dock"] .ss-dock-root.ss-dock-attach-above .ss-dock-body'),
+        notLastHit: root.matches('[data-slot="conversation.input.dock"] .ss-dock-root.ss-dock-has-below'),
       },
       observed: (Number.parseFloat(getComputedStyle(body).borderTopLeftRadius) || 0) === 0 ? 'square' : 'round',
       rects: { stack: r(stack), ssBody: ss, above: above ? r(above) : null, lower: lower ? r(lower) : null, composer: composer ? r(composer) : null },
@@ -389,19 +410,25 @@ function judge(rec: Record<string, any>, sc: SceneSpec, problems: string[]): voi
   const driver = impl === 'B3' ? k.positionHit : k.sniffHit;
   if ((observed === 'square') !== driver) problems.push(`${tag}：${impl === 'B3' ? '位置' : '嗅探'}判据=${driver} 但顶边=${observed}`);
   if (impl === 'B3' && (Number.parseFloat(c.marginBottom) === 0) !== k.notLastHit) {
-    problems.push(`${tag}：margin-bottom=${c.marginBottom} 与 :not(:last-child)=${k.notLastHit} 不自洽`);
+    problems.push(`${tag}：margin-bottom=${c.marginBottom} 与 .ss-dock-has-below=${k.notLastHit} 不自洽`);
   }
   if (impl === 'B2' && Number.parseFloat(c.marginBottom) === 0) problems.push(`${tag}：B2 半区不该让位，margin-bottom 却是 0`);
-  if (shape.anchorDataSlot !== 'conversation.input.dock') problems.push(`${tag}：父节点不是 [data-slot="conversation.input.dock"]（锚点=${shape.anchorDataSlot}）`);
+  if (shape.anchorDataSlot !== 'conversation.input.dock') problems.push(`${tag}：不在 [data-slot="conversation.input.dock"] 锚点下（锚点=${shape.anchorDataSlot}）`);
   if (shape.anchorDisplay !== 'contents') problems.push(`${tag}：锚点 computed display=${shape.anchorDisplay}（应为 contents）`);
-  if (shape.indexOfOurs < 0) problems.push(`${tag}：.ss-dock-root 不是锚点的直接子元素`);
+  if (shape.indexOfOurs < 0) problems.push(`${tag}：找不到包含 .ss-dock-root 的锚点直接子条目`);
+  /* B3 段照 0.3.0 真机形状：条目必须是 data-slot-item 包装层（B2 段保持直接子元素历史基线）。 */
+  if (impl === 'B3' && (shape.entryWrapped !== true || shape.entryDisplay !== 'contents')) {
+    problems.push(`${tag}：B3 条目不是 data-slot-item(display:contents) 包装层（wrapped=${shape.entryWrapped} display=${shape.entryDisplay}）`);
+  }
+  if (impl === 'B2' && shape.entryWrapped === true) problems.push(`${tag}：B2 段应保持直接子元素历史形状`);
   if (scene === '4') {
     if (!shape.errorAnchorPresent) problems.push(`${tag}：[data-slot-error] 空锚点不在场（这一档是被删了还是藏了？）`);
     if (shape.errorAnchorHeight !== 0) problems.push(`${tag}：空锚点产生了 ${shape.errorAnchorHeight}px 盒子，现场失真`);
   }
   if (scene === '3' && shape.prevSibling !== 'data-other-dock') problems.push(`${tag}：上方兄弟不是中性假邻居（实为 ${shape.prevSibling}）`);
   if (scene === '5') {
-    if (!k.notLastHit) problems.push(`${tag}：我们应不是末位`);
+    if (shape.nextSibling !== 'data-other-dock') problems.push(`${tag}：我们下面应还有一条 dock（实为 ${shape.nextSibling}）`);
+    if (impl === 'B3' && !k.notLastHit) problems.push(`${tag}：.ss-dock-has-below 应命中（B2 没有栈底概念，不要求）`);
     if (impl === 'B3' && Number.parseFloat(c.marginBottom) !== 0) problems.push(`${tag}：A 规则应让位，margin-bottom=${c.marginBottom}`);
   }
   if (['2', '3'].includes(scene)) {

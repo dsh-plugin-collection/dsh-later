@@ -39,12 +39,12 @@ const A = String.fromCharCode(39); // '
 
 const STYLES = 'src/client/styles.ts';
 const DEMO = 'docs/dock-stacking-demo.html';
-const TEST = 'tests/dock-tube-seam.test.mjs';
-const COPIED = [STYLES, 'src/client/components/ScheduleDock.tsx', DEMO, TEST];
+const TEST = 'tests/dock-tube-seam.test.ts';
+const COPIED = [STYLES, 'src/client/components/ScheduleDock.tsx', 'src/client/dock-stack.ts', DEMO, TEST];
 
 /** §2 三条规则的逐字文本（与测试里的 TUBE 同一份，但这里按字符串拼，避免引号地狱）。 */
-const SEL_A = `[data-slot=${Q}conversation.input.dock${Q}] > .ss-dock-root:not(:last-child)`;
-const SEL_B1 = `[data-slot=${Q}conversation.input.dock${Q}] > .ss-dock-root:not(:first-child) .ss-dock-body`;
+const SEL_A = `[data-slot=${Q}conversation.input.dock${Q}] .ss-dock-root.ss-dock-has-below`;
+const SEL_B1 = `[data-slot=${Q}conversation.input.dock${Q}] .ss-dock-root.ss-dock-attach-above .ss-dock-body`;
 const SEL_B2 = `${SEL_B1}::after`;
 const RULE_A = `${SEL_A} { margin-bottom: 0; }`;
 const RULE_B1 = `${SEL_B1} { border-radius: 0; }`;
@@ -61,10 +61,10 @@ const insertAfter = (anchor: string, added: string) => (text: string): string =>
 
 const MUTATIONS = [
   {
-    name: '1 demo 选择器漂移（B2 规则的 :first-child 写成 :last-child）',
+    name: '1 demo 选择器漂移（B2 规则的 .ss-dock-attach-above 写成 .ss-dock-has-below）',
     file: DEMO,
     expect: /同源/,
-    mut: swap(AS_DEMO_RULE(RULE_B2), AS_DEMO_RULE(RULE_B2.replace(':not(:first-child)', ':not(:last-child)'))),
+    mut: swap(AS_DEMO_RULE(RULE_B2), AS_DEMO_RULE(RULE_B2.replace('ss-dock-attach-above', 'ss-dock-has-below'))),
   },
   {
     name: '2 demo 声明漂移（border-top: none → hidden）',
@@ -159,8 +159,6 @@ const MUTATIONS = [
 const freshTree = (): string => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'seam-battery-'));
   for (const f of COPIED) {
-    // 迁移期 `tests/dock-tube-seam.test.mjs` 可能已转 `.ts`；两种都认，缺失就跳过（由自检报）。
-
     fs.mkdirSync(path.join(dir, path.dirname(f)), { recursive: true });
     fs.copyFileSync(path.join(REPO, f), path.join(dir, f));
   }
@@ -171,7 +169,7 @@ const runTests = (dir: string): { ok: boolean; failed: string[]; pass: number; t
   let out = '';
   let ok = false;
   try {
-    out = execFileSync('node', ['--test', TEST], { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    out = execFileSync('node', ['--test', '--test-reporter=tap', TEST], { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
     ok = true;
   } catch (e) {
     const err = e as { stdout?: string; stderr?: string };
@@ -187,8 +185,8 @@ const runTests = (dir: string): { ok: boolean; failed: string[]; pass: number; t
 const ctrlDir = freshTree();
 const ctrl = runTests(ctrlDir);
 console.log(`对照（未变异的临时树）：${ctrl.total} 条，pass ${ctrl.pass}，fail ${ctrl.total - ctrl.pass}`);
-if (!ctrl.ok) {
-  console.log('\n✗ 基线本身就不是全绿 —— 后面所有「红」都不说明抓到了东西，整批作废。');
+if (!ctrl.ok || ctrl.total === 0) {
+  console.log('\n✗ 基线本身就不是全绿（或一条用例都没跑到）—— 后面所有「红」都不说明抓到了东西，整批作废。');
   console.log(ctrl.failed.map((f) => `  - ${f}`).join('\n'));
   fs.rmSync(ctrlDir, { recursive: true });
   process.exit(1);
