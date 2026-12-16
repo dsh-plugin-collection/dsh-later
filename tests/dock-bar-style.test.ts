@@ -311,6 +311,32 @@ test('reduced-motion 下流光停止（官方 timeline.css:354 同口径）', ()
   assert.equal(declOf(hits[0]!.body, 'animation'), 'none !important', 'reduced-motion 下必须强制停掉流光动画');
 });
 
+const OFFICIAL_PAUSED_TRACK = '.ss-dock-root[data-bar-style="official"] .ss-dock-row.ss-paused .ss-dock-bar';
+
+test('暂停行剩余段借用官方 blocked 斜纹：轨道静态条纹、填充不受影响、classic 不叠纹理', () => {
+  const hits = rules.filter((r) => r.selector === OFFICIAL_PAUSED_TRACK && r.media === null);
+  assert.equal(hits.length, 1, `应恰好有一条 ${OFFICIAL_PAUSED_TRACK} 规则，实到 ${hits.length}`);
+  const body = hits[0]!.body;
+  assert.equal(
+    declOf(body, 'background'),
+    'repeating-linear-gradient(135deg, color-mix(in srgb, var(--dsw-alias-label-secondary) 22%, var(--dsw-alias-bg-base)) 0 3px, var(--dsw-alias-bg-base) 3px 6px)',
+    '斜纹必须逐字对齐官方 timeline.css:99 的 blocked 分段纹理',
+  );
+  // 静态：斜纹是 background，不带 animation（暂停 = 停下）。
+  assert.equal(declOf(body, 'animation'), undefined, '暂停斜纹不得带动画');
+  // 只作用于轨道（剩余段），填充仍走 brand-primary。
+  assert.equal(
+    rules.filter((r) => r.selector === '.ss-dock-root[data-bar-style="official"] .ss-dock-row.ss-paused .ss-dock-bar-fill').length,
+    0,
+    '填充（已过段）不得被覆盖成斜纹',
+  );
+  // classic 档不命中：没有不带 official 前缀的暂停轨道斜纹规则。
+  const classicHatch = rules.filter(
+    (r) => r.selector.includes('ss-paused') && r.selector.includes('.ss-dock-bar') && !r.selector.includes('data-bar-style="official"') && /repeating-linear-gradient/.test(r.body),
+  );
+  assert.deepEqual(classicHatch, [], 'classic 档必须保持「原条 + 静止」、不叠纹理');
+});
+
 /* ───────────────────────── 4. 接线：根属性 + 设置桥 ───────────────────────── */
 
 test('ScheduleDock：根挂 data-bar-style，值来自 useSchedulerSettings 的 progressBarStyle', () => {

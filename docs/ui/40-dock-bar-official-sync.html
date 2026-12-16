@@ -18,6 +18,8 @@
        - 不写 corner-shape：宿主从 0.1.2-rc.1 起有全局
          `* { corner-shape: superellipse(1.5) }`（corner-shape.css）
        - 填充：border-radius: inherit（官方 `.timeline-progress>span`）
+       - 暂停行的剩余段：借用官方分段进度条 `data-part=blocked` 的静态斜纹
+         （timeline.css:99：135deg，label-secondary 22% 混 bg-base，3px/6px）
      填充分色、min-width:10px、等分刻度、紧凑档 4px 都不在这次"轨道"同步范围内，
      见页底「不改什么」。
 
@@ -160,6 +162,14 @@
     background: var(--layer1);
   }
   .stage[data-side="after"] .fill { border-radius: inherit; }
+
+  /* 暂停行剩余段：借用官方分段进度条的 blocked 纹理（timeline.css:99），静态不滚动。
+     只改轨道底纹，填充（已过段，brand-primary）仍盖在上面；暂停行仍不挂流光。 */
+  .stage[data-side="after"] .row.is-paused .bar {
+    background: repeating-linear-gradient(135deg,
+      color-mix(in srgb, var(--label2) 22%, var(--bg-base)) 0 3px,
+      var(--bg-base) 3px 6px);
+  }
 
   /* 流光：官方 timeline.css:105-106 那条（100deg 扫光，3s 线性循环）。
      官方只在「非分段 + data-status=active」的填充段上挂 ::after；
@@ -362,6 +372,7 @@
     <span><i style="background:var(--brand)"></i>填充 = brand-primary（未改）</span>
     <span><i style="background:var(--hover)"></i>「前」轨道 = interactive-bg-hover</span>
     <span><i style="background:var(--layer1);box-shadow:inset 0 0 0 1px var(--l2)"></i>「后」轨道 = bg-layer-1 + border-l1</span>
+    <span><i style="background:repeating-linear-gradient(135deg, var(--label2) 0 3px, var(--bg-base) 3px 6px);opacity:.55"></i>「后」暂停行剩余段 = 官方 blocked 斜纹（静态）</span>
     <span>同一比例、同一 dock 面、同一组行内文字</span>
   </div>
 
@@ -395,6 +406,7 @@
       <tr><td>填充色</td><td>按状态（成功 / business / 底 / 斜纹）</td><td class="mono">--dsw-alias-brand-primary</td><td class="mid">不改（不属于轨道）</td></tr>
       <tr><td>分段</td><td>dock 默认分段四态</td><td>不分段，等分刻度</td><td class="mid">不改（不属于轨道）</td></tr>
       <tr><td>流光（非暂停）</td><td class="mono">timeline-flow · 100deg · 3s linear</td><td class="mono">无</td><td class="mono">加（非暂停行）</td></tr>
+      <tr><td>暂停行剩余段</td><td class="mono">blocked 斜纹（135deg · 3/6px）</td><td class="mono">无纹理（P1）</td><td class="mono">借用 blocked 斜纹（静态，仅轨道）</td></tr>
       <tr><td>10px 保底</td><td>无</td><td class="mono">min-width: 10px</td><td class="mid">不改（见页底）</td></tr>
     </tbody>
   </table>
@@ -411,7 +423,9 @@
     <b>不改什么（都不属于「轨道」）：</b>填充色（brand-primary）、10px 保底宽度、等分刻度、紧凑档 4px、
     行内文字与按钮。这些在 docs/ui/39 里有各自的讨论。本页动的是轨道那五条声明 + 删一个
     <code>corner-shape: round</code>，并按「非暂停阶段加流光」给「后」侧加了官方
-    <code>timeline-flow</code>（100deg · 3s linear infinite；<code>prefers-reduced-motion</code> 下停）。
+    <code>timeline-flow</code>（100deg · 3s linear infinite；<code>prefers-reduced-motion</code> 下停）；
+    暂停行的剩余段则借用官方分段进度条 <code>data-part=blocked</code> 的静态斜纹
+    （<code>timeline.css:99</code>，135deg · 3px/6px，只改轨道底纹、不含动画）。
   </div>
 
   <div class="noteBox">

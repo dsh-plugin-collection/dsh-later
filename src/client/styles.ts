@@ -234,7 +234,7 @@ const COMPONENTS = [
      故由 JS 侧改走静态 width 路径（见 ScheduleDock 的 prefersReducedMotion）。 */
 '  .ss-dock-bar-fill { animation: none !important; }',
 '}',
-/* 暂停态（P1：不额外加样式）。
+/* 暂停态（classic 档沿用 P1：不额外加样式；官方同步档的剩余段斜纹见下）。
    暂停 = 原条 + 完全静止：不叠加斜纹/冰封/阻塞头，也不改底色、不变色。
    状态由「动 / 静」对比表达——进行中进度条在推进，暂停时停住。
    注意：**不额外叠流动纹理**。先前误把"进行中加流光"当作 P1 的一部分实现，
@@ -285,6 +285,14 @@ const COMPONENTS = [
 '}',
 '@media (prefers-reduced-motion: reduce) {',
 '  .ss-dock-root[data-bar-style="official"] .ss-dock-row:not(.ss-paused) .ss-dock-bar-fill::after { animation: none !important; }',
+'}',
+/* 暂停行的剩余段（轨道）借用官方分段进度条 `data-part=blocked` 的斜纹纹理
+   （timeline.css:99：`repeating-linear-gradient(135deg, color-mix(label-secondary 22%, bg-base)
+   0 3px, bg-base 3px 6px)`），静态不滚动，与「暂停 = 停下」的语义一致；填充仍是已过段
+   （brand-primary）、暂停动画仍为 none，`prefers-reduced-motion` 下纹路本就不动。
+   只作用于官方同步档的轨道：classic 档保持 P1「原条 + 静止」不叠纹理。 */
+'.ss-dock-root[data-bar-style="official"] .ss-dock-row.ss-paused .ss-dock-bar {',
+'  background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--dsw-alias-label-secondary) 22%, var(--dsw-alias-bg-base)) 0 3px, var(--dsw-alias-bg-base) 3px 6px);',
 '}',
 /* 动作区间距 = 宿主 `.actions` 的 `gap: 8px`（issue #224）。曾写成 10px，与同一行的
    `.ss-dock-row`/`.ss-dock-header` 的 10px 混为一谈 —— 那两处宿主也是 10px，只有动作区是 8px。
