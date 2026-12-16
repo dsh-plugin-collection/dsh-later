@@ -6,15 +6,15 @@
 
 ## 1.19.0 — 2026-12-15
 
-- **feat** **dock 里每行进度条现在能逐行播报了**（#259）。`aria-label` 逐行唯一，未走完时永不报 100，`aria-valuetext` 带上行内那句人话。旧实现所有行共用同一个「定时提醒」，读屏器连读 N 遍同样的名字；而 `Math.round(0.995*100)` = 100，`ratio < 1` 却表示还在排队。此前 `role="progressbar"` 只有几何锁、没有播报侧判据。
+- **feat** **dock 里每行进度条现在能逐行播报了**（对应提交 [`1ee2981`](https://github.com/dsh-plugin-collection/dsh-later/commit/1ee2981)）。`aria-label` 逐行唯一，未走完时永不报 100，`aria-valuetext` 带上行内那句人话。旧实现所有行共用同一个「定时提醒」，读屏器连读 N 遍同样的名字；而 `Math.round(0.995*100)` = 100，`ratio < 1` 却表示还在排队。此前 `role="progressbar"` 只有几何锁、没有播报侧判据。
 
-- **chore** **顶段上界 `<0.3.1-0` 放宽到 `<0.4.0-0`，0.3.x 补丁线一次收掉**（#257）。1.18.0 的尾条款会把内核的 0.3.x 补丁线直接挡掉（门禁 reject ⇒ 插件整行消失）。改动只在声明面，台账末代加 `ceiling: '0.4.0-0'`、engines 与 8 枚 peer 同走 `segmentCeiling`；验证面不动，跨到 0.4.x 仍要登记加重发。
+- **chore** **顶段上界 `<0.3.1-0` 放宽到 `<0.4.0-0`，0.3.x 补丁线一次收掉**（对应提交 [`96baf87`](https://github.com/dsh-plugin-collection/dsh-later/commit/96baf87)）。1.18.0 的尾条款会把内核的 0.3.x 补丁线直接挡掉（门禁 reject ⇒ 插件整行消失）。改动只在声明面，台账末代加 `ceiling: '0.4.0-0'`、engines 与 8 枚 peer 同走 `segmentCeiling`；验证面不动，跨到 0.4.x 仍要登记加重发。
 
 ### English
 
-- **Each progress bar row in the dock is announced separately now** (#259). The label is unique per row, a row never reports 100 before it is done, and the spoken text carries the row's own countdown. The old code passed the same name to all rows, so a screen reader read it N times; and `Math.round(0.995*100)` is 100 while `ratio < 1` means still queued.
+- **Each progress bar row in the dock is announced separately now** ([`1ee2981`](https://github.com/dsh-plugin-collection/dsh-later/commit/1ee2981)). The label is unique per row, a row never reports 100 before it is done, and the spoken text carries the row's own countdown.
 
-- **The tail ceiling moves from `<0.3.1-0` to `<0.4.0-0`, admitting the whole 0.3.x patch line at once** (#257). The 1.18.0 tail clause would have blocked the kernel's first 0.3.x patch line outright (gate reject, plugin row disappears). The change is declaration-width only: the last generation carries an explicit `ceiling`, and `engines.dsh` and the 8 `dsh-*` peers derive from it through the same `segmentCeiling`; crossing to 0.4.x still costs a registration and a republish.
+- **The tail ceiling moves from `<0.3.1-0` to `<0.4.0-0`, admitting the whole 0.3.x patch line at once** ([`96baf87`](https://github.com/dsh-plugin-collection/dsh-later/commit/96baf87)). The 1.18.0 clause would have blocked the kernel's first 0.3.x patch line outright (gate reject, plugin row disappears).
 
 ## 1.18.0 — 2026-12-14
 
