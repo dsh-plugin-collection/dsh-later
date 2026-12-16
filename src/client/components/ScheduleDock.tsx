@@ -33,6 +33,7 @@ import { detectTimeZone, formatHhmm } from '../../time-utils.js';
 import type { SchedStrings } from '../locales/ui.js';
 import { useNow } from '../useCountdown.js';
 import { useSchedT, type SchedTranslate } from '../useSchedT.js';
+import { useSchedulerSettings, type SchedulerSettingsScopeLike } from '../hooks/useSchedulerSettings.js';
 import type { CommandOutcome } from '../command-outcome.js';
 import { classifyAttachmentFailure, type AttachmentImageFailure } from '../attachment-failure.js';
 import { evaluateDockStack, type DockStackFlags, type DockStackProbe } from '../dock-stack.js';
@@ -270,6 +271,15 @@ export interface ScheduleDockInjected {
    * `host_path`，此时行为与改动前完全一致。
    */
   localMediaUrl?: (path: string) => string | undefined;
+  /**
+   * 插件设置 scope（`progressBarStyle` 的唯一读数来源）。
+   *
+   * 由 `index.tsx` 注入一条**稳定桥**：设置轨道是异步绑上的（旧 harness 走
+   * `ctx.inject(['settingsScope'])`，新 harness 走 `configForms`），晚于 dock 注册；
+   * 桥的 `getSnapshot` 委托给当前轨道，未绑定时返回固定 `unavailable` 快照。
+   * 声明为可选：旧宿主没有设置服务时退回默认档（official），dock 照常渲染。
+   */
+  schedulerScope?: SchedulerSettingsScopeLike;
 }
 
 /**
@@ -334,10 +344,16 @@ function canPause(item: ClientSchedule, now: number): boolean {
   return Number.isFinite(epoch) && epoch > now;
 }
 
-export function ScheduleDock({ callCommand, loadImage, peekImage, localMediaUrl, sessionId, useProjection, renderFactorySlot, t: seatT }: ScheduleDockProps): JSX.Element | null {
+export function ScheduleDock({ callCommand, loadImage, peekImage, localMediaUrl, sessionId, useProjection, renderFactorySlot, t: seatT, schedulerScope }: ScheduleDockProps): JSX.Element | null {
   // seat 优先取词。第一个参数传 undefined：dock 不再注入原始 locale face，所以兜底
   // 路径按 v1 行为取中文——它只在「宿主压根不给 seat」或「key 没进字典」时才走到。
   const { tr: t } = useSchedT(undefined, seatT);
+  /**
+   * 进度条风格（`official` 默认 / `classic`）。订阅设置 scope：保存后不刷新页面即时生效
+   * （`useSyncExternalStore` 拿宿主稳定快照引用，`useMemo` 稳定派生值）。
+   * scope 缺失或未就绪时 hook 返回默认 `official`——官方同步是默认档。
+   */
+  const { progressBarStyle } = useSchedulerSettings(schedulerScope);
   const projection = typeof useProjection === 'function' ? useProjection('userSchedules') : undefined;
   /**
    * 删除暂停项的本地摘除集合。
@@ -1143,6 +1159,7 @@ export function ScheduleDock({ callCommand, loadImage, peekImage, localMediaUrl,
       ref={rootRef}
       className={`ss-dock-root${dockStack.attachesAbove ? ' ss-dock-attach-above' : ''}${dockStack.hasBelow ? ' ss-dock-has-below' : ''}`}
       data-ss-dock=""
+      data-bar-style={progressBarStyle}
     >
       <div className="ss-dock-body">
         {schedules.length > 1 && (

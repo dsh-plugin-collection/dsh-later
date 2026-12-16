@@ -532,6 +532,8 @@ test('0.2.0：Config 标了 volatile 且字段齐全（否则设置页不生成�
     'clockIconStyle',
     // 定时消息气泡标记（issue #112）：四档 + off。
     'bubbleMarker',
+    // 进度条风格：官方同步（默认）/ 原效果。默认 official 也要求这里声明。
+    'progressBarStyle',
     // 侧栏 presence 开关（issue #193）：现状 / 全关两档。
     // 这一条是这张手抄表的**存在理由**之一：新字段只在设置卡里加、忘了加进 Config，
     // 在 0.2.0 上就是「设置页不生成该字段」——静默、无错、用户以为插件没有这个选项。

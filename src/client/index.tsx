@@ -49,6 +49,7 @@ import type { ClientAttachment } from './types.js';
 import { mountSessionPresence, type ClockIconStyle, type PresenceLocaleLike, type PresenceMode } from './session-presence.js';
 import { mountBubbleMarker } from './marker-controller.js';
 import { BUTTON_PLACEMENT_SLOTS, resolveButtonPlacement } from './button-placement.js';
+import type { SchedulerSettingsScopeLike } from './hooks/useSchedulerSettings.js';
 import type { LocaleFaceLike } from './useSchedT.js';
 import {
   createScheduleSummaryStore,
@@ -209,6 +210,35 @@ function apply(ctx: Context): void {
   };
   const notifyPresenceSettings = (): void => {
     for (const listener of [...presenceSettingsListeners]) listener();
+  };
+
+  /**
+   * dock 的进度条风格读数来源（`progressBarStyle`）。
+   *
+   * 与 {@link presenceSettings} 同一个时序坑：设置轨道由 `ctx.inject([...])` 的回调
+   * 建立，**晚于** dock 注册。所以先建一个稳定桥：`getSnapshot` 委托给当前轨道
+   * （`clockIconScope`）；未绑定/宿主无设置服务时返回模块级固定 `unavailable`
+   * 快照——`useSyncExternalStore` 要求引用稳定，不能每次构造新对象。
+   *
+   * 轨道绑上后（`mountSettingsRail`）把订阅转发到桥自己的监听集合，于是
+   * `ScheduleDock` 里的 `useSchedulerSettings` 保存即重渲染，不刷新页面。
+   */
+  const dockSettingsUnavailable = { status: 'unavailable' as const };
+  const dockSettingsListeners = new Set<() => void>();
+  const dockSettingsScope: SchedulerSettingsScopeLike = {
+    getSnapshot: () =>
+      clockIconScope === undefined
+        ? dockSettingsUnavailable
+        : (clockIconScope.getSnapshot() as unknown as ReturnType<SchedulerSettingsScopeLike['getSnapshot']>),
+    subscribe(listener: () => void): () => void {
+      dockSettingsListeners.add(listener);
+      return () => {
+        dockSettingsListeners.delete(listener);
+      };
+    },
+  };
+  const notifyDockSettings = (): void => {
+    for (const listener of [...dockSettingsListeners]) listener();
   };
 
   // 侧栏会话行「定时状态」badge（docs/ui/09 路线 B）：数据源为上面的摘要 store
@@ -524,6 +554,7 @@ function apply(ctx: Context): void {
             callCommand,
             loadImage: loadAttachmentUrl,
             peekImage: peekAttachmentUrl,
+            schedulerScope: dockSettingsScope,
             localMediaUrl,
           } as ScheduleDockInjected),
         },
@@ -657,6 +688,17 @@ function apply(ctx: Context): void {
     // 这条轨道成为 `clockIconStyle` 的读数来源；`auto` 落到上面探测出的代次。
     // 保存后立刻重扫 badge：风格只影响已注入节点的 innerHTML，没这条订阅就得刷新（#200）。
     clockIconScope = scope;
+    /**
+     * dock 的进度条风格订阅（`progressBarStyle`）：保存即重渲染 dock，不刷新页面。
+     * 与 `clockIconScope` 同一时刻接入——桥的 `getSnapshot` 已经从这一刻委托给 scope。
+     */
+    ctx.effect(
+      () => scope.subscribe(notifyDockSettings),
+      'dsh-later: dock bar style setting',
+    );
+    // 绑定这一刻快照可能已经是 classic（用户上次保存的），通知一次让已挂载的 dock
+    // 立刻从默认 official 切到真实档位；仍是 loading 时这次通知无害，ready 后会再触发。
+    notifyDockSettings();
     attachClockIconStyle(scope);
     // 徽标显隐开关接到这条设置轨道上（issue #83）：保存即生效，不依赖刷新页面。
     attachBadgeVisibility(scope);

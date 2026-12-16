@@ -75,11 +75,11 @@ test('外观与容量限制是两段，「外观」默认折叠，容量限制�
     '容量限制**不得**折叠：配额是会反复改的运维项，藏起来等于每次多点一下',
   );
 
-  // 字段切分正确：外观 6 项、容量 3 项（数值与 demo 一致，能挡住「拆错了段」）。
+  // 字段切分正确：外观 7 项、容量 3 项（能挡住「拆错了段」）。
   const keysOf = (src: string): string[] => [...src.matchAll(/key: '(\w+)'/g)].map((m) => m[1] as string);
   assert.deepEqual(
     keysOf(appearanceBody),
-    ['showButton', 'buttonPlacement', 'showInGroupBadge', 'clockIconStyle', 'bubbleMarker', 'presence'],
+    ['showButton', 'buttonPlacement', 'showInGroupBadge', 'clockIconStyle', 'bubbleMarker', 'progressBarStyle', 'presence'],
     '外观段的字段集合与顺序应与方案一致',
   );
   assert.deepEqual(

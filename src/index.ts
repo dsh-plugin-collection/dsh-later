@@ -208,6 +208,20 @@ const configSchema: z = s.object({
     .union([s.const('off'), s.const('left'), s.const('meta'), s.const('hover')])
     .default('left'),
   /**
+   * 提醒 dock 进度条的风格。
+   *
+   * - `official`：与 DSH 官方 `Progress` 同步——8px 高、8px 圆角、`.5px` 描边、
+   *   `bg-layer-1` 轨道底，非暂停阶段带官方流光（`prefers-reduced-motion` 下停）。
+   *   默认。
+   * - `classic`：本插件原外观——6px 高、`999px` 胶囊 + `corner-shape: round`、
+   *   `interactive-bg-hover` 轨道底、无描边、无流光。
+   *
+   * 默认值取 `official`：没读到设置（旧宿主、设置服务缺失）也落官方同步。
+   */
+  progressBarStyle: s
+    .union([s.const('official'), s.const('classic')])
+    .default('official'),
+  /**
    * 智能时段的五个边界（HH:mm）。设置卡的「时间设置」段渲染的就是这五项，
    * 面板的「今天晚间 / 明天早上 / 智能」三枚芯片与 `nextSmartTarget` 消费的就是这五个值。
    *
@@ -300,6 +314,8 @@ export interface SchedulerSettings {
   readonly onUnconfirmed: UserScheduleOnUnconfirmed;
   /** 时钟图标风格（auto / modern / classic）。 */
   readonly clockIconStyle: 'auto' | 'modern' | 'classic';
+  /** 进度条风格（official / classic）。 */
+  readonly progressBarStyle: 'official' | 'classic';
   /** 高级语法（Beta）：多次写法是否可用。默认开。 */
   readonly advancedSyntax: boolean;
 }
@@ -316,6 +332,7 @@ interface SettingsRawValue {
   readonly confirmDelivery?: boolean;
   readonly onUnconfirmed?: string;
   readonly clockIconStyle?: string;
+  readonly progressBarStyle?: string;
   readonly advancedSyntax?: boolean;
 }
 
@@ -991,6 +1008,7 @@ export function apply(ctx: Context, config?: { maxSchedules?: number }): void {
     confirmDelivery: true,
     onUnconfirmed: 'keep',
     clockIconStyle: 'auto',
+    progressBarStyle: 'official',
     // Beta 功能默认开：语法已经过 38 个单测，关闭它只会把用户推向报错。
     advancedSyntax: true,
   };
@@ -1065,6 +1083,8 @@ export function apply(ctx: Context, config?: { maxSchedules?: number }): void {
         value?.clockIconStyle === 'modern' || value?.clockIconStyle === 'classic'
           ? value.clockIconStyle
           : 'auto',
+      // 进度条风格：仅显式 classic 回旧外观；缺失/非法一律官方同步（与 schema default 同源）
+      progressBarStyle: value?.progressBarStyle === 'classic' ? 'classic' : 'official',
       // 仅显式 false 关闭；缺失/非法一律按默认开（与 schema 的 default(true) 同源）
       advancedSyntax: value?.advancedSyntax !== false,
     });

@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>dsh-later · 进度条轨道与官方 Timeline 完全同步（前 / 后）</title>
+<style>
+  /* 这一页只回答一件事：把 later 的 dock 轨道逐项对齐官方 `.timeline-progress`
+     （dock 内形态）之后，长什么样、代价是什么。
+
+     「前」= 当前 src/client/styles.ts:196-204 的写法；
+     「后」= 逐项照官方：
+       - height: 8px              （.timeline-dock .timeline-progress，timeline.css:179）
+       - box-sizing: border-box   （.timeline-dock *，timeline.css:168）
+       - border: .5px solid var(--dsw-alias-border-l1)   （timeline.css:92）
+       - border-radius: 8px                              （timeline.css:92）
+       - background: var(--dsw-alias-bg-layer-1)         （timeline.css:92）
+       - 不写 corner-shape：宿主从 0.1.2-rc.1 起有全局
+         `* { corner-shape: superellipse(1.5) }`（corner-shape.css）
+       - 填充：border-radius: inherit（官方 `.timeline-progress>span`）
+       - 暂停行的剩余段：借用官方分段进度条 `data-part=blocked` 的静态斜纹
+         （timeline.css:99：135deg，label-secondary 22% 混 bg-base，3px/6px）
+     填充分色、min-width:10px、等分刻度、紧凑档 4px 都不在这次"轨道"同步范围内，
+     见页底「不改什么」。
+
+     颜色照 token 拆成常量（页面在 app 外拿不到宿主 CSS），值与 docs/ui/39 相同：
+       宿主 --dsw-* 的解析值取自 dsh-client-ui-theme@0.3.0-rc.1 的 design-platform.css；
+       dock 面 = --dsw-specific-menu（浅 rgba(252,253,254,.7) / 深 rgba(48,49,54,.64)），
+       叠在页面底色上合成后才是条真正所处的底。真装进插件时一律换回 var(--dsw-alias-*)。 */
+
+  body[data-theme="light"] {
+    --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
+      'Hiragino Sans GB', 'Microsoft YaHei', 'Helvetica Neue', Arial, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+    --page: rgb(245,247,250);
+    --surface: rgb(250,251,253);
+    --layer2: rgb(255,255,255);
+    --layer1: rgb(255,255,255);
+    --label1: rgb(15,17,21);
+    --label2: rgb(97,102,107);
+    --label3: rgb(129,133,140);
+    --dimmed: rgb(21,21,23);
+    --bg-base: rgb(255,255,255);
+    --l1: rgba(0,0,0,.04);
+    --l2: rgba(0,0,0,.10);
+    --l3: rgba(0,0,0,.12);
+    --hover: rgba(38,49,72,.06);
+    --brand: rgb(15,17,21);
+    --business: rgb(65,118,230);
+    --success: rgb(34,197,94);
+    --warn: rgb(245,158,11);
+    --warn2: rgb(247,173,49);
+    --error: rgb(236,19,19);
+    --divider: rgba(15,17,21,.35);
+  }
+  body[data-theme="dark"] {
+    --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
+      'Hiragino Sans GB', 'Microsoft YaHei', 'Helvetica Neue', Arial, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+    --page: rgb(21,21,23);
+    --surface: rgb(38,39,43);
+    --layer2: rgb(44,44,46);
+    --layer1: rgb(35,35,36);
+    --label1: rgb(249,250,251);
+    --label2: rgb(207,211,214);
+    --label3: rgb(173,178,184);
+    --dimmed: rgb(235,238,242);
+    --bg-base: rgb(21,21,23);
+    --l1: rgba(255,255,255,.06);
+    --l2: rgba(255,255,255,.12);
+    --l3: rgba(255,255,255,.16);
+    --hover: rgba(255,255,255,.08);
+    --brand: rgb(249,250,251);
+    --business: rgb(122,170,255);
+    --success: rgb(34,197,94);
+    --warn: rgb(245,158,11);
+    --warn2: rgb(247,173,49);
+    --error: rgb(242,90,90);
+    --divider: rgba(249,250,251,.35);
+  }
+
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 26px 24px 60px; background: var(--page); color: var(--label1);
+    font: 14px/1.6 var(--font); -webkit-font-smoothing: antialiased; }
+  .page { max-width: 1060px; margin: 0 auto; }
+  h1 { font-size: 24px; line-height: 1.3; margin: 0 0 8px; letter-spacing: -.01em; }
+  .lede { color: var(--label2); margin: 0 0 16px; font-size: 13px; }
+  code { font: 12px/1.5 var(--mono); background: var(--layer2); border: .5px solid var(--l2);
+    border-radius: 4px; padding: 1px 5px; }
+
+  .ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 9px 12px;
+    margin: 0 0 20px; background: var(--layer2); border-radius: 12px;
+    box-shadow: 0 0 0 .5px var(--l3); }
+  .btn { height: 28px; padding: 0 11px; border: 0; border-radius: 10px; background: var(--layer1);
+    color: var(--label2); font: 500 12.5px/20px var(--font); cursor: pointer; }
+  body[data-theme="light"] .btn { box-shadow: inset 0 0 0 .5px var(--l3); }
+  .btn[aria-pressed="true"] { background: var(--business); color: #fff; box-shadow: none; }
+  .btn:focus-visible { outline: 2px solid var(--business); outline-offset: 1px; }
+  .sep { width: 1px; height: 18px; background: var(--l2); }
+  .grow { flex: 1; }
+  .hint { color: var(--label3); font-size: 12px; }
+
+  /* 宿主 0.1.2-rc.1 起的全局规则（dsh-client-ui-theme/src/styles/corner-shape.css）：
+     @supports (corner-shape: superellipse(1.5)) { * { corner-shape: superellipse(1.5) } }
+     本页把范围限定在 .stage（两个 dock 所在的面），机制相同：corner-shape 不继承，
+     靠 * 命中每个元素；「前」在自己的规则块里写 corner-shape: round opt-out，
+     「后」不写，于是继承宿主的 superellipse(1.5)。 */
+  @supports (corner-shape: superellipse(1.5)) {
+    :root { --dsw-corner-shape: superellipse(1.5); }
+    .stage, .stage * { corner-shape: var(--dsw-corner-shape); }
+  }
+
+  /* ================= 对比两栏 ================= */
+  .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  .side h3 { display: flex; align-items: baseline; gap: 8px; font-size: 13px; margin: 0 0 6px; }
+  .side h3 .n { font: 500 11px/18px var(--mono); color: var(--label3);
+    border: .5px solid var(--l2); border-radius: 99px; padding: 0 7px; }
+  .side h3 .sub { font-weight: 400; color: var(--label3); font-size: 11.5px; }
+  .side.after h3 .n { color: var(--success); border-color: color-mix(in srgb, var(--success) 45%, transparent); }
+
+  .dock { background: var(--surface); border-radius: 16px; padding: 2px 0;
+    box-shadow: 0 0 0 .5px var(--l1); overflow: hidden; }
+  .row { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 4px 10px 4px 12px; }
+  .row + .row { box-shadow: inset 0 1px 0 var(--l1); }
+  .lead { flex: none; width: 16px; height: 16px; display: grid; place-items: center; color: var(--label2); }
+  .lead svg { display: block; }
+  .preview { flex: auto; min-width: 0; display: flex; flex-direction: column; gap: 4px;
+    font-size: 13px; font-family: Inter, var(--font); }
+  .line { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .time { flex: none; color: var(--label3); font-variant-numeric: tabular-nums; }
+  .count { flex: none; color: var(--label3); font-variant-numeric: tabular-nums; }
+  .count.due { color: var(--warn2); }
+  .prompt { flex: 1; min-width: 0; color: var(--dimmed); white-space: nowrap; overflow: hidden;
+    text-overflow: ellipsis; }
+
+  /* ================= 条本体 ================= */
+  .bar { position: relative; overflow: hidden; }
+  .fill { position: relative; z-index: 1; height: 100%; width: var(--static, 62%);
+    min-width: 10px; background: var(--brand); }
+
+  /* 「前」：later 现状（styles.ts:196-204）
+       height: 6px; border-radius: 999px; corner-shape: round;
+       background: --dsw-alias-interactive-bg-hover; 无描边、无 box-sizing。 */
+  .stage[data-side="before"] .bar {
+    height: 6px;
+    border-radius: 999px;
+    corner-shape: round;
+    background: var(--hover);
+  }
+  .stage[data-side="before"] .fill { border-radius: 999px; corner-shape: round; }
+
+  /* 「后」：官方 `.timeline-progress` + dock 覆写（timeline.css:92/168/179）
+       height: 8px; box-sizing: border-box; border: .5px solid --border-l1;
+       border-radius: 8px; background: --bg-layer-1；
+       不写 corner-shape，由宿主全局规则给 superellipse(1.5)。
+     填充：border-radius: inherit（官方 span）。 */
+  .stage[data-side="after"] .bar {
+    box-sizing: border-box;
+    height: 8px;
+    border: .5px solid var(--l1);
+    border-radius: 8px;
+    background: var(--layer1);
+  }
+  .stage[data-side="after"] .fill { border-radius: inherit; }
+
+  /* 暂停行剩余段：借用官方分段进度条的 blocked 纹理（timeline.css:99），静态不滚动。
+     只改轨道底纹，填充（已过段，brand-primary）仍盖在上面；暂停行仍不挂流光。 */
+  .stage[data-side="after"] .row.is-paused .bar {
+    background: repeating-linear-gradient(135deg,
+      color-mix(in srgb, var(--label2) 22%, var(--bg-base)) 0 3px,
+      var(--bg-base) 3px 6px);
+  }
+
+  /* 流光：官方 timeline.css:105-106 那条（100deg 扫光，3s 线性循环）。
+     官方只在「非分段 + data-status=active」的填充段上挂 ::after；
+     这里按「非暂停阶段」覆盖到除暂停外的行（含 overdue，它仍在排队等会话空闲）。
+     暂停行（.is-paused）刻意不加 —— 静止就是暂停态的全部语义。 */
+  @keyframes timeline-flow { to { transform: translateX(100%); } }
+  .stage[data-side="after"] .row:not(.is-paused) .fill::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(100deg, transparent 15%,
+      color-mix(in srgb, var(--bg-base) 35%, transparent) 50%, transparent 85%);
+    transform: translateX(-100%);
+    animation: timeline-flow 3s linear infinite;
+  }
+  /* 关掉流光的开关：回到 translateX(-100%)（整个扫光在 fill 左侧之外，不可见）。 */
+  body[data-flow="off"] .stage[data-side="after"] .row:not(.is-paused) .fill::after { animation: none; }
+  @media (prefers-reduced-motion: reduce) {
+    .stage[data-side="after"] .row:not(.is-paused) .fill::after { animation: none !important; }
+  }
+
+  /* ================= 放大对照 ================= */
+  h2 { font-size: 15px; margin: 28px 0 8px; }
+  .zoomwrap { background: var(--surface); border-radius: 12px; padding: 14px 16px;
+    box-shadow: 0 0 0 .5px var(--l1); }
+  .zoomrow { display: flex; align-items: center; gap: 14px; padding: 8px 0; }
+  .zoomrow + .zoomrow { border-top: .5px solid var(--l1); }
+  .ztag { flex: none; width: 230px; font-size: 12px; color: var(--label2); }
+  .ztag b { display: block; color: var(--label1); font-weight: 600; }
+  .zclip { flex: 1; min-width: 0; height: 34px; display: flex; align-items: center; overflow: hidden; }
+  .zinner { transform: scale(3); transform-origin: left center; width: 320px; }
+  .zinner .bar { width: 300px; }
+  .zinner .fill { animation: none; }
+
+  /* ================= 对照表 ================= */
+  table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 12.5px; }
+  th, td { border-bottom: .5px solid var(--l2); padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { color: var(--label3); font-weight: 500; }
+  td.mono { font-family: var(--mono); font-size: 12px; white-space: nowrap; }
+  .good { color: var(--success); } .bad { color: var(--error); } .mid { color: var(--warn2); }
+  .noteBox { margin-top: 12px; padding: 10px 12px; border-left: 2px solid var(--business);
+    background: var(--layer2); border-radius: 0 12px 12px 0; font-size: 12.5px; color: var(--label2); }
+  .noteBox b { color: var(--label1); }
+  .noteBox.warn { border-left-color: var(--warn2); }
+  .kbd { font: 11.5px/1.5 var(--mono); color: var(--label3); }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 10px; font-size: 12px; color: var(--label2); }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+</style>
+</head>
+<body data-theme="dark" data-flow="on">
+<div class="page">
+
+  <h1>进度条轨道：与官方 Timeline 完全同步（前 / 后）</h1>
+  <p class="lede">
+    <b>前</b> = later 现状（<code>src/client/styles.ts:196-204</code>）；<b>后</b> = 逐项对齐官方 dock 内的
+    <code>.timeline-progress</code>（<code>timeline.css:92 / 168 / 179</code> + 宿主全局
+    <code>corner-shape</code>）。两边同一个 dock 面、同一组比例，只差轨道。
+  </p>
+
+  <div class="ctl">
+    <button class="btn" id="themeBtn" aria-pressed="false">切成浅色</button>
+    <button class="btn" id="flowBtn" aria-pressed="true">流光：开</button>
+    <span class="sep"></span>
+    <span class="kbd">填充色 / 10px 保底 / 等分刻度未动（见页底）</span>
+    <span class="grow"></span>
+    <span class="hint">两条的差异只在轨道与圆角，行内文字逐字相同</span>
+  </div>
+
+  <div class="compare">
+    <!-- ============ 前：later 现状 ============ -->
+    <div class="side before">
+      <h3><span class="n">前</span> later 现状 <span class="sub">6px · 胶囊 999px · corner-shape: round · hover 底</span></h3>
+      <div class="stage" data-side="before">
+        <div class="dock">
+          <div class="row">
+            <span class="lead">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3">
+                <circle cx="8" cy="8" r="6.2" /><path d="M8 4.6V8l2.4 1.6" /></svg>
+            </span>
+            <div class="preview">
+              <div class="line"><span class="time">14:30</span><span class="count">剩 12:30</span>
+                <span class="prompt">帮我看下这条 PR 的测试为啥挂</span></div>
+              <div class="bar" data-ratio="0.62"><div class="fill" style="--static:62%"></div></div>
+            </div>
+          </div>
+          <div class="row">
+            <span class="lead">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3">
+                <circle cx="8" cy="8" r="6.2" /><path d="M8 4.6V8l2.4 1.6" /></svg>
+            </span>
+            <div class="preview">
+              <div class="line"><span class="time">17:00</span><span class="count">剩 2:30:00</span>
+                <span class="prompt">三小时后提醒我把构建产物清一下</span></div>
+              <div class="bar" data-ratio="0.38"><div class="fill" style="--static:38%"></div></div>
+            </div>
+          </div>
+          <div class="row">
+            <span class="lead">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3">
+                <circle cx="8" cy="8" r="6.2" /><path d="M8 4.6V8l2.4 1.6" /></svg>
+            </span>
+            <div class="preview">
+              <div class="line"><span class="time">15:00</span><span class="count due">即将发送</span>
+                <span class="prompt">到点了但会话正忙，这条还压着</span></div>
+              <div class="bar" data-ratio="0.995"><div class="fill" style="--static:100%"></div></div>
+            </div>
+          </div>
+          <div class="row">
+            <span class="lead">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3">
+                <circle cx="8" cy="8" r="6.2" /><path d="M8 4.6V8l2.4 1.6" /></svg>
+            </span>
+            <div class="preview">
+              <div class="line"><span class="time">18:10</span><span class="count">剩 1:58:00</span>
+                <span class="prompt">刚建好两小时窗口，实际只走了 0.2%</span></div>
+              <div class="bar" data-ratio="0.002"><div class="fill" style="--static:0.2%"></div></div>
+            </div>
+          </div>
+          <div class="row is-paused">
+            <span class="lead">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3">
+                <circle cx="8" cy="8" r="6.2" /><path d="M8 4.6V8l2.4 1.6" /></svg>
+            </span>
+            <div class="preview">
+              <div class="line"><span class="time">16:20</span><span class="count">已暂停</span>
+                <span class="prompt">这条停住了，条长与点暂停前一帧严格一致</span></div>
+              <div class="bar" data-ratio="0.47"><div class="fill" style="--static:47%"></div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ============ 后：官方原样 ============ -->
+    <div class="side after">
+      <h3><span class="n">后</span> 官方原样 <span class="sub">8px · 8px 圆角 · layer-1 + .5px 描边 · superellipse(1.5)</span></h3>
+      <div class="stage" data-side="after">
+        <div class="dock">
+          <div class="row">
+            <span class="lead">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3">
+                <circle cx="8" cy="8" r="6.2" /><path d="M8 4.6V8l2.4 1.6" /></svg>
+            </span>
+            <div class="preview">
+              <div class="line"><span class="time">14:30</span><span class="count">剩 12:30</span>
+                <span class="prompt">帮我看下这条 PR 的测试为啥挂</span></div>
+              <div class="bar" data-ratio="0.62"><div class="fill" style="--static:62%"></div></div>
+            </div>
+          </div>
+          <div class="row">
+            <span class="lead">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3">
+                <circle cx="8" cy="8" r="6.2" /><path d="M8 4.6V8l2.4 1.6" /></svg>
+            </span>
+            <div class="preview">
+              <div class="line"><span class="time">17:00</span><span class="count">剩 2:30:00</span>
+                <span class="prompt">三小时后提醒我把构建产物清一下</span></div>
+              <div class="bar" data-ratio="0.38"><div class="fill" style="--static:38%"></div></div>
+            </div>
+          </div>
+          <div class="row">
+            <span class="lead">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3">
+                <circle cx="8" cy="8" r="6.2" /><path d="M8 4.6V8l2.4 1.6" /></svg>
+            </span>
+            <div class="preview">
+              <div class="line"><span class="time">15:00</span><span class="count due">即将发送</span>
+                <span class="prompt">到点了但会话正忙，这条还压着</span></div>
+              <div class="bar" data-ratio="0.995"><div class="fill" style="--static:100%"></div></div>
+            </div>
+          </div>
+          <div class="row">
+            <span class="lead">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3">
+                <circle cx="8" cy="8" r="6.2" /><path d="M8 4.6V8l2.4 1.6" /></svg>
+            </span>
+            <div class="preview">
+              <div class="line"><span class="time">18:10</span><span class="count">剩 1:58:00</span>
+                <span class="prompt">刚建好两小时窗口，实际只走了 0.2%</span></div>
+              <div class="bar" data-ratio="0.002"><div class="fill" style="--static:0.2%"></div></div>
+            </div>
+          </div>
+          <div class="row is-paused">
+            <span class="lead">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3">
+                <circle cx="8" cy="8" r="6.2" /><path d="M8 4.6V8l2.4 1.6" /></svg>
+            </span>
+            <div class="preview">
+              <div class="line"><span class="time">16:20</span><span class="count">已暂停</span>
+                <span class="prompt">这条停住了，条长与点暂停前一帧严格一致</span></div>
+              <div class="bar" data-ratio="0.47"><div class="fill" style="--static:47%"></div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="legend">
+    <span><i style="background:var(--brand)"></i>填充 = brand-primary（未改）</span>
+    <span><i style="background:var(--hover)"></i>「前」轨道 = interactive-bg-hover</span>
+    <span><i style="background:var(--layer1);box-shadow:inset 0 0 0 1px var(--l2)"></i>「后」轨道 = bg-layer-1 + border-l1</span>
+    <span><i style="background:repeating-linear-gradient(135deg, var(--label2) 0 3px, var(--bg-base) 3px 6px);opacity:.55"></i>「后」暂停行剩余段 = 官方 blocked 斜纹（静态）</span>
+    <span>同一比例、同一 dock 面、同一组行内文字</span>
+  </div>
+
+  <h2>放大 3 倍看左端：圆角与角形</h2>
+  <div class="zoomwrap">
+    <div class="zoomrow">
+      <div class="ztag"><b>前 · later 现状</b>999px 胶囊 + <code>corner-shape: round</code><br />左端是半圆</div>
+      <div class="zclip"><div class="zinner"><div class="stage" data-side="before">
+        <div class="bar"><div class="fill" style="--static:62%"></div></div>
+      </div></div></div>
+    </div>
+    <div class="zoomrow">
+      <div class="ztag"><b>后 · 官方原样</b>8px 圆角 + 继承 <code>superellipse(1.5)</code><br />左端是超椭圆角</div>
+      <div class="zclip"><div class="zinner"><div class="stage" data-side="after">
+        <div class="bar"><div class="fill" style="--static:62%"></div></div>
+      </div></div></div>
+    </div>
+  </div>
+
+  <h2>逐项差异（官方 vs later）</h2>
+  <table>
+    <thead><tr><th>项</th><th>官方（dock 内）</th><th>later 现状</th><th>完全同步后</th></tr></thead>
+    <tbody>
+      <tr><td>高度</td><td class="mono">8px</td><td class="mono">6px（紧凑 4px）</td><td class="mono">8px（紧凑档另议）</td></tr>
+      <tr><td>圆角</td><td class="mono">8px</td><td class="mono">999px（胶囊）</td><td class="mono">8px</td></tr>
+      <tr><td>角形</td><td>不写，随宿主全局 <code>superellipse(1.5)</code></td><td class="mono">corner-shape: round</td><td>不写（删掉 opt-out）</td></tr>
+      <tr><td>轨道底</td><td class="mono">--dsw-alias-bg-layer-1</td><td class="mono">--dsw-alias-interactive-bg-hover</td><td class="mono">--dsw-alias-bg-layer-1</td></tr>
+      <tr><td>描边</td><td class="mono">.5px solid --dsw-alias-border-l1</td><td class="mono">无</td><td class="mono">.5px solid --dsw-alias-border-l1</td></tr>
+      <tr><td>box-sizing</td><td class="mono">border-box（.timeline-dock *）</td><td>未写</td><td class="mono">border-box</td></tr>
+      <tr><td>填充圆角</td><td class="mono">border-radius: inherit</td><td class="mono">999px 胶囊</td><td class="mono">border-radius: inherit</td></tr>
+      <tr><td>填充色</td><td>按状态（成功 / business / 底 / 斜纹）</td><td class="mono">--dsw-alias-brand-primary</td><td class="mid">不改（不属于轨道）</td></tr>
+      <tr><td>分段</td><td>dock 默认分段四态</td><td>不分段，等分刻度</td><td class="mid">不改（不属于轨道）</td></tr>
+      <tr><td>流光（非暂停）</td><td class="mono">timeline-flow · 100deg · 3s linear</td><td class="mono">无</td><td class="mono">加（非暂停行）</td></tr>
+      <tr><td>暂停行剩余段</td><td class="mono">blocked 斜纹（135deg · 3/6px）</td><td class="mono">无纹理（P1）</td><td class="mono">借用 blocked 斜纹（静态，仅轨道）</td></tr>
+      <tr><td>10px 保底</td><td>无</td><td class="mono">min-width: 10px</td><td class="mid">不改（见页底）</td></tr>
+    </tbody>
+  </table>
+
+  <div class="noteBox warn">
+    <b>代价先说：轨道底几乎看不见了。</b>「前」的 hover 底叠在 dock 面上，对比度约
+    <b>1.26:1</b>（深）/ 1.11:1（浅）；「后」的 layer-1 几乎是同色，约 <b>1.05:1</b>（深）/ 1.04:1（浅），
+    描边约 1.13:1（深）/ 1.05:1（浅）。官方敢这么用是因为它的 dock <b>默认分段</b>（done/active/pending/blocked 四色把条填满），
+    later 不分段，剩下的部分只有轨道本身——所以"完全同步"之后，later 的「还剩多少」会<b>比现在更难看见</b>。
+    这是对齐官方形态的直接代价，不是 bug，但值得在决定前看见。
+  </div>
+
+  <div class="noteBox">
+    <b>不改什么（都不属于「轨道」）：</b>填充色（brand-primary）、10px 保底宽度、等分刻度、紧凑档 4px、
+    行内文字与按钮。这些在 docs/ui/39 里有各自的讨论。本页动的是轨道那五条声明 + 删一个
+    <code>corner-shape: round</code>，并按「非暂停阶段加流光」给「后」侧加了官方
+    <code>timeline-flow</code>（100deg · 3s linear infinite；<code>prefers-reduced-motion</code> 下停）；
+    暂停行的剩余段则借用官方分段进度条 <code>data-part=blocked</code> 的静态斜纹
+    （<code>timeline.css:99</code>，135deg · 3px/6px，只改轨道底纹、不含动画）。
+  </div>
+
+  <div class="noteBox">
+    <b>怎么验的。</b>两条轨道都用与官方同源的真实 CSS 值（<code>timeline.css</code> / <code>design-platform.css</code>），
+    页面在 Chromium 里实渲染；圆角与角形用 3 倍放大对比，可与上方 1x 对照。
+    <code>@supports</code> 条件保证旧引擎上「后」退回圆形角（与官方行为一致）。
+  </div>
+
+</div>
+
+<script>
+  (function () {
+    var body = document.body;
+    var btn = document.getElementById('themeBtn');
+    btn.addEventListener('click', function () {
+      var dark = body.dataset.theme === 'dark';
+      body.dataset.theme = dark ? 'light' : 'dark';
+      btn.setAttribute('aria-pressed', dark ? 'true' : 'false');
+      btn.textContent = dark ? '切成深色' : '切成浅色';
+    });
+
+    var flowBtn = document.getElementById('flowBtn');
+    flowBtn.addEventListener('click', function () {
+      var on = body.dataset.flow !== 'on';
+      body.dataset.flow = on ? 'on' : 'off';
+      flowBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      flowBtn.textContent = on ? '流光：开' : '流光：关';
+    });
+  })();
+</script>
+</body>
+</html>

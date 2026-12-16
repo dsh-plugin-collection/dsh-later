@@ -234,7 +234,7 @@ const COMPONENTS = [
      故由 JS 侧改走静态 width 路径（见 ScheduleDock 的 prefersReducedMotion）。 */
 '  .ss-dock-bar-fill { animation: none !important; }',
 '}',
-/* 暂停态（P1：不额外加样式）。
+/* 暂停态（classic 档沿用 P1：不额外加样式；官方同步档的剩余段斜纹见下）。
    暂停 = 原条 + 完全静止：不叠加斜纹/冰封/阻塞头，也不改底色、不变色。
    状态由「动 / 静」对比表达——进行中进度条在推进，暂停时停住。
    注意：**不额外叠流动纹理**。先前误把"进行中加流光"当作 P1 的一部分实现，
@@ -256,6 +256,43 @@ const COMPONENTS = [
 '.ss-dock-bar-divider {',
 '  position: absolute; inset: 0; pointer-events: none;',
 '  background-repeat: no-repeat;',
+'}',
+/* 官方同步档（默认）：轨道几何 / 描边 / 底色与宿主 `.timeline-progress` 同步
+   （timeline.css:92 轨道、:168 border-box、:179 dock 内高 8px），非暂停行带官方流光
+   （timeline.css:105-106）。上面 classic 原块原样保留，本组只靠根元素
+   `data-bar-style="official"` 覆盖，档位由设置 `progressBarStyle` 决定、即时生效。
+   官方没有紧凑档：本组选择器特指度 (0,3,0) 压过 `.ss-dock-bars-compact .ss-dock-bar`
+   的 (0,2,0)，紧凑 dock 同样画 8px。corner-shape 改回跟随宿主全局 token
+   （`--dsw-corner-shape` = superellipse(1.5)），不再由本插件写 round 退出。 */
+'.ss-dock-root[data-bar-style="official"] .ss-dock-bar {',
+'  box-sizing: border-box; height: 8px;',
+'  border: .5px solid var(--dsw-alias-border-l1); border-radius: 8px;',
+'  background: var(--dsw-alias-bg-layer-1);',
+'  corner-shape: var(--dsw-corner-shape, round);',
+'}',
+'.ss-dock-root[data-bar-style="official"] .ss-dock-bar-fill {',
+'  border-radius: inherit; corner-shape: var(--dsw-corner-shape, round);',
+'}',
+/* 流光逐字照抄官方 timeline.css:105-106：100deg 扫光、3s 线性循环；
+   只给非暂停行（含 overdue——它在排队等会话空闲，仍属活动阶段），暂停行维持静止。
+   reduced-motion 下停掉（官方 timeline.css:354 同口径）。 */
+'@keyframes ss-dock-bar-flow { to { transform: translateX(100%); } }',
+'.ss-dock-root[data-bar-style="official"] .ss-dock-row:not(.ss-paused) .ss-dock-bar-fill::after {',
+"  content: ''; position: absolute; inset: 0;",
+'  background: linear-gradient(100deg, transparent 15%, color-mix(in srgb, var(--dsw-alias-bg-base) 35%, transparent) 50%, transparent 85%);',
+'  transform: translateX(-100%);',
+'  animation: ss-dock-bar-flow 3s linear infinite;',
+'}',
+'@media (prefers-reduced-motion: reduce) {',
+'  .ss-dock-root[data-bar-style="official"] .ss-dock-row:not(.ss-paused) .ss-dock-bar-fill::after { animation: none !important; }',
+'}',
+/* 暂停行的剩余段（轨道）借用官方分段进度条 `data-part=blocked` 的斜纹纹理
+   （timeline.css:99：`repeating-linear-gradient(135deg, color-mix(label-secondary 22%, bg-base)
+   0 3px, bg-base 3px 6px)`），静态不滚动，与「暂停 = 停下」的语义一致；填充仍是已过段
+   （brand-primary）、暂停动画仍为 none，`prefers-reduced-motion` 下纹路本就不动。
+   只作用于官方同步档的轨道：classic 档保持 P1「原条 + 静止」不叠纹理。 */
+'.ss-dock-root[data-bar-style="official"] .ss-dock-row.ss-paused .ss-dock-bar {',
+'  background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--dsw-alias-label-secondary) 22%, var(--dsw-alias-bg-base)) 0 3px, var(--dsw-alias-bg-base) 3px 6px);',
 '}',
 /* 动作区间距 = 宿主 `.actions` 的 `gap: 8px`（issue #224）。曾写成 10px，与同一行的
    `.ss-dock-row`/`.ss-dock-header` 的 10px 混为一谈 —— 那两处宿主也是 10px，只有动作区是 8px。
