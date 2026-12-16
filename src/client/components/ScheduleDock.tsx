@@ -1011,7 +1011,7 @@ export function ScheduleDock({ callCommand, loadImage, peekImage, localMediaUrl,
         <li key={item.id} className="ss-dock-row" data-ss-dock-row={item.id}>
           {schedules.length === 1 && (
             <span className="ss-dock-lead" aria-hidden="true">
-              <IconClock size={16} />
+              <IconClock size={14} />
             </span>
           )}
           <InlineEditorCompat
@@ -1086,7 +1086,7 @@ export function ScheduleDock({ callCommand, loadImage, peekImage, localMediaUrl,
         */}
         {schedules.length === 1 && (
           <span className="ss-dock-lead" aria-hidden="true">
-            <IconClock size={16} />
+            <IconClock size={14} />
           </span>
         )}
         <DockAttachments item={item} t={t} sessionId={sessionId} loadImage={loadImage} peekImage={peekImage} localMediaUrl={localMediaUrl} />
@@ -1172,7 +1172,7 @@ export function ScheduleDock({ callCommand, loadImage, peekImage, localMediaUrl,
             onClick={() => setCollapsed((value) => !value)}
           >
             <span className="ss-dock-lead" aria-hidden="true">
-              <IconClock size={16} />
+              <IconClock size={14} />
             </span>
             <span className="ss-dock-count">{t('panelCount', { n: schedules.length })}</span>
             {/*
@@ -1472,7 +1472,7 @@ function DockActions({
             disabled={busy}
             onClick={onResume}
           >
-            <IconPlay size={16} />
+            <IconPlay size={14} />
           </button>
         </Tooltip>
       ) : (
@@ -1487,7 +1487,7 @@ function DockActions({
             disabled={!canPauseNow || busy}
             onClick={onPause}
           >
-            <IconPause size={16} />
+            <IconPause size={14} />
           </button>
         </Tooltip>
       )}
@@ -1511,7 +1511,7 @@ function DockActions({
             disabled={busy || steerDone}
             onClick={onSteer}
           >
-            <IconSend size={16} />
+            <IconSend size={14} />
           </button>
         </Tooltip>
       )}

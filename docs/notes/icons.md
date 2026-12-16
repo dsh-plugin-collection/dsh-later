@@ -28,7 +28,7 @@
 | `TaskList` | `IconCloseOutlineRegular` |
 | `SchedulerSettingsCard` | `IconInfoOutlineRegular` |
 
-尺寸：dock 的编辑/删除/取消用 `size={14}`，暂停/恢复/插话用 `size={16}`，折叠头 lead 为 `IconClockOutlineRegular size={16}`，chevron 为 `size={14}`（图标尺寸与宿主 `.chevron` 的 14×14 一致）。
+尺寸：dock 的行内动作（编辑/删除/取消/保存/暂停/恢复/插话）统一 `size={14}`，折叠头与行首 lead 为 `IconClockOutlineRegular size={14}`（官方 `.lead` 的 `IconQueueOutlineRegular` 默认 14px，原 16px 已改），chevron 为 `size={14}`（图标尺寸与宿主 `.chevron` 的 14×14 一致）。
 
 chevron 的方向逐项对齐宿主 `QueueDock`（`QueueDock.tsx:185-187`）：**折叠 = `IconChevronUp`、展开 = `IconChevronDown`**。issue #223 之前是恒用 `IconChevronDown` + `transform: rotate(180deg)`，方向与宿主在两个状态上**都相反**——那段「chevron 上下对称、视觉一致」的旧判断已作废，`styles.ts` 里同段注释也已改写。
 

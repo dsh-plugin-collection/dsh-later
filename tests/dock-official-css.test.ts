@@ -197,6 +197,29 @@ test('#224 动作区间距 = 8px（宿主 .actions 同值），且不误改 row 
   );
 });
 
+test('行高与 lead 图标对齐官方：两行内容收竖直内边距到总高 36px，行首时钟 14px', () => {
+  // 官方单条行是 36px 高（.row min-height:36px + 4px 上下 padding，单行 preview 20px）。
+  // 我们的行是两行（20px 文本 + 4px gap + 8px 官方轨道 = 32px），若照抄 4px 竖直内边距
+  // 就是 40px+，叠在官方队列行下面会明显高一截。改成 2px：32 + 2*2 = 36。
+  const row = ruleOf('.ss-dock-row');
+  assert.equal(declOf(row.body, 'min-height'), '36px', '行高下限仍与官方 .row 同为 36px');
+  assert.equal(declOf(row.body, 'padding'), '2px 5px 2px 12px',
+    '两行内容下竖直内边距收为 2px，总高才回到 36px；横向 12/5 与官方 .row 不变');
+  assert.equal(declOf(row.body, 'gap'), '10px', '行内 gap 与官方 .row 同为 10px');
+
+  // 行首 glyph：官方 .lead 里的 IconQueueOutlineRegular 默认 14px（artwork size:14），
+  // 行内动作按钮（编辑/删除 → 14，发送默认 artwork size:14）全是 14px。
+  // 我们此前用 16px 时钟 + 16px 的暂停/恢复/插话，视觉上比官方大一圈。
+  const dock = readFileSync(new URL('../src/client/components/ScheduleDock.tsx', import.meta.url), 'utf8');
+  const clockSizes = [...dock.matchAll(/<IconClock size=\{(\d+)\}/g)].map((m) => m[1]);
+  assert.deepEqual(clockSizes, ['14', '14', '14'], '三处行首/折叠头时钟都应为 14px，对齐官方 lead');
+  for (const name of ['IconPlay', 'IconPause', 'IconSend', 'IconEdit', 'IconTrash']) {
+    const sizes = [...dock.matchAll(new RegExp(`<${name} size=\\{(\\d+)\\}`, 'g'))].map((m) => m[1]);
+    assert.ok(sizes.length > 0 && sizes.every((v) => v === '14'),
+      `${name} 必须统一 14px（官方行内动作图标均为 14px；此前 16px 与同排 14px 的编辑/删除混用）`);
+  }
+});
+
 /* ===================== #225 折叠头禁用态游标 ===================== */
 
 test('#225 折叠头 :disabled 游标回 default（宿主 .header:disabled 逐字同形）', () => {

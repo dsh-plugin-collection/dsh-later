@@ -138,9 +138,12 @@ const COMPONENTS = [
 '  margin: 0; padding: 0; list-style: none;',
 '  max-height: 180px; overflow-y: auto;',
 '}',
+/* 行几何：两行内容（时间/倒计时/正文 20px + gap 4px + 进度条 8px = 32px）要保持与宿主单行
+   `.row` 相同的 36px 总高，竖直内边距从 4px 收到 2px：32 + 2*2 = 36。classic 档条高 6px 时
+   内容 30px + 4px = 34px，仍由 min-height: 36px 托住。横向 padding/gap 照宿主不变。 */
 '.ss-dock-row {',
 '  box-sizing: border-box; display: flex; align-items: center; gap: 10px;',
-'  width: 100%; min-height: 36px; padding: 4px 5px 4px 12px; border-radius: var(--dsw-radius-md, 12px);',
+'  width: 100%; min-height: 36px; padding: 2px 5px 2px 12px; border-radius: var(--dsw-radius-md, 12px);',
 '}',
 '.ss-dock-row + .ss-dock-row { box-shadow: inset 0 1px 0 var(--dsw-alias-border-l1); }',
 /* QueueDock 的 preview 是单行文本；同位放「时间 · 倒计时 · 内容」+ boss 进度条（保留插件特性）。 */
