@@ -14,7 +14,8 @@
        - box-sizing: border-box   （.timeline-dock *，timeline.css:168）
        - border: .5px solid var(--dsw-alias-border-l1)   （timeline.css:92）
        - border-radius: 8px                              （timeline.css:92）
-       - background: var(--dsw-alias-bg-layer-1)         （timeline.css:92）
+       - background: var(--dsw-alias-bg-base)            （timeline.css:98：官方分段 pending 的底色；
+                                                          深色下即「黑的部分」，官方非分段轨道才是 bg-layer-1）
        - 不写 corner-shape：宿主从 0.1.2-rc.1 起有全局
          `* { corner-shape: superellipse(1.5) }`（corner-shape.css）
        - 填充：border-radius: inherit（官方 `.timeline-progress>span`）
@@ -149,9 +150,9 @@
   }
   .stage[data-side="before"] .fill { border-radius: 999px; corner-shape: round; }
 
-  /* 「后」：官方 `.timeline-progress` + dock 覆写（timeline.css:92/168/179）
+  /* 「后」：官方 `.timeline-progress` + dock 覆写（timeline.css:92/98/168/179）
        height: 8px; box-sizing: border-box; border: .5px solid --border-l1;
-       border-radius: 8px; background: --bg-layer-1；
+       border-radius: 8px; background: --bg-base（官方分段 pending 段，即深色下的黑底）；
        不写 corner-shape，由宿主全局规则给 superellipse(1.5)。
      填充：border-radius: inherit（官方 span）。 */
   .stage[data-side="after"] .bar {
@@ -159,7 +160,7 @@
     height: 8px;
     border: .5px solid var(--l1);
     border-radius: 8px;
-    background: var(--layer1);
+    background: var(--bg-base);
   }
   .stage[data-side="after"] .fill { border-radius: inherit; }
 
@@ -371,7 +372,7 @@
   <div class="legend">
     <span><i style="background:var(--brand)"></i>填充 = brand-primary（未改）</span>
     <span><i style="background:var(--hover)"></i>「前」轨道 = interactive-bg-hover</span>
-    <span><i style="background:var(--layer1);box-shadow:inset 0 0 0 1px var(--l2)"></i>「后」轨道 = bg-layer-1 + border-l1</span>
+    <span><i style="background:var(--bg-base);box-shadow:inset 0 0 0 1px var(--l2)"></i>「后」轨道剩余段 = bg-base（官方 pending）+ border-l1</span>
     <span><i style="background:repeating-linear-gradient(135deg, var(--label2) 0 3px, var(--bg-base) 3px 6px);opacity:.55"></i>「后」暂停行剩余段 = 官方 blocked 斜纹（静态）</span>
     <span>同一比例、同一 dock 面、同一组行内文字</span>
   </div>
@@ -399,7 +400,7 @@
       <tr><td>高度</td><td class="mono">8px</td><td class="mono">6px（紧凑 4px）</td><td class="mono">8px（紧凑档另议）</td></tr>
       <tr><td>圆角</td><td class="mono">8px</td><td class="mono">999px（胶囊）</td><td class="mono">8px</td></tr>
       <tr><td>角形</td><td>不写，随宿主全局 <code>superellipse(1.5)</code></td><td class="mono">corner-shape: round</td><td>不写（删掉 opt-out）</td></tr>
-      <tr><td>轨道底</td><td class="mono">--dsw-alias-bg-layer-1</td><td class="mono">--dsw-alias-interactive-bg-hover</td><td class="mono">--dsw-alias-bg-layer-1</td></tr>
+      <tr><td>轨道底（剩余段）</td><td class="mono">--dsw-alias-bg-base（分段 pending）</td><td class="mono">--dsw-alias-interactive-bg-hover</td><td class="mono">--dsw-alias-bg-base</td></tr>
       <tr><td>描边</td><td class="mono">.5px solid --dsw-alias-border-l1</td><td class="mono">无</td><td class="mono">.5px solid --dsw-alias-border-l1</td></tr>
       <tr><td>box-sizing</td><td class="mono">border-box（.timeline-dock *）</td><td>未写</td><td class="mono">border-box</td></tr>
       <tr><td>填充圆角</td><td class="mono">border-radius: inherit</td><td class="mono">999px 胶囊</td><td class="mono">border-radius: inherit</td></tr>
@@ -412,11 +413,12 @@
   </table>
 
   <div class="noteBox warn">
-    <b>代价先说：轨道底几乎看不见了。</b>「前」的 hover 底叠在 dock 面上，对比度约
-    <b>1.26:1</b>（深）/ 1.11:1（浅）；「后」的 layer-1 几乎是同色，约 <b>1.05:1</b>（深）/ 1.04:1（浅），
-    描边约 1.13:1（深）/ 1.05:1（浅）。官方敢这么用是因为它的 dock <b>默认分段</b>（done/active/pending/blocked 四色把条填满），
-    later 不分段，剩下的部分只有轨道本身——所以"完全同步"之后，later 的「还剩多少」会<b>比现在更难看见</b>。
-    这是对齐官方形态的直接代价，不是 bug，但值得在决定前看见。
+    <b>轨道底为什么用 <code>bg-base</code> 而不是非分段轨道的 <code>bg-layer-1</code>。</b>
+    官方 dock <b>默认分段</b>：已完成 done、进行中 active、未开始 pending、阻塞 blocked 四段把条填满，
+    其中「未开始/剩下的黑部分」是 <code>data-part=pending</code>，底色 <code>bg-base</code>（深色下 rgb(21,21,23)）；
+    <code>bg-layer-1</code> 只出现在官方<b>非分段</b>的轨道上（深色下 rgb(35,35,36)，偏灰）。
+    later 不分段，剩余部分就是轨道本身——只有跟 pending 同用 <code>bg-base</code>，深色下才和官方那条黑底一致。
+    对比度：bg-base 叠在 dock 面上约 <b>1.22:1</b>（深）/ 1.04:1（浅），比原本 layer-1 的 1.05:1（深）更容易看出「还剩多少」。
   </div>
 
   <div class="noteBox">

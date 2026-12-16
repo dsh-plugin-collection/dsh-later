@@ -211,7 +211,8 @@ const configSchema: z = s.object({
    * 提醒 dock 进度条的风格。
    *
    * - `official`：与 DSH 官方 `Progress` 同步——8px 高、8px 圆角、`.5px` 描边、
-   *   `bg-layer-1` 轨道底，非暂停阶段带官方流光（`prefers-reduced-motion` 下停）。
+   *   `bg-base` 轨道底（即官方分段条 `pending` 的底色），非暂停阶段带官方流光
+   *   （`prefers-reduced-motion` 下停）。
    *   默认。
    * - `classic`：本插件原外观——6px 高、`999px` 胶囊 + `corner-shape: round`、
    *   `interactive-bg-hover` 轨道底、无描边、无流光。

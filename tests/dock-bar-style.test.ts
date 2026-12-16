@@ -244,7 +244,7 @@ const OFFICIAL_BAR = '.ss-dock-root[data-bar-style="official"] .ss-dock-bar';
 const OFFICIAL_FILL = '.ss-dock-root[data-bar-style="official"] .ss-dock-bar-fill';
 const OFFICIAL_FLOW = '.ss-dock-root[data-bar-style="official"] .ss-dock-row:not(.ss-paused) .ss-dock-bar-fill::after';
 
-test('官方同步档：轨道 8px / border-box / .5px border-l1 / 8px 圆角 / bg-layer-1', () => {
+test('官方同步档：轨道 8px / border-box / .5px border-l1 / 8px 圆角 / bg-base（官方 pending 底色）', () => {
   const hits = rules.filter((r) => r.selector === OFFICIAL_BAR && r.media === null);
   assert.equal(hits.length, 1, `应恰好有一条 ${OFFICIAL_BAR} 规则，实到 ${hits.length}`);
   const body = hits[0]!.body;
@@ -252,7 +252,8 @@ test('官方同步档：轨道 8px / border-box / .5px border-l1 / 8px 圆角 / 
   assert.equal(declOf(body, 'height'), '8px');
   assert.equal(declOf(body, 'border'), '.5px solid var(--dsw-alias-border-l1)');
   assert.equal(declOf(body, 'border-radius'), '8px');
-  assert.equal(declOf(body, 'background'), 'var(--dsw-alias-bg-layer-1)');
+  assert.equal(declOf(body, 'background'), 'var(--dsw-alias-bg-base)',
+    '剩余段轨道底必须与官方分段 pending 同为 bg-base，深色下才是那条黑底而不是 layer-1 灰');
   // 官方不写 corner-shape: round，由宿主全局 superellipse 接管。
   assert.equal(declOf(body, 'corner-shape'), 'var(--dsw-corner-shape, round)',
     '官方同步档应跟宿主全局角形 token 走，不得写死 round 退出超椭圆');

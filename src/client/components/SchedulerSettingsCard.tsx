@@ -212,7 +212,7 @@ const SECTIONS: readonly SectionDef[] = [
          * 进度条风格（官方同步 / 原外观）。
          *
          * 默认 `official`：与宿主官方 `Progress` 同款轨道（8px 高、8px 圆角、
-         * `.5px` 描边、`bg-layer-1` 轨道底、非暂停流光）。`classic` 是原外观
+         * `.5px` 描边、`bg-base` 轨道底（官方分段条 `pending` 的底色）、非暂停流光）。`classic` 是原外观
          * （6px 胶囊 + `corner-shape: round` + `interactive-bg-hover`）。
          * 切换即时生效：`ScheduleDock` 订阅同一条设置轨道，根元素挂
          * `data-bar-style`，CSS 只靠它选档。
