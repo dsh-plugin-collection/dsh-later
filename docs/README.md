@@ -31,6 +31,20 @@
 | [ui/06-design-tokens.md](./ui/06-design-tokens.md) | Design Tokens 现状（宿主主题变量映射） |
 | [ui/08-microcopy.md](./ui/08-microcopy.md) | 微文案 |
 | [ui/09-session-presence.md](./ui/09-session-presence.md) | 会话定时状态显示（侧栏 badge 与悬浮卡片） |
+| [ui/37-official-style-contract.md](./ui/37-official-style-contract.md) | 官方风格覆盖契约（**规范**：控件选型、圆角/颜色/focus 环/胶囊的 token 兜底规则、可保留偏离清单、可落成测试的验收断言） |
+
+### 编号演示页（设计过程预览）
+
+`docs/ui/` 下编号 09–41 的 HTML 页是设计过程的对照预览，浏览器直接打开即可；
+CHANGELOG 与契约按编号引用它们（如 `docs/ui/38`、`docs/ui/41`）。按主题分组，
+**新增编号页必须登记到对应分组**（`tests/docs-ui-index.test.ts` 双向守卫）：
+
+- **会话状态与暂停表达**：[09 设计稿](./ui/09-session-presence-mockup.html) · [10 暂停按钮](./ui/10-pause-reminder-demo.html) · [11 悬浮卡片状态行](./ui/11-hover-card-status-demo.html) · [12 暂停斜纹](./ui/12-pause-hatch-styles.html) · [13 斜纹叠加](./ui/13-pause-hatch-overlay-demo.html) · [14 阻塞头与冰封](./ui/14-pause-blocker-and-ice.html) · [15 换一条通道](./ui/15-pause-expression-channels.html) · [16 活着/静止](./ui/16-motion-alive-vs-still.html)
+- **插话投递**：[17 schema 与 UI 草案](./ui/17-steer-delivery-settings.html) · [18 实机验收](./ui/18-steer-delivery-verification.html)
+- **时钟与状态图标**：[19 双版本](./ui/19-status-icons-dual-version.html) · [20 新旧对比](./ui/20-clock-icon-redesign.html) · [21 官方风格重设计](./ui/21-clock-icon-official-redesign.html) · [22 三态](./ui/22-clock-icon-three-states.html) · [23 三态还原动画](./ui/23-clock-icon-three-states-final.html) · [24 双版本预览](./ui/24-clock-icon-both-versions-preview.html) · [41 侧栏时钟官方重制](./ui/41-sidebar-clock-official-redesign.html)
+- **面板与延迟输入**：[25 改版对照](./ui/25-sched-panel-redesign.html) · [26 四条路线](./ui/26-sched-panel-alternatives.html) · [30 优化方案](./ui/30-sched-panel-optimize.html) · [31 延迟四种入口](./ui/31-delay-input.html) · [32 拖拽时间轴](./ui/32-drag-timeline.html) · [33 官方皮肤四方案](./ui/33-official-skin.html) · [34 拖拽官方皮肤](./ui/34-drag-official.html) · [35 窄面板翻页](./ui/35-narrow-paged.html) · [36 滑杆粗细](./ui/36-rail-thickness.html)
+- **/later 气泡、原生选项与 README 排版**：[27 气泡定时标记](./ui/27-later-bubble-clock.html) · [28 实现定稿](./ui/28-later-bubble-marker-implemented.html) · [29 原生样式选项](./ui/29-later-native-options.html) · [37 README 显著性](./ui/37-readme-later-prominence.html)
+- **设置卡与进度条**：[38 外观折叠分段](./ui/38-settings-section-grouping.html) · [39 进度条对齐](./ui/39-progress-bar-alignment.html) · [40 dock 进度条官方同步](./ui/40-dock-bar-official-sync.html)
 
 ## 设计阶段的存档（2026-09 定稿，实现已完成）
 
