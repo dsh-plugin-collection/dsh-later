@@ -4,6 +4,8 @@
 
 ## 未发布
 
+## 1.20.0 — 2026-12-17
+
 - **chore** **登记 `0.3.0-rc.2` / `0.3.0-rc.3` 两个内核代次，确认代码零适配**。内核 `latest` 与 `next` 双通道都已指向 `0.3.0-rc.3`；对已装树逐包 diff 取证：rc.1 → rc.2 只有注释与 doc-note 路径迁移，rc.2 → rc.3 在 8 枚 kernel-scoped 包、主包 `lib/` 与客户端内联面（primitives / theme / settings / renderer / conversation / locale）上零差异——有实质变更的 cua / user-questions / working-directory / tool-registry-native 等都不在本插件面上。两代入 `KERNEL_GENERATIONS` 台账（末代 tuple 逐代继承 `0.4.0-0` 上界），`devDependencies` 升到 `0.3.0-rc.3`，`VERIFIED_ON['1.19.0']` 扩到 18 代；四面全量 **绿 18 / 红 0**、UI 矩阵 **通过 2 / 不通过 0**（真 GUI 实例），README 支持矩阵同步为 18 代。详见 `docs/verification.md`。
 - **feat** **设置卡的「外观」折叠段现在无论收起还是展开，都看得出来是一组包含多项的折叠段**。它原先只是一行弱化的标题 + 箭头，展开后 7 个字段也没有边界，与常开段区分不开；现在收进一层轻卡片容器（设置卡面 `settings-card-fill` / `settings-card-stroke`，老内核无 token 时退回 `bg-layer-2` / `border-l4`，圆角带兜底值），折叠头提到与常开段标题同级（13px/600、`label-primary`），右侧显示项数摘要（如「7 项」），展开后字段区顶部有一条 `border-l1` 细线分隔；折叠/展开交互、`aria-expanded` 与 `hidden` 语义不变。旧设计见 `docs/ui/38-settings-section-grouping.html`，已同步为新形态。
 - **feat** **设置卡里的下拉全部换成同一套自绘列表，并为能直观区分的五档加上示意图预览**。原生 `<select>` 的 `<option>` 放不下 SVG，外观段里的进度条风格、定时消息标记、按钮位置、侧栏状态显示原先只能靠文字判断，现在与时钟图标风格一致改成 combobox/listbox：触发按钮和每个选项内联对应预览（官方/原效果进度条、气泡左上/上方/悬停标记、时钟按钮在输入框左/右、侧栏行带/不带状态徽标），上下/Home/End/Enter/Escape 与点外部关闭行为在所有下拉上一致；插话投递、未确认处理这两个纯行为枚举没有预览，也走同一套控件以统一外观与键盘交互。
