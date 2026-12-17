@@ -78,7 +78,7 @@ interface Rule {
    * 声明块编号：**一个花括号块**一个编号。
    *
    * `.a::before, .a::after { border-radius: 50%; corner-shape: round; }` 拆成两条选择器后
-   * 共享同一个块编号 —— 它们共用一份声明体，所以"成对"这件事按**块**计数（契约 §5 的 12 条
+   * 共享同一个块编号 —— 它们共用一份声明体，所以"成对"这件事按**块**计数（契约 §5 的 13 条
    * 也是按块数出来的），逐选择器拆分只用于"这条选择器是否被覆盖"的判断。
    */
   block: number;
@@ -227,8 +227,8 @@ function checkPillCornerShapes(sourceCss: string, expectedCount: number): void {
   );
 }
 
-/** 实测基线：契约 §5 修正后的数字（12 条胶囊规则，全部成对）。 */
-const PILL_RULE_COUNT = 12;
+/** 实测基线：契约 §5 修正后的数字（13 条胶囊规则，全部成对；含下拉里进度条 classic 预览的胶囊轨）。 */
+const PILL_RULE_COUNT = 13;
 
 const css = cssFrom(styles);
 
@@ -250,6 +250,7 @@ test('#238 每条胶囊规则都在**自己的规则块内**成对声明 corner-
       '.ss-hover-status-dot::after',
       '.ss-hover-status-dot::before',
       '.ss-panel-close',
+      '.ss-pv-bar[data-bar-style="classic"]',
       '.ss-sched-btn',
       '.ss-section-beta',
       '.ss-task-del',

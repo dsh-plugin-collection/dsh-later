@@ -80,7 +80,7 @@ test('设置卡：progressBarStyle 是 enum，两档齐全，默认 official', (
   assert.match(block, /progressBarStyleHint/);
 });
 
-test('设置卡：渲染出 ss-progressBarStyle 的 select，且提供两档 option', async () => {
+test('设置卡：渲染出 ss-progressBarStyle 的自绘下拉，且提供两档 option', async () => {
   const hostRequire = makeHostRequire();
   const mod = await compileClientModule('client/components/SchedulerSettingsCard.tsx', hostRequire);
   const react = hostRequire('react') as any;
@@ -91,19 +91,27 @@ test('设置卡：渲染出 ss-progressBarStyle 的 select，且提供两档 opt
     unset: async () => undefined,
   };
   const view = react.__mount(react.createElement(mod.SchedulerSettingsCard, { scope, t: (key: string) => key }));
-  const select = ((): any => {
+  const trigger = ((): any => {
     let found: any = null;
     const walk = (node: any): void => {
       if (found !== null || node === null || typeof node !== 'object' || !('type' in node)) return;
-      if (node.type === 'select' && node.props?.id === 'ss-progressBarStyle') found = node;
+      if (node.type === 'button' && node.props?.id === 'ss-progressBarStyle') found = node;
       for (const child of node.children ?? []) walk(child);
     };
     walk(view.tree);
     return found;
   })();
-  assert.ok(select !== null, '设置卡没有渲染出 id=ss-progressBarStyle 的 select');
-  assert.equal(select.props.value, 'official', '未写入时显示默认档 official');
-  const values = (select.children ?? []).map((option: any) => option.props?.value);
+  assert.ok(trigger !== null, '设置卡没有渲染出 id=ss-progressBarStyle 的下拉触发器');
+  assert.equal(trigger.props?.role, 'combobox', 'progressBarStyle 是自绘 combobox');
+  assert.equal(trigger.props?.['aria-expanded'], false, '初始收起');
+  (trigger.props?.onClick as () => void)();
+  const values: string[] = [];
+  const walk = (node: any): void => {
+    if (node === null || typeof node !== 'object' || !('type' in node)) return;
+    if (node.props?.role === 'option') values.push(String(node.props['data-value'] ?? ''));
+    for (const child of node.children ?? []) walk(child);
+  };
+  walk(view.tree);
   assert.deepEqual(values, ['official', 'classic'], '选项必须是 official / classic 两档');
 });
 
