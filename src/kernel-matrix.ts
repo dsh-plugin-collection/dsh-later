@@ -36,7 +36,7 @@ import { compareVersions } from './kernel-version.js';
  * - peer 条款由 `genPeerRange(id)` 从 id 推导：`>=<id> <该段上界>`（逐代枚举 + 各带上界；
  *   上界默认是该段下一 patch 的 `-0`，**末代可用 `ceiling` 字段显式放宽**，见 issue #257）
  * - `ceiling`（可选）：该代所在 tuple 的显式排他上界，覆盖「下一 patch `-0`」的推导值。
- *   目前只有末代 `0.3.0-rc.1` 带它（`0.4.0-0`）：0.3.x 的补丁线一次收掉，
+ *   末代 tuple `0.3.0-rc.1/rc.2/rc.3` 逐代都带它（`0.4.0-0`）：0.3.x 的补丁线一次收掉，
  *   不必等内核出了 `0.3.1` 再重走一遍「登记 + 放开上界 + 重发」。
  * - `sessionApi`：Session 读日志的形状（见 readOwnEvents / readInheritedEventCount）。
  *   现在表里**没有任何一代用 `legacy-events`**（0.1.1 已出表）；该取值与 read* 的兜底分支
@@ -478,6 +478,63 @@ export const KERNEL_GENERATIONS = [
      */
     ceiling: '0.4.0-0',
   },
+  {
+   /**
+    * `0.3.0-rc.2` 代次：0.3.0 线的第二个 rc。
+    *
+    * **代码零适配，逐项核过**：rc.1 → rc.2 两棵已装树逐包 `diff -rq` —— 8 枚
+    * kernel-scoped 包、主包与全部 client-ui 包里唯一的代码差异是**注释改写与
+    * doc-note 路径迁移**（`proposed/` → `implemented/`、`implemented/` →
+    * `archived/` 等），其余是 README / docs 与版本串；功能面与 rc.1 逐字同代。
+    *
+    * 当时**没入表**是因为那几轮改动（#262 接缝、#263 进度条官方同步）都是适配
+    * 「声明宽度 / 客户端形态」，rc.2 只作为 live GUI 与 gate 树被用到
+    * （`docs/verification.md` #257 一节、`docs/notes/dock-stack-contract.md` §6）。
+    * 2026-12-17 随 rc.3 一起补登记：代次表是回归清单的唯一来源，已发布的 rc
+    * 留在表外等于回归探针永远扫不到它。
+    *
+    * 实证（`--versions 0.3.0-rc.2 --steps mount,function,type,gate`）：四面全绿，
+    * 逐面记录见 `docs/verification.md`「0.3.0-rc.2 / 0.3.0-rc.3」一节；UI 面
+    * `npm run verify:ui -- --versions 0.3.0-rc.2` 同样通过（badge=1、错误=0）。
+    */
+    id: '0.3.0-rc.2',
+    sessionApi: 'own-events' as const,
+    /** 末代 tuple 的每一代都带同一声明（`tests/upstream-compat.test.ts` 逐代断言）。 */
+    ceiling: '0.4.0-0',
+  },
+  {
+   /**
+    * `0.3.0-rc.3` 代次：npm `latest` 与 `next` 双通道当前都指向它
+    * （`alpha` 仍停在 `0.3.0-alpha.1`），也是 live GUI（`127.0.0.1:3080`）跑的那代。
+    *
+    * **代码零适配，逐项核过**（rc.2 → rc.3 两棵已装树逐包 `diff -rq`）：
+    *
+    *  - 8 枚 kernel-scoped 包（agent / commands / llm / schedule / session /
+    *    session-projection / settings / tools）除 `dsh-tools` 的 README 三件外
+    *    **零文件差异**；
+    *  - 主包 `dsh` 的 `lib/` 零差异（变的是 `docs/`：capability-seams /
+    *    config-catalog / computer-use / user-questions 与 upgrade-guide 三篇新文档）；
+    *  - 插件客户端内联面（`dsh-client-ui-primitives` / `theme` / `settings-*` /
+    *    `renderer` / `conversation` / `locale`）零差异 —— 样式引用的 token 与图标
+    *    形状因此逐字不变；
+    *  - 有实质变更的包都不在本插件面上：`dsh-cua` / `dsh-cua-animations` /
+    *    `dsh-cua-windows`（computer-use 默认开）、`dsh-user-questions` /
+    *    `dsh-client-ui-user-questions`（hold / watch timeout）、`dsh-app-cast`、
+    *    `dsh-working-directory(-context)`、`dsh-tool-registry-native`
+    *    （web 预设放行 web_search / web_fetch）、`dsh-client-ui-approval`；
+    *  - `dsh-timeline` 的 `lib/client.js` 只差内嵌版本串；`dsh-api-remotes` 多的
+    *    是 userQuestions 的 holdTimeout / watchTimeout 两个服务声明。
+    *
+    * 实证（`--versions 0.3.0-rc.3 --steps mount,function,type,gate` 与
+    * `npm run verify:ui -- --versions 0.3.0-rc.3`）：见 `docs/verification.md`
+    * 「0.3.0-rc.2 / 0.3.0-rc.3」一节；live GUI 侧另有本会话设置卡 / dock 的
+    * 真机截图（rc.3 上拍的）。
+    */
+    id: '0.3.0-rc.3',
+    sessionApi: 'own-events' as const,
+    /** 末代 tuple 的每一代都带同一声明（`tests/upstream-compat.test.ts` 逐代断言）。 */
+    ceiling: '0.4.0-0',
+  },
 ] as const;
 
 /**
@@ -504,7 +561,8 @@ const EXTRA_PEER_GENERATIONS: Readonly<Record<string, readonly string[]>> = {
  * 某 tuple 里**显式声明**的排他上界（台账 `ceiling` 字段，issue #257）。
  *
  * 同一 tuple 可能有多代（如 0.2.1-rc.2/rc.3/rc.4），声明挂在任意一代上都算该 tuple 的；
- * 现状只有末代 `0.3.0-rc.1` 带 `ceiling: '0.4.0-0'`。找不到声明时返回 undefined，
+ * 现状末代 tuple `0.3.0-rc.1/rc.2/rc.3` 逐代都带 `ceiling: '0.4.0-0'`（守卫测试
+ * 要求末代 tuple 的每一代都声明）。找不到声明时返回 undefined，
  * 由 {@link segmentCeiling} 落回「下一 patch `-0`」的推导值。
  */
 function declaredSegmentCeiling(base: string): string | undefined {

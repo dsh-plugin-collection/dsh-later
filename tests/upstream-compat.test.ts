@@ -144,7 +144,7 @@ function caretCovers(range: any, version: any) {
  * （`ceiling` 字段）而不是推导逻辑，测试读同一份数据、重算其余部分——
  * 数据同源不算自证，折叠逻辑（`segFoldedPeerRanges`）才是被守卫的对象。
  */
-/** tuple → 台账显式声明的排他上界（现状只有末代 `0.3.0-rc.1` 的 `0.4.0-0`）。 */
+/** tuple → 台账显式声明的排他上界（现状末代 tuple `0.3.0-rc.1/rc.2/rc.3` 逐代的 `0.4.0-0`）。 */
 const DECLARED_CEILINGS: ReadonlyMap<string, string> = (() => {
   const out = new Map<string, string>();
   for (const gen of KERNEL_GENERATIONS) {
@@ -404,7 +404,7 @@ test('dev 与运行时代次的对齐说明（防止再次悄悄脱节）', () =
   const dev = pkg.devDependencies['@deepseek-ai/dsh-agent'].replace(/^[\^~]/, '');
   // 这条断言记录「本地开发用的代次」；升级依赖时同步更新此常量，
   // 使代次变更在 diff 中显式可见，而不是被 install 悄悄改掉。
-  assert.equal(dev, '0.3.0-rc.1', 'devDependency 代次变更需同时更新本断言');
+  assert.equal(dev, '0.3.0-rc.3', 'devDependency 代次变更需同时更新本断言');
 });
 
 /**
