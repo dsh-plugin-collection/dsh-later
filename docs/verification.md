@@ -1617,3 +1617,55 @@ Cannot read properties of undefined (reading 'parent')
 - `tests/peer-range-fold.test.ts`：折叠器的独立重算认台账 `ceiling` 声明（数据同源、
   逻辑仍独立）；探针集补 `0.3.0` / `0.3.1` / `0.3.2-rc.1` / `0.4.0-0` / `0.4.0`；
   变异验证新增第 4 条——把末段缩回 `<0.3.1-0` 必须判红，否则「末段放宽」这一维是空过。
+
+## `0.3.0-rc.2` / `0.3.0-rc.3`：0.3.0 线两代补登记，代码零适配确认（2026-12-17）
+
+### 结论
+
+内核 `latest` 与 `next` 双通道都指向 `0.3.0-rc.3`（`alpha` 仍停 `0.3.0-alpha.1`），live GUI
+（`127.0.0.1:3080`）跑的就是这代。插件**零代码适配**：两代入台账
+（`0.3.0-rc.2` / `0.3.0-rc.3`，均继承末代 tuple 的 `ceiling: '0.4.0-0'`），
+`devDependencies` 同轮升到 `0.3.0-rc.3`，`VERIFIED_ON['1.19.0']` 扩到 18 代。
+`engines.dsh` 尾条款与 8 枚 peer 一字未动——0.3.x 补丁线本就在 #257 的 `<0.4.0-0`
+语义里。
+
+### 内核侧事实（对已装树逐包 `diff -rq`，不转抄）
+
+- **rc.1 → rc.2**：8 枚 kernel-scoped 包、主包与全部 client-ui 包里唯一的代码差异是
+  **注释改写与 doc-note 路径迁移**（`proposed/` → `implemented/`、`implemented/` →
+  `archived/` 等），其余是 README / docs 与版本串。功能面与 rc.1 逐字同代。
+- **rc.2 → rc.3**：8 枚 kernel-scoped 包除 `dsh-tools` 的 README 三件外零文件差异；
+  主包 `dsh` 的 `lib/` 零差异（变的是 `docs/`：capability-seams / config-catalog /
+  computer-use / user-questions 与 upgrade-guide 三篇新文档）；插件客户端内联面
+  （`dsh-client-ui-primitives` / `theme` / `settings-*` / `renderer` / `conversation` /
+  `locale`）零差异——样式引用的 token 与图标形状逐字不变。
+- 有实质变更的包都不在本插件面上：`dsh-cua` / `dsh-cua-animations` / `dsh-cua-windows`
+  （computer-use 默认开）、`dsh-user-questions` / `dsh-client-ui-user-questions`
+  （hold / watch timeout）、`dsh-app-cast`、`dsh-working-directory(-context)`、
+  `dsh-tool-registry-native`（web 预设放行 web_search / web_fetch）、
+  `dsh-client-ui-approval`；`dsh-timeline` 的 `lib/client.js` 只差内嵌版本串，
+  `dsh-api-remotes` 多的是 userQuestions 的 holdTimeout / watchTimeout 服务声明。
+
+### 五面实测
+
+| 面 | 命令 / 取证 | 结论 |
+|---|---|---|
+| mount / function / type / gate | `node scripts/verify-across-kernels.ts --versions 0.3.0-rc.2,0.3.0-rc.3 --steps mount,function,type,gate --no-install` | **绿 2 / 红 0 / 未判定 0**（`.verify/across-kernels-2026-12-17T10-37-46-592Z.json`） |
+| 全量台账 | 同上去掉 `--versions`（18 代） | **绿 18 / 红 0 / 未判定 0**（`.verify/across-kernels-2026-12-17T10-43-18-161Z.json`） |
+| UI | `npm run verify:ui -- --versions 0.3.0-rc.2,0.3.0-rc.3` | **通过 2 / 不通过 0**：按钮=Y、dock=1 行、面板=Y、badge=1、错误=0 警告=0（`.verify/ui-rc23/matrix.html`，来源 real-gui） |
+| 回归 | `npm test` + `npm run typecheck` | 137 个文件全绿；两个 tsconfig 都通过 |
+
+投递判据与 2026-12-15 那轮 16 代同形：`spliced≥1 dispatch=Y`、已关闭会话同样、
+子会话(depth=1) 不该投=Y、`at` 形状 5/5、type 换线 19 处两个 tsconfig 通过、gate
+本代与最新语义都 pass。⚠️ rc.2 / rc.3 与 rc.1 一样报 `spliced=2`，同因
+（`dsh-agent-loop` 的 `returnClaims()`），**不是重复投递**。
+
+### 声明面同步
+
+- `src/kernel-matrix.ts`：追加两代；末代 tuple 的三代逐代带 `ceiling: '0.4.0-0'`
+  （`tests/upstream-compat.test.ts` 逐代断言，「声明总数恰为一个 tuple」不变）。
+- `package.json`：`devDependencies` 的 11 枚 kernel-scoped 包 `0.3.0-rc.1` →
+  `0.3.0-rc.3`（`tests/upstream-compat.test.ts` 的常量断言同步更新）；peer 与
+  `engines.dsh` 不动。
+- `scripts/lib/verified-on.ts`：`VERIFIED_ON['1.19.0']` 扩到 18 代。
+- README / README.en：支持矩阵补行、代次数 16 → 18。
