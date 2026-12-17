@@ -95,23 +95,29 @@
 
   .ghost { opacity: .42; }
 
-  /* ---- 折叠头：照抄 dsh-suggest-ghost 的 .sgc-collapsible / .sgc-sectionBtn ---- */
-  .collapsible { display: flex; flex-direction: column; margin: 0 -8px; }
+  /* ---- 折叠段：卡片容器 + 同级标题 + 项数摘要（对齐 styles.ts 的 .ss-sectionCollapsible） ---- */
+  .collapsible {
+    display: flex; flex-direction: column; margin: 16px 0; padding: 4px;
+    border: .5px solid var(--borderl4); border-radius: 12px;
+    background: var(--layer2);
+  }
+  body.light .collapsible { border-color: var(--borderl4b); background: var(--layer2b); }
   .sectionBtn {
     appearance: none; width: 100%; font: inherit; background: none; border: 0; text-align: left;
-    cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 8px;
-    color: var(--tertiary); font-size: 13px; font-weight: 500;
-    line-height: 24px; padding: 0 8px; border-radius: 6px;
-    transition: color 100ms ease, background-color 100ms ease;
+    cursor: pointer; display: flex; align-items: center; gap: 8px;
+    color: inherit; font-size: 13px; font-weight: 600;
+    line-height: 24px; padding: 6px 8px; border-radius: 8px;
+    transition: background-color 100ms ease;
   }
-  body.light .sectionBtn { color: var(--tertiary2); }
-  .sectionBtn:hover { color: var(--secondary); background: var(--layer2); }
-  body.light .sectionBtn:hover { color: var(--secondary2); background: var(--layer2b); }
+  @media (hover: hover) { .sectionBtn:hover { background: var(--layer3); } }
   .chevron { color: inherit; opacity: .65; flex: none; transition: transform .16s, opacity 100ms ease; }
-  .sectionBtn:hover .chevron { opacity: 1; }
+  @media (hover: hover) { .sectionBtn:hover .chevron { opacity: 1; } }
   .chevronOpen { transform: rotate(180deg); }
   .sectionBtnText { min-width: 0; }
-  .collapsibleBody { padding-left: 8px; }
+  .sectionBtnMeta { margin-left: auto; flex: none; color: var(--tertiary); font-size: 12px; font-weight: 400; line-height: 18px; }
+  body.light .sectionBtnMeta { color: var(--tertiary2); }
+  .collapsibleBody { padding: 0 8px 4px; margin-top: 4px; border-top: .5px solid var(--line); }
+  body.light .collapsibleBody { border-color: var(--line2); }
 
   .legend { margin-top: 22px; font-size: 12px; line-height: 1.8; color: var(--muted); }
   body.light .legend { color: var(--muted2); }
@@ -176,7 +182,7 @@
     <div class="pane">
       <div class="paneHead">
         <h2>建议</h2>
-        <span class="badge">外观可折叠 · 其余常开</span>
+        <span class="badge">外观折叠 · 轻卡片容器 · 其余常开</span>
       </div>
 
       <!-- 折叠：外观（默认收起） -->
@@ -185,6 +191,7 @@
           <button class="sectionBtn" type="button" aria-expanded="false"
                   onclick="togglePane(this, 'appBody')">
             <span class="sectionBtnText">外观</span>
+            <span class="sectionBtnMeta">7 项</span>
             <svg class="chevron" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
               <path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round"/>
             </svg>
@@ -205,6 +212,7 @@
               </div>
               <div class="field"><span class="label">时钟图标风格</span><select class="select"><option>自动（推荐）</option></select></div>
               <div class="field"><span class="label">定时消息标记</span><select class="select"><option>悬停显示</option></select></div>
+              <div class="field"><span class="label">进度条风格</span><select class="select"><option>官方同步（默认）</option></select></div>
               <div class="field"><span class="label">侧栏状态显示</span><select class="select"><option>显示（含悬停卡）</option></select></div>
             </div>
           </div>
@@ -251,12 +259,16 @@
   <div class="legend">
     <p>
       <b>为什么折叠：</b>与 <code>dsh-suggest-ghost</code> 的「外观」段同一个理由——外观是<b>调一次就不再管</b>的视觉偏好。
-      我们用 6 个字段，常开时设置页一上来就被这 6 行占满，把「容量限制」「时间设置」这些真正会反复调的东西挤到下面。
+      我们用 7 个字段，常开时设置页一上来就被这 7 行占满，把「容量限制」「时间设置」这些真正会反复调的东西挤到下面。
     </p>
     <p>
-      <b>折叠头照抄同仓实现：</b><code>.sgc-sectionBtn</code>（13px/500、<code>label-tertiary</code>、8px 内边距、6px 圆角）、
-      <code>.sgc-chevron</code>（14px、默认 <code>opacity .65</code>、悬停到 1、展开转 180°）、
-      <code>.sgc-collapsible</code>（负 8px margin 把整行拉回原左边界）。不另造一套样式。
+      <b>折叠段是一张可识别的轻卡片：</b>旧形态照抄 <code>dsh-suggest-ghost</code> 的
+      <code>.sgc-sectionBtn</code>（13px/500、<code>label-tertiary</code>），收起时只是一条与常开段无异的弱化标题、
+      展开后 7 个字段也没有边界。现在改成设置卡面（<code>settings-card-fill</code> /
+      <code>settings-card-stroke</code>，老代次无 token 时退回 <code>bg-layer-2</code> / <code>border-l4</code>）
+      围起的圆角容器，折叠头提到与常开段标题同级（13px/600、<code>label-primary</code>），右侧挂项数摘要
+      （12px、<code>label-tertiary</code>），展开后字段区顶部加一条 <code>border-l1</code> 细线；箭头仍沿用
+      <code>.ss-section-chevron</code>（14px、<code>opacity .65</code>、悬停到 1、展开转 180°）。
     </p>
     <p>
       <b>为什么其余段不折叠：</b>容量、时间、投递是用户会反复改的运维项；把需要频繁调整的东西藏起来，

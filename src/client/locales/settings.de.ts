@@ -27,6 +27,7 @@ const dict: { [K in keyof typeof zh]: string } = {
   sectionAdvanced: 'Erweiterte Syntax',
   betaBadge: 'Beta',
   betaBadgeAria: 'Beta-Funktion; das Verhalten kann sich zwischen Versionen ändern',
+  sectionItemCount: '{n} Einträge',
   advancedSyntaxLabel: 'Mehrfach-Syntax aktivieren (+1h*3 / 15:32+16:32)',
   advancedSyntaxHint: 'Erlaubt /later und /schedule, mehrere Aufgaben auf einmal anzulegen: +1h*3 (gleiches Intervall N Mal), +1h+1h+0.5h (relative Kette), 15:32+16:32 und 9:00+1d (an einer Wanduhr verankert: die Uhrzeit bleibt über die Zeitumstellung hinweg erhalten). Jedes Vorkommen ist eine eigene Aufgabe, die du einzeln abbrechen oder bearbeiten kannst; bis zu 10 pro Befehl. Als Beta markiert: das aufgeklappte Ergebnis und die Grenze von 10 Aufgaben brauchen noch Beobachtung im Alltag.',
   showButtonLabel: 'Planen-Schaltfläche anzeigen',
