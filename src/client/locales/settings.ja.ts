@@ -27,6 +27,7 @@ const dict: { [K in keyof typeof zh]: string } = {
   sectionAdvanced: '高度な書き方',
   betaBadge: '実験的',
   betaBadgeAria: '実験的機能です。挙動はバージョンによって変わる可能性があります',
+  sectionItemCount: '{n} 項目',
   advancedSyntaxLabel: '複数回の書き方（+1h*3 / 15:32+16:32）を有効にする',
   advancedSyntaxHint: '/later と /schedule で一度に複数件を作れるようにします：+1h*3（同じ間隔で 3 回）、+1h+1h+0.5h（相対連続）、15:32+16:32 と 9:00+1d（時計時刻を基準に連続。夏時間をまたいでも壁時計の時刻を保ちます）。各件は独立したタスクで、個別に取り消し・編集できます。1 回の命令で最大 10 件です。実験的扱い：展開後の見え方と件数上限はまだ実利用での観察が必要です。',
   showButtonLabel: '予約ボタンを表示',

@@ -342,8 +342,8 @@ function checkRadiusFallbacks(sourceCss: string): void {
   const refs = [...sourceCss.matchAll(/var\(--dsw-radius-(xs|sm|md|lg|xl)([^)]*)\)/g)];
   assert.equal(
     refs.length,
-    15,
-    `styles.ts 里 var(--dsw-radius-*) 应有 15 处（契约 §2：原 13 处 + 时钟风格下拉的 2 处），实到 ${refs.length} 处；` +
+    17,
+    `styles.ts 里 var(--dsw-radius-*) 应有 17 处（契约 §2：原 13 处 + 时钟风格下拉的 2 处 + 外观折叠卡面的 2 处），实到 ${refs.length} 处；` +
       '新增/删除引用时请同步契约 §2 的计数',
   );
   for (const match of refs) {
@@ -360,7 +360,7 @@ function checkRadiusFallbacks(sourceCss: string): void {
   }
 }
 
-test('#227 15 处 radius token 全部带官方兜底值', () => {
+test('#227 17 处 radius token 全部带官方兜底值', () => {
   checkRadiusFallbacks(css);
 
   // 复合简写：面板顶圆角两个分量都要带兜底（只给第一个是常见的半修）。

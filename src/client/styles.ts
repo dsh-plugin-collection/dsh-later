@@ -766,38 +766,50 @@ const COMPONENTS = [
 '  display: flex; flex-direction: column;',
 '}',
 /* 可折叠段（`collapsible: true`，目前只有「外观」）。
-   形态照抄同仓 dsh-suggest-ghost 的 .sgc-sectionBtn / .sgc-chevron / .sgc-collapsible：
-   - 折叠头 13px/500、label-tertiary（比段标题更弱，因为它是一行"可展开的壳"）；
-   - 悬停提到 label-secondary 并给 layer-2 底色；
-   - 箭头默认 opacity .65、悬停到 1、展开 rotate(180deg)；
-   - 负 8px margin 把整行（含悬停底色块）拉回原左边界，标题文字因此仍在原位。 */
+   它和常开段长得一样的旧形态，收起时只是一行弱化标题、展开后 7 个字段也没有边界，
+   用户看不出「这是一组包含多项的折叠段」。现在参照官方 FoldSection（标题 label-primary
+   + 下挂字段）与设置卡面（settings-card-fill / stroke，老代次缺 token 时退回
+   bg-layer-2 / border-l4）把它围成一层轻卡片：
+   - 折叠头与常开段标题同级（13px/600、label-primary），右侧给一项数摘要（12px、
+     label-tertiary），收起时也能看出里面有几项；
+   - 展开后字段区顶部加一条细线，把「头」与「这一组字段」分成两截；
+   - 卡面与折叠头共用 radius token（老代次缺 token 时靠兜底值，不会变直角）；
+   - 悬停才给 interactive-bg-hover 底色，触屏上不残留 hover；
+   - 箭头默认 opacity .65、悬停到 1、展开 rotate(180deg)。 */
 '.ss-sectionCollapsible {',
-'  margin: 0 -8px;',
+'  margin: 16px 0; padding: 4px;',
+'  border: .5px solid var(--dsw-alias-settings-card-stroke, var(--dsw-alias-border-l4));',
+'  border-radius: var(--dsw-radius-md, 12px);',
+'  background: var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-2));',
 '}',
 '.ss-section-toggle {',
 '  appearance: none; width: 100%; font: inherit; background: none; border: 0; text-align: left;',
-'  cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 8px;',
-'  color: var(--dsw-alias-label-tertiary); font-size: 13px; font-weight: 500;',
-'  line-height: 24px; padding: 0 8px; border-radius: 6px;',
-'  transition: color 100ms ease, background-color 100ms ease;',
+'  cursor: pointer; display: flex; align-items: center; gap: 8px;',
+'  color: var(--dsw-alias-label-primary); font-size: 13px; font-weight: 600;',
+'  line-height: 24px; padding: 6px 8px; border-radius: var(--dsw-radius-sm, 8px);',
+'  transition: background-color 100ms ease;',
 '}',
-'.ss-section-toggle:hover {',
-'  color: var(--dsw-alias-label-secondary); background: var(--dsw-alias-bg-layer-2);',
+'@media (hover: hover) {',
+'  .ss-section-toggle:hover { background: var(--dsw-alias-interactive-bg-hover); }',
+'  .ss-section-toggle:hover .ss-section-chevron { opacity: 1; }',
 '}',
 '.ss-section-toggle:focus-visible {',
 '  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));',
-'  outline-offset: 1px;',
+'  outline-offset: -2px;',
 '}',
 '.ss-section-toggleText { min-width: 0; }',
+'.ss-section-toggleMeta {',
+'  margin-left: auto; flex: none;',
+'  color: var(--dsw-alias-label-tertiary); font-size: 12px; font-weight: 400; line-height: 18px;',
+'}',
 '.ss-section-chevron {',
 '  color: inherit; opacity: 0.65; flex: none;',
 '  transition: transform 160ms ease, opacity 100ms ease;',
 '}',
-'.ss-section-toggle:hover .ss-section-chevron { opacity: 1; }',
 '.ss-section-chevronOpen { transform: rotate(180deg); }',
-/* 展开后的字段区要与折叠头文字左对齐：折叠头有 8px 内边距 + 容器负 8px margin，
-   所以正文补回 8px。 */
-'.ss-sectionCollapsible .ss-section-fields { padding: 0 8px; }',
+/* 展开后的字段区要与折叠头文字左对齐：卡面 4px + 折叠头 8px = 12px，正文补 8px；
+   顶部细线把「折叠头」与「这一组字段」在卡内分成两截。 */
+'.ss-sectionCollapsible .ss-section-fields { padding: 0 8px 4px; margin-top: 4px; border-top: .5px solid var(--dsw-alias-border-l1); }',
 '@media (prefers-reduced-motion: reduce) {',
 '  .ss-section-toggle, .ss-section-chevron { transition: none; }',
 '}',

@@ -994,6 +994,9 @@ function SchedulerSettingsForm({ scope, t, surface, autoClockIconStyle, snapshot
             onClick={() => setOpenSections((prev) => ({ ...prev, [section.id]: !isOpen }))}
           >
             <span className="ss-section-toggleText">{t(section.titleKey)}</span>
+            <span className="ss-section-toggleMeta">
+              {format(t('sectionItemCount'), { n: section.fields.length })}
+            </span>
             <IconChevronDown
               size={14}
               className={isOpen ? 'ss-section-chevron ss-section-chevronOpen' : 'ss-section-chevron'}

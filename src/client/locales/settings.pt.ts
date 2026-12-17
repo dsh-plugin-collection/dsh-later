@@ -27,6 +27,7 @@ const dict: { [K in keyof typeof zh]: string } = {
   sectionAdvanced: 'Sintaxe avançada',
   betaBadge: 'Beta',
   betaBadgeAria: 'Recurso beta; o comportamento pode mudar entre versões',
+  sectionItemCount: '{n} itens',
   advancedSyntaxLabel: 'Ativar a sintaxe de vários itens (+1h*3 / 15:32+16:32)',
   advancedSyntaxHint: 'Permite que /later e /schedule criem várias tarefas de uma vez: +1h*3 (o mesmo intervalo N vezes), +1h+1h+0.5h (cadeia relativa), 15:32+16:32 e 9:00+1d (ancoradas no relógio de parede: a hora é mantida na mudança de horário de verão). Cada ocorrência é uma tarefa independente que você pode cancelar ou editar separadamente; até 10 por comando. Marcado como Beta: o resultado expandido e o limite de 10 tarefas ainda precisam de observação no uso real.',
   showButtonLabel: 'Mostrar o botão de agendamento',
