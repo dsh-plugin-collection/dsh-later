@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>dsh-later · 侧栏时钟 badge 按 DSH 0.3.0 官方笔触重制</title>
+<style>
+  /* 这一页是「侧栏会话行时钟 badge」的重制提案，真正装在插件里的东西一行未改。
+
+     目标：把 modern 版自绘时钟从 DSH 0.2.0 官方 spinner 的 24 体系，
+     换成 DSH 0.3.0 官方 clock-outline 的 16 体系（几何 + 1px 描边 + 平头指针），
+     同时保留插件自己的语义：进度弧（已过比例）、三态颜色、三态动画。
+
+     官方依据（本机 DSH 0.3.0-rc.2 包内实测）：
+       - clock-outline artwork: dsh-client-ui-primitives/src/client/icons/artwork.ts
+           viewBox 0 0 16 16, circle cx=8 cy=8 r=6.5, path d="M8 4V8.5L11 10",
+           stroke-width 1（regular）, vector-effect="non-scaling-stroke"，
+           未写 stroke-linecap → SVG 默认平头。
+       - 官方侧栏定时标记: dsh-client-ui-schedule/src/client/SessionScheduleMark.tsx
+           <IconClockOutlineRegular size={14} />，颜色 label-tertiary，无进度、无三态。
+       - 侧栏行槽位: dsh-client-ui-workspace/src/client/rows/Rows.module.css
+           16px × 20px，行高 32px，gap 6px（--dsh-sidebar-label-gap）。
+
+     页面在 app 外拿不到宿主 CSS，颜色常量抄自
+     dsh-client-ui-theme/src/styles/design-platform.css，两套主题各一份。 */
+
+  body[data-theme="dark"] {
+    --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
+      'Hiragino Sans GB', 'Microsoft YaHei', 'Helvetica Neue', Arial, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+
+    --page: rgb(21,21,23);
+    --surface: rgb(38,39,43);
+    --layer2: rgb(44,44,46);
+    --layer1: rgb(35,35,36);
+    --sidebar: rgb(27,27,28);
+    --label1: rgb(249,250,251);
+    --label2: rgb(207,211,214);
+    --label3: rgb(173,178,184);
+    --l1: rgba(255,255,255,.06);
+    --l2: rgba(255,255,255,.12);
+    --l3: rgba(255,255,255,.16);
+    --hover: rgba(255,255,255,.08);
+    --business: rgb(122,170,255);
+    --warn: rgb(247,173,49);
+    --error: rgb(242,90,90);
+    --success: rgb(34,197,94);
+  }
+  body[data-theme="light"] {
+    --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
+      'Hiragino Sans GB', 'Microsoft YaHei', 'Helvetica Neue', Arial, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+
+    --page: rgb(245,247,250);
+    --surface: rgb(250,251,253);
+    --layer2: rgb(255,255,255);
+    --layer1: rgb(255,255,255);
+    --sidebar: rgb(249,250,251);
+    --label1: rgb(15,17,21);
+    --label2: rgb(97,102,107);
+    --label3: rgb(129,133,140);
+    --l1: rgba(0,0,0,.04);
+    --l2: rgba(0,0,0,.10);
+    --l3: rgba(0,0,0,.12);
+    --hover: rgba(38,49,72,.06);
+    --business: rgb(65,118,230);
+    --warn: rgb(247,173,49);
+    --error: rgb(236,19,19);
+    --success: rgb(34,197,94);
+  }
+
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 26px 24px 64px; background: var(--page); color: var(--label1);
+    font: 14px/1.65 var(--font); -webkit-font-smoothing: antialiased; }
+  .page { max-width: 1060px; margin: 0 auto; }
+  h1 { font-size: 24px; line-height: 1.3; margin: 0 0 8px; letter-spacing: -.01em; }
+  .lede { color: var(--label2); margin: 0 0 16px; font-size: 13px; max-width: 860px; }
+  h2 { font-size: 15px; margin: 32px 0 12px; display: flex; align-items: center; gap: 8px; }
+  h2 .n { font: 500 11px/18px var(--mono); color: var(--label3);
+    border: .5px solid var(--l2); border-radius: 99px; padding: 0 7px; }
+  h3 { font-size: 13px; margin: 0 0 8px; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  h3 .tag { font: 500 11px/18px var(--mono); border-radius: 99px; padding: 0 7px;
+    color: var(--label2); border: .5px solid var(--l2); }
+  h3 .sub { font-weight: 400; color: var(--label3); font-size: 11.5px; }
+  code { font: 12px/1.5 var(--mono); background: var(--layer2); border: .5px solid var(--l2);
+    border-radius: 4px; padding: 1px 5px; }
+  p { margin: 0 0 10px; }
+
+  .ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 9px 12px;
+    margin: 0 0 22px; background: var(--layer2); border-radius: 12px;
+    box-shadow: 0 0 0 .5px var(--l3); }
+  .btn { height: 28px; padding: 0 11px; border: 0; border-radius: 10px; background: var(--layer1);
+    color: var(--label2); font: 500 12.5px/20px var(--font); cursor: pointer; }
+  body[data-theme="light"] .btn { box-shadow: inset 0 0 0 .5px var(--l3); }
+  .btn:hover { color: var(--label1); }
+  .btn:focus-visible { outline: 2px solid var(--business); outline-offset: 1px; }
+  .sep { width: 1px; height: 18px; background: var(--l2); }
+  .grow { flex: 1; }
+  .hint { color: var(--label3); font-size: 12px; }
+
+  /* ================= 官方侧栏的几何 ================= */
+  .sidebar { background: var(--sidebar); border-radius: 16px; padding: 6px 8px;
+    box-shadow: 0 0 0 .5px var(--l1); }
+  .session-row { display: flex; align-items: center; height: 32px; box-sizing: border-box;
+    border-radius: 12px; padding: 0 8px 0 9px; border-inline: 3px solid transparent;
+    background-clip: padding-box; color: var(--label1); font-size: 14px; line-height: 20px; }
+  .slot { flex: none; width: 16px; height: 20px; display: inline-flex;
+    align-items: center; justify-content: center; color: var(--label3); }
+  .slot svg { display: block; }
+  .title { flex: 1; min-width: 0; margin: 0 12px 0 6px; overflow: hidden;
+    text-overflow: ellipsis; white-space: nowrap; }
+  .time { flex: none; font-size: 10px; line-height: 16px; color: var(--label3); margin-inline-end: -1px; }
+
+  /* ================= 三种时钟 ================= */
+  .badge { display: inline-flex; flex: none; color: #8b5cf6; }
+  .badge[data-state="urgent"] { color: var(--warn); }
+  .badge[data-state="overdue"] { color: var(--error); }
+  .badge svg { display: block; }
+
+  /* 现状：24 体系，2 单位描边（缩到 14px 约 1.17px），圆头 */
+  .badge.is-current .track,
+  .badge.is-current .prog { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+  .badge.is-current .track { opacity: .25; }
+  .badge.is-current .prog { transition: stroke-dashoffset .5s ease-in-out; }
+  .badge.is-current .hand { stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+  .badge.is-current .hand-m { opacity: .85; }
+
+  /* 重制：16 体系 + 1px 非缩放描边；指针平头（官方默认），进度弧圆头 */
+  .badge.is-new .track,
+  .badge.is-new .prog,
+  .badge.is-new .hand { fill: none; stroke: currentColor; stroke-width: 1; }
+  .badge.is-new .track { opacity: .25; }
+  .badge.is-new .prog { stroke-linecap: round; transition: stroke-dashoffset .5s ease-in-out; }
+
+  /* 三态动画（与生产完全同值） */
+  @keyframes breathe { 0%, 100% { opacity: .65; } 50% { opacity: 1; } }
+  @keyframes pulse { 0%, 100% { opacity: .5; } 50% { opacity: 1; } }
+  .badge[data-state="scheduled"] .track { animation: breathe 2.4s ease-in-out infinite; }
+  .badge[data-state="urgent"] .track { animation: pulse .9s ease-in-out infinite; }
+  .badge[data-state="overdue"] .track { animation: none; opacity: 1; }
+
+  /* 配色开关：只影响「重制」且 scheduled 的 icon；urgent/overdue 始终语义色 */
+  body[data-tone="neutral"] .badge.is-new[data-state="scheduled"] { color: var(--label3); }
+
+  /* 动画开关（纯展示辅助：停住动画便于看静态几何） */
+  body[data-motion="off"] .badge .track { animation: none !important; }
+  body[data-motion="off"] .badge .prog { transition: none !important; }
+  body[data-motion="off"] .badge[data-state="scheduled"] .track { opacity: .25; }
+  body[data-motion="off"] .badge[data-state="urgent"] .track { opacity: .7; }
+  body[data-motion="off"] .badge[data-state="overdue"] .track { opacity: 1; }
+
+  /* ================= 1× 三栏对照 ================= */
+  .compare3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+  .col { background: var(--surface); border-radius: 14px; padding: 14px;
+    box-shadow: 0 0 0 .5px var(--l1); display: flex; flex-direction: column; gap: 10px; }
+  .col .cap { color: var(--label3); font-size: 12px; margin: 0; }
+  .col > .sub { color: var(--label3); font-size: 11.5px; line-height: 1.5; }
+
+  /* ================= 6× 放大 ================= */
+  .zooms { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+  .ztile { background: var(--surface); border-radius: 14px; padding: 14px;
+    box-shadow: 0 0 0 .5px var(--l1); }
+  .zbox { height: 150px; display: flex; align-items: center; justify-content: center;
+    background: var(--sidebar); border-radius: 10px; overflow: hidden; margin-bottom: 10px; }
+  .zoominner { display: inline-flex; transform: scale(6); transform-origin: center; }
+  .ztile .cap { margin: 0; color: var(--label3); font-size: 12px; }
+  .ztile .cap b { color: var(--label1); font-weight: 600; }
+  /* 6× 放大时的笔触补偿：非缩放描边在 CSS 放大下仍是 1px，会失真；
+     去掉 non-scaling 并把 1px@14px 换算成 viewBox 单位（16/14），放大后仍是 6px。 */
+  .zoominner .badge.is-new .track,
+  .zoominner .badge.is-new .prog,
+  .zoominner .badge.is-new .hand,
+  .zoominner .slot[data-official] svg circle,
+  .zoominner .slot[data-official] svg path { vector-effect: none; stroke-width: 1.142857; }
+
+  /* ================= 三态 ================= */
+  .states { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+  .state-card { background: var(--surface); border-radius: 14px; padding: 14px;
+    box-shadow: 0 0 0 .5px var(--l1); display: flex; flex-direction: column; gap: 12px; }
+  .state-head { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+  .state-head code { font-weight: 600; }
+  .state-head .swatch { width: 10px; height: 10px; border-radius: 50%; margin-left: auto; }
+  .pair { display: flex; gap: 12px; }
+  .pair-item { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+  .pair-item .mini { font-size: 11px; color: var(--label3); }
+  .pair-item .slotwrap { display: flex; align-items: center; justify-content: center; height: 44px;
+    background: var(--sidebar); border-radius: 10px; }
+  .state-card .desc { margin: 0; color: var(--label3); font-size: 12px; }
+
+  /* ================= 进度弧 ================= */
+  .ratios { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
+  .ratio { background: var(--surface); border-radius: 14px; padding: 12px 10px;
+    box-shadow: 0 0 0 .5px var(--l1); display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  .ratio .box { width: 100%; height: 48px; display: flex; align-items: center; justify-content: center;
+    background: var(--sidebar); border-radius: 10px; }
+  .ratio .label { font-size: 12px; color: var(--label1); }
+  .ratio .sub { font-size: 11px; color: var(--label3); text-align: center; line-height: 1.45; }
+
+  /* ================= 表格 / 说明 ================= */
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th, td { border-bottom: .5px solid var(--l2); padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { color: var(--label3); font-weight: 500; }
+  td:first-child { white-space: nowrap; color: var(--label2); }
+  td code { white-space: nowrap; }
+  .noteBox { margin-top: 12px; padding: 10px 12px; border-left: 2px solid var(--business);
+    background: var(--layer2); border-radius: 0 12px 12px 0; font-size: 12.5px; color: var(--label2); }
+  .noteBox b { color: var(--label1); }
+  .noteBox.warn { border-left-color: var(--warn); }
+  pre { margin: 10px 0 0; padding: 12px 14px; background: var(--layer2); border-radius: 10px;
+    overflow: auto; font: 12px/1.6 var(--mono); color: var(--label2); }
+  details { margin-top: 12px; }
+  details summary { cursor: pointer; color: var(--label2); font-size: 13px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 10px; font-size: 12px; color: var(--label2); }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+
+  @media (max-width: 900px) {
+    .compare3, .zooms, .states { grid-template-columns: 1fr; }
+    .ratios { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  }
+</style>
+</head>
+<body data-theme="dark" data-motion="on" data-tone="scheduled">
+<div class="page">
+
+  <h1>侧栏时钟 badge · 按 DSH 0.3.0 官方笔触重制</h1>
+  <p class="lede">
+    官方侧栏的定时标记是 <code>IconClockOutlineRegular</code>（14px，16 体系，1px 描边，无进度、无三态）。
+    我们的 badge 还要画「已过比例」的进度弧并区分三态，所以必须自己拼 SVG。
+    这页把 modern 时钟从官方 spinner 的 24 体系换到官方 clock-outline 的 16 体系，
+    其余语义（进度弧、三态颜色、三态动画）不动。下面的切换只影响预览，生产代码一行未改。
+  </p>
+
+  <div class="ctl">
+    <button class="btn" id="themeBtn" type="button" aria-pressed="false">切成浅色</button>
+    <button class="btn" id="motionBtn" type="button" aria-pressed="true">动画：开</button>
+    <button class="btn" id="toneBtn" type="button" aria-pressed="false">重制 scheduled 配色：定时紫</button>
+    <span class="sep"></span>
+    <span class="hint">官方依据：<code>clock-outline</code> artwork 与 <code>Sidebar Session-row</code> 槽位（16×20）</span>
+  </div>
+
+  <h2><span class="n">1</span>1× 侧栏实景：官方 / 现状 / 重制</h2>
+  <div class="compare3">
+    <div class="col">
+      <h3>官方 <span class="tag">IconClockOutlineRegular</span></h3>
+      <div class="sub">14px · viewBox 16 · 1px 描边 · 平头 · 只有「有/无」</div>
+      <div class="sidebar">
+        <div class="session-row">
+          <span class="slot" data-official></span>
+          <span class="title">定时提醒会话</span>
+          <span class="time">2 分钟前</span>
+        </div>
+        <div class="session-row">
+          <span class="slot"></span>
+          <span class="title">普通会话</span>
+          <span class="time">1 小时前</span>
+        </div>
+      </div>
+      <p class="cap">颜色 <code>--dsw-alias-label-tertiary</code>；只表示「这个会话有活动定时任务」，不表达进度或紧急程度。</p>
+    </div>
+
+    <div class="col">
+      <h3>现状 <span class="tag">自绘 · 24 体系</span></h3>
+      <div class="sub">14px · viewBox 24 · 2 单位描边（≈1.17px）· 圆头 · 有进度弧</div>
+      <div class="sidebar">
+        <div class="session-row">
+          <span class="slot"><span class="badge is-current" data-state="scheduled" data-badge="current:0.62"></span></span>
+          <span class="title">定时提醒会话</span>
+          <span class="time">2 分钟前</span>
+        </div>
+        <div class="session-row">
+          <span class="slot"></span>
+          <span class="title">普通会话</span>
+          <span class="time">1 小时前</span>
+        </div>
+      </div>
+      <p class="cap">按 0.2.0 官方 spinner 语言画的：<code>r=9.5</code>、<code>stroke-width: 2</code>、圆头；和官方 clock 不同源。</p>
+    </div>
+
+    <div class="col">
+      <h3>重制 <span class="tag">自绘 · 16 体系</span></h3>
+      <div class="sub">14px · viewBox 16 · 1px 非缩放描边 · 官方 path · 保留进度弧</div>
+      <div class="sidebar">
+        <div class="session-row">
+          <span class="slot"><span class="badge is-new" data-state="scheduled" data-badge="new:0.62"></span></span>
+          <span class="title">定时提醒会话</span>
+          <span class="time">2 分钟前</span>
+        </div>
+        <div class="session-row">
+          <span class="slot"></span>
+          <span class="title">普通会话</span>
+          <span class="time">1 小时前</span>
+        </div>
+      </div>
+      <p class="cap">几何与描边逐项取官方 clock-outline，进度弧叠在同一个 <code>r=6.5</code> 圆上；圆点位置、行高、标题对齐均不变。</p>
+    </div>
+  </div>
+
+  <h2><span class="n">2</span>放大 6×：看每一笔</h2>
+  <div class="zooms">
+    <div class="ztile">
+      <div class="zbox"><span class="zoominner"><span class="slot" data-official></span></span></div>
+      <p class="cap"><b>官方</b> · viewBox 0 0 16 16 · <code>r=6.5</code> · <code>M8 4V8.5L11 10</code> · 1px 平头</p>
+    </div>
+    <div class="ztile">
+      <div class="zbox"><span class="zoominner"><span class="slot"><span class="badge is-current" data-state="scheduled" data-badge="current:0.62"></span></span></span></div>
+      <p class="cap"><b>现状</b> · viewBox 0 0 24 24 · <code>r=9.5</code> · 2 单位圆头 · 表盘略细、指针不同</p>
+    </div>
+    <div class="ztile">
+      <div class="zbox"><span class="zoominner"><span class="slot"><span class="badge is-new" data-state="scheduled" data-badge="new:0.62"></span></span></span></div>
+      <p class="cap"><b>重制</b> · viewBox 0 0 16 16 · 官方 path · 1px 非缩放描边 · 进度弧保留（圆头）</p>
+    </div>
+  </div>
+
+  <h2><span class="n">3</span>三态：颜色与动画语义不变</h2>
+  <div class="states">
+    <div class="state-card">
+      <div class="state-head"><code>scheduled</code><span class="swatch" style="background:#8b5cf6"></span></div>
+      <div class="pair">
+        <div class="pair-item"><span class="mini">现状</span>
+          <span class="slotwrap"><span class="slot"><span class="badge is-current" data-state="scheduled" data-badge="current:0.35"></span></span></span>
+        </div>
+        <div class="pair-item"><span class="mini">重制</span>
+          <span class="slotwrap"><span class="slot"><span class="badge is-new" data-state="scheduled" data-badge="new:0.35"></span></span></span>
+        </div>
+      </div>
+      <p class="desc"><code>#8b5cf6</code>（定时专属紫）· 底环呼吸 2.4s —— 正常等待。</p>
+    </div>
+    <div class="state-card">
+      <div class="state-head"><code>urgent</code><span class="swatch" style="background:var(--warn)"></span></div>
+      <div class="pair">
+        <div class="pair-item"><span class="mini">现状</span>
+          <span class="slotwrap"><span class="slot"><span class="badge is-current" data-state="urgent" data-badge="current:0.8"></span></span></span>
+        </div>
+        <div class="pair-item"><span class="mini">重制</span>
+          <span class="slotwrap"><span class="slot"><span class="badge is-new" data-state="urgent" data-badge="new:0.8"></span></span></span>
+        </div>
+      </div>
+      <p class="desc"><code>--dsw-alias-state-warn-secondary</code>（<code>#f7ad31</code>）· 底环脉冲 0.9s —— 即将提醒。</p>
+    </div>
+    <div class="state-card">
+      <div class="state-head"><code>overdue</code><span class="swatch" style="background:var(--error)"></span></div>
+      <div class="pair">
+        <div class="pair-item"><span class="mini">现状</span>
+          <span class="slotwrap"><span class="slot"><span class="badge is-current" data-state="overdue" data-badge="current:1"></span></span></span>
+        </div>
+        <div class="pair-item"><span class="mini">重制</span>
+          <span class="slotwrap"><span class="slot"><span class="badge is-new" data-state="overdue" data-badge="new:1"></span></span></span>
+        </div>
+      </div>
+      <p class="desc"><code>--dsw-alias-state-error-primary</code>（浅 <code>#ec1313</code> / 深 <code>#f25a5a</code>）· 静止 —— 已到点待发送。</p>
+    </div>
+  </div>
+
+  <h2><span class="n">4</span>进度弧：重制后仍然可读</h2>
+  <div class="ratios">
+    <div class="ratio"><div class="box"><span class="slot"><span class="badge is-new" data-state="scheduled" data-badge="new:0"></span></span></div>
+      <span class="label">0%</span><span class="sub"><code>offset=C</code><br />弧长为零</span></div>
+    <div class="ratio"><div class="box"><span class="slot"><span class="badge is-new" data-state="scheduled" data-badge="new:0.25"></span></span></div>
+      <span class="label">25%</span><span class="sub"><code>offset=30.631</code></span></div>
+    <div class="ratio"><div class="box"><span class="slot"><span class="badge is-new" data-state="scheduled" data-badge="new:0.5"></span></span></div>
+      <span class="label">50%</span><span class="sub"><code>offset=20.420</code></span></div>
+    <div class="ratio"><div class="box"><span class="slot"><span class="badge is-new" data-state="scheduled" data-badge="new:0.75"></span></span></div>
+      <span class="label">75%</span><span class="sub"><code>offset=10.210</code></span></div>
+    <div class="ratio"><div class="box"><span class="slot"><span class="badge is-new" data-state="scheduled" data-badge="new:1"></span></span></div>
+      <span class="label">100%</span><span class="sub"><code>offset=0</code><br />满环</span></div>
+    <div class="ratio"><div class="box"><span class="slot"><span class="badge is-new" data-state="scheduled" data-badge="new:none"></span></span></div>
+      <span class="label">无从算进度</span><span class="sub">弧 <code>display:none</code><br />只剩表盘+指针</span></div>
+  </div>
+  <p class="lede" style="margin-top:10px">
+    周长 <code>C = 2π × 6.5 = 40.841</code>；弧仍从 12 点顺时针填充（<code>rotate(-90 8 8)</code>），
+    <code>stroke-dashoffset = C × (1 − 比例)</code>；无从算进度时隐藏弧线，与现状行为一致。
+  </p>
+
+  <h2><span class="n">5</span>逐项差异（官方 vs 现状 vs 重制）</h2>
+  <table>
+    <thead><tr><th>项</th><th>官方 mark</th><th>现状（24 体系）</th><th>重制提案（16 体系）</th></tr></thead>
+    <tbody>
+      <tr><td>用途</td><td>只表示「有活动定时任务」</td><td>进度弧 + 三态</td><td>进度弧 + 三态（不变）</td></tr>
+      <tr><td>viewBox</td><td><code>0 0 16 16</code></td><td><code>0 0 24 24</code></td><td><code>0 0 16 16</code></td></tr>
+      <tr><td>渲染尺寸</td><td><code>14 × 14</code>（槽 16×20）</td><td><code>14 × 14</code></td><td><code>14 × 14</code></td></tr>
+      <tr><td>表盘半径</td><td><code>6.5</code>（16 单位）</td><td><code>9.5</code>（24 单位，等效 5.54px）</td><td><code>6.5</code>（等效 5.69px）</td></tr>
+      <tr><td>描边</td><td><code>1</code> + <code>non-scaling-stroke</code></td><td><code>2</code>（缩到 14px ≈ 1.17px），随 viewBox 缩放</td><td><code>1</code> + <code>non-scaling-stroke</code></td></tr>
+      <tr><td>线帽</td><td>未写 → 平头</td><td>圆头</td><td>指针平头（同官方）/ 进度弧圆头</td></tr>
+      <tr><td>指针</td><td><code>M8 4V8.5L11 10</code></td><td><code>(12,12)-(12,6.5)</code> + <code>(12,12)-(17,12)</code></td><td><code>M8 4V8.5L11 10</code></td></tr>
+      <tr><td>颜色</td><td><code>label-tertiary</code>（灰）</td><td>紫 / warn / error 三态</td><td>保留三态；可选官方灰（仅 scheduled）</td></tr>
+      <tr><td>进度弧</td><td>无</td><td>有，0.5s 位移过渡</td><td>有，同语义；叠加在同一个圆上</td></tr>
+      <tr><td>动画</td><td>无</td><td>呼吸 2.4s / 脉冲 0.9s / 静止</td><td>不变</td></tr>
+    </tbody>
+  </table>
+
+  <div class="noteBox">
+    <b>为什么不直接用 <code>IconClockOutlineRegular</code>。</b>
+    官方 mark 是静态 symbol，只表达「有活动定时任务」；插件的进度弧是运行时的比例信息（0–100% 与「无从算进度」），
+    图标集给不了。所以保留自绘，但把几何、描边、线帽和指针 path 全部对齐官方 clock-outline。
+  </div>
+  <div class="noteBox warn">
+    <b>为什么默认仍用定时紫。</b>
+    官方灰（<code>label-tertiary</code>）只区分有/无；我们还要同时表达 scheduled / urgent / overdue 和进度。
+    紫色是既有的定时专属色，浅深底对比都 ≥3:1；若更想和官方视觉同色，可用上方按钮把重制的 scheduled 切成官方灰（urgent/overdue 仍保留语义色）。
+  </div>
+  <div class="noteBox">
+    <b>没有动的东西。</b>
+    classic 点阵时钟、<code>clockIconStyle</code> 三项设置、行高与 14px 槽位、三态动画时长与 keyframes、
+    进度弧 0.5s 过渡与「无从算进度就隐藏」、DOM 结构（<code>.ss-presence</code> / <code>data-state</code> / <code>data-icon</code>）。
+    本页只是提案；落地时会改 <code>src/client/presence/badge.ts</code> 的 <code>CLOCK_SVG_MODERN</code> 与
+    <code>src/client/styles.ts</code> 的 modern 样式，并同步 <code>assets/icons/icon-presence-modern-*.svg</code>、
+    测试与 <code>docs/notes/icons.md</code>。
+  </div>
+
+  <details>
+    <summary>提案 SVG 与关键 CSS</summary>
+<pre>&lt;svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"&gt;
+  &lt;circle class="ss-clock-track" cx="8" cy="8" r="6.5"
+          vector-effect="non-scaling-stroke" /&gt;
+  &lt;circle class="ss-clock-prog" cx="8" cy="8" r="6.5"
+          vector-effect="non-scaling-stroke"
+          stroke-dasharray="40.841" stroke-dashoffset="40.841"
+          transform="rotate(-90 8 8)" /&gt;
+  &lt;path class="ss-clock-hand" d="M8 4V8.5L11 10"
+        vector-effect="non-scaling-stroke" /&gt;
+&lt;/svg&gt;
+
+/* 1px 非缩放描边；指针平头（不写 linecap），进度弧圆头 */
+.ss-presence .ss-clock-track,
+.ss-presence .ss-clock-prog,
+.ss-presence .ss-clock-hand {
+  fill: none; stroke: currentColor; stroke-width: 1;
+}
+.ss-presence .ss-clock-track { opacity: .25; }
+.ss-presence .ss-clock-prog { stroke-linecap: round; }</pre>
+  </details>
+
+  <div class="legend">
+    <span><i style="background:#8b5cf6"></i>scheduled = #8b5cf6</span>
+    <span><i style="background:var(--warn)"></i>urgent = --dsw-alias-state-warn-secondary</span>
+    <span><i style="background:var(--error)"></i>overdue = --dsw-alias-state-error-primary</span>
+    <span><i style="background:var(--label3)"></i>官方 mark = --dsw-alias-label-tertiary</span>
+  </div>
+
+</div>
+
+<script>
+  (function () {
+    var C16 = 2 * Math.PI * 6.5;
+    var C24 = 2 * Math.PI * 9.5;
+
+    function officialSvg() {
+      return '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke-width="1" aria-hidden="true">' +
+        '<circle vector-effect="non-scaling-stroke" cx="8" cy="8" r="6.5" stroke="currentColor"></circle>' +
+        '<path vector-effect="non-scaling-stroke" d="M8 4V8.5L11 10" stroke="currentColor"></path>' +
+        '</svg>';
+    }
+
+    function currentSvg(ratio) {
+      var known = ratio !== null;
+      var offset = (known ? C24 * (1 - ratio) : C24).toFixed(3);
+      return '<svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">' +
+        '<circle class="track" cx="12" cy="12" r="9.5"></circle>' +
+        '<circle class="prog" cx="12" cy="12" r="9.5" stroke-dasharray="' + C24.toFixed(3) + '"' +
+        ' stroke-dashoffset="' + offset + '" transform="rotate(-90 12 12)"' +
+        (known ? '' : ' style="display:none"') + '></circle>' +
+        '<g class="hand"><line class="hand-h" x1="12" y1="12" x2="12" y2="6.5"></line>' +
+        '<line class="hand-m" x1="12" y1="12" x2="17" y2="12"></line></g>' +
+        '</svg>';
+    }
+
+    function newSvg(ratio) {
+      var known = ratio !== null;
+      var offset = (known ? C16 * (1 - ratio) : C16).toFixed(3);
+      return '<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">' +
+        '<circle class="track" cx="8" cy="8" r="6.5" vector-effect="non-scaling-stroke"></circle>' +
+        '<circle class="prog" cx="8" cy="8" r="6.5" vector-effect="non-scaling-stroke"' +
+        ' stroke-dasharray="' + C16.toFixed(3) + '" stroke-dashoffset="' + offset + '"' +
+        ' transform="rotate(-90 8 8)"' + (known ? '' : ' style="display:none"') + '></circle>' +
+        '<path class="hand" d="M8 4V8.5L11 10" vector-effect="non-scaling-stroke"></path>' +
+        '</svg>';
+    }
+
+    document.querySelectorAll('[data-official]').forEach(function (el) {
+      el.innerHTML = officialSvg();
+    });
+    document.querySelectorAll('[data-badge]').forEach(function (el) {
+      var spec = el.getAttribute('data-badge');
+      var parts = spec.split(':');
+      var kind = parts[0];
+      var ratio = parts[1] === 'none' ? null : Number(parts[1]);
+      el.innerHTML = kind === 'current' ? currentSvg(ratio) : newSvg(ratio);
+    });
+
+    var body = document.body;
+    var themeBtn = document.getElementById('themeBtn');
+    var motionBtn = document.getElementById('motionBtn');
+    var toneBtn = document.getElementById('toneBtn');
+
+    themeBtn.addEventListener('click', function () {
+      var dark = body.dataset.theme === 'dark';
+      body.dataset.theme = dark ? 'light' : 'dark';
+      themeBtn.setAttribute('aria-pressed', dark ? 'true' : 'false');
+      themeBtn.textContent = dark ? '切成深色' : '切成浅色';
+    });
+
+    motionBtn.addEventListener('click', function () {
+      var on = body.dataset.motion !== 'on';
+      body.dataset.motion = on ? 'on' : 'off';
+      motionBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      motionBtn.textContent = on ? '动画：开' : '动画：关';
+    });
+
+    toneBtn.addEventListener('click', function () {
+      var neutral = body.dataset.tone !== 'neutral';
+      body.dataset.tone = neutral ? 'neutral' : 'scheduled';
+      toneBtn.setAttribute('aria-pressed', neutral ? 'true' : 'false');
+      toneBtn.textContent = neutral ? '重制 scheduled 配色：官方灰' : '重制 scheduled 配色：定时紫';
+    });
+  })();
+</script>
+</body>
+</html>
