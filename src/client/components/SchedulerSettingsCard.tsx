@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { JSX } from 'react';
-import { IconCheck, IconChevronDown, IconInfo } from '../primitives-compat.js';
+import { IconCheck, IconChevronDown, IconClock, IconInfo } from '../primitives-compat.js';
 import {
   firstOrderViolation,
   isValidHhmm,
@@ -33,22 +33,74 @@ function ClockIconPreview({ style, autoStyle }: { style: string; autoStyle: Reso
 }
 
 /**
- * 带图标预览的枚举下拉（目前仅 `clockIconStyle`）。
- *
- * 为什么不用原生 `<select>`：`<option>` 里不能可靠地渲染 SVG，而时钟风格列表的
- * 每一档正是要靠图标区分的。这里用 combobox + listbox 自绘，选项行复用线上 badge
- * 的同一份 glyph；键盘（上下/Home/End/Enter/Escape）与焦点都留在触发按钮上，
- * 通过 `aria-activedescendant` 指到当前高亮项。
+ * 进度条风格预览（`progressBarStyle`）。几何按正式样式画一小段（72px 宽、约一半进度）：
+ * 官方同步是 `.5px` 描边的 8px 轨道 + `bg-base` 底，原效果是 6px 胶囊 + hover 凹槽底。
+ * 用独立类而不是复用 `.ss-dock-root`：那是给 dock 用的，带宽度 calc 与层级约束。
  */
-function ClockStyleSelect({
+function ProgressBarPreview({ style }: { style: string }): JSX.Element {
+  return (
+    <span className="ss-pv-bar" data-bar-style={style} aria-hidden="true">
+      <span className="ss-pv-barFill" />
+    </span>
+  );
+}
+
+/**
+ * 定时消息标记预览（`bubbleMarker`）：小气泡 + 时钟标记。
+ * left / hover 的钟在气泡左侧（hover 用半透明表示「悬停才显」），meta 的钟在气泡上方，off 无钟。
+ */
+function BubbleMarkerPreview({ marker }: { marker: string }): JSX.Element {
+  return (
+    <span className="ss-pv-bubble" data-marker={marker} aria-hidden="true">
+      <span className="ss-pv-bubbleBody" />
+      <span className="ss-pv-bubbleMark">
+        <IconClock size={10} />
+      </span>
+    </span>
+  );
+}
+
+/** 按钮位置预览（`buttonPlacement`）：一小段输入框，时钟按钮在右（默认）或左。 */
+function ButtonPlacementPreview({ placement }: { placement: string }): JSX.Element {
+  return (
+    <span className="ss-pv-composer" data-placement={placement} aria-hidden="true">
+      <span className="ss-pv-composerField" />
+      <IconClock size={10} className="ss-pv-composerClock" />
+    </span>
+  );
+}
+
+/** 侧栏状态显示预览（`presence`）：一行会话，含时钟状态徽标；关闭时只剩行本身。 */
+function PresencePreview({ presence }: { presence: string }): JSX.Element {
+  return (
+    <span className="ss-pv-row" data-presence={presence} aria-hidden="true">
+      <span className="ss-pv-rowDot" />
+      <span className="ss-pv-rowLabel" />
+      <span className="ss-pv-rowBadge">
+        <IconClock size={10} />
+      </span>
+    </span>
+  );
+}
+
+/**
+ * 自绘枚举下拉（combobox + listbox）。
+ *
+ * 为什么不用原生 `<select>`：`<option>` 里不能可靠地渲染 SVG，而部分枚举（时钟风格、
+ * 进度条风格、气泡标记、按钮位置、侧栏显示）每一档正是要靠小预览区分的。没有预览的
+ * 纯行为枚举（插话投递、未确认处理）也走同一套控件，保持设置页里所有下拉的外观与
+ * 键盘交互一致。键盘（上下/Home/End/Enter/Escape）与焦点都留在触发按钮上，通过
+ * `aria-activedescendant` 指到当前高亮项。
+ */
+function EnumSelect({
   id,
   options,
   value,
   disabled,
   invalid,
-  autoStyle,
   label,
   labelOf,
+  preview,
   onChange,
 }: {
   id: string;
@@ -56,9 +108,9 @@ function ClockStyleSelect({
   value: string;
   disabled: boolean;
   invalid: boolean;
-  autoStyle: ResolvedClockIconStyle;
   label: string;
   labelOf: (option: string) => string;
+  preview?: (option: string) => JSX.Element | null;
   onChange: (value: string) => void;
 }): JSX.Element {
   const [open, setOpen] = useState(false);
@@ -147,7 +199,7 @@ function ClockStyleSelect({
         onKeyDown={onTriggerKeyDown}
       >
         <span className="ss-select-value">
-          <ClockIconPreview style={value} autoStyle={autoStyle} />
+          {preview !== undefined ? preview(value) : null}
           <span className="ss-select-valueText">{labelOf(value)}</span>
         </span>
         <IconChevronDown
@@ -166,6 +218,7 @@ function ClockStyleSelect({
                 role="option"
                 id={`${id}-option-${option}`}
                 aria-selected={selected}
+                data-value={option}
                 tabIndex={-1}
                 key={option}
                 data-active={active ? 'true' : undefined}
@@ -175,7 +228,7 @@ function ClockStyleSelect({
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => choose(option)}
               >
-                <ClockIconPreview style={option} autoStyle={autoStyle} />
+                {preview !== undefined ? preview(option) : null}
                 <span className="ss-select-optionText">{labelOf(option)}</span>
                 {selected ? <IconCheck size={14} className="ss-select-check" /> : null}
               </button>
@@ -726,6 +779,17 @@ function SchedulerSettingsForm({ scope, t, surface, autoClockIconStyle, snapshot
   };
 
   const dirty = Object.keys(pending).length > 0 && Object.values(pending).some((p) => p !== undefined);
+  /**
+   * 下拉里每档的预览。只给能一眼看懂的枚举挂；插话投递 / 未确认处理是纯行为开关，
+   * 没有可画的视觉差异，传空就让选项只有文字。
+   */
+  const previews: Partial<Record<string, (option: string) => JSX.Element | null>> = {
+    clockIconStyle: (option) => <ClockIconPreview style={option} autoStyle={autoClockIconStyle ?? 'modern'} />,
+    progressBarStyle: (option) => <ProgressBarPreview style={option} />,
+    bubbleMarker: (option) => <BubbleMarkerPreview marker={option} />,
+    buttonPlacement: (option) => <ButtonPlacementPreview placement={option} />,
+    presence: (option) => <PresencePreview presence={option} />,
+  };
 
   const validate = (field: FieldDef, raw: string): string | null => {
     if (field.kind === 'number') {
@@ -1036,33 +1100,18 @@ function SchedulerSettingsForm({ scope, t, surface, autoClockIconStyle, snapshot
                     </div>
                     {badges}
                   </div>
-                  {field.kind === 'enum' && field.key === 'clockIconStyle' ? (
-                    <ClockStyleSelect
+                  {field.kind === 'enum' ? (
+                    <EnumSelect
                       id={fieldId}
                       options={field.options}
                       value={displayValue(field)}
                       disabled={!writable || saving}
                       invalid={invalid !== null}
-                      autoStyle={autoClockIconStyle ?? 'modern'}
                       label={t(labelKey)}
                       labelOf={(option) => t(`${field.key}Option_${optionLabelToken(field.key, option)}`)}
+                      preview={previews[field.key]}
                       onChange={(next) => handleFieldEdit(field, next)}
                     />
-                  ) : field.kind === 'enum' ? (
-                    <select
-                      id={fieldId}
-                      className={invalid !== null ? 'ss-input ss-inputInvalid' : 'ss-input'}
-                      aria-invalid={invalid !== null || undefined}
-                      value={displayValue(field)}
-                      disabled={!writable || saving}
-                      onChange={(event) => handleFieldEdit(field, event.target.value)}
-                    >
-                      {field.options.map((option) => (
-                        <option value={option} key={option}>
-                          {t(`${field.key}Option_${optionLabelToken(field.key, option)}`)}
-                        </option>
-                      ))}
-                    </select>
                   ) : (
                     <input
                       id={fieldId}

@@ -97,33 +97,39 @@ test('host 非法值回落安全侧（不得把未知值当 steer / discard）',
 test('卡片真的渲染出三个字段控件，且枚举选项与 schema 一致', { skip }, async () => {
   // 判据从「源码里有 `key: 'steerDelivery'` 这行文本」改成「卡片渲染出 id=ss-steerDelivery
   // 的控件」。前者漏掉的正是它本该挡住的缺陷：key 写对了但字段没进 `SECTIONS`，
-  // 渲染结果里根本没有这一行——正则照样绿。选项集合同理，直接读渲染出来的 <option>。
+  // 渲染结果里根本没有这一行——正则照样绿。选项集合同理，从自绘下拉点开后读 option 的值。
   const { view, dict } = await mountCard({});
   for (const key of ['steerDelivery', 'confirmDelivery', 'onUnconfirmed']) {
     assert.ok(fieldControl(view.tree, key) !== null, `卡片没有渲染出 ${key} 的控件（SECTIONS 漏了这一行？）`);
   }
-  const steerSelect = fieldControl(view.tree, 'steerDelivery') as any;
-  const options = optionValues(steerSelect);
-  assert.deepEqual(options, ['followup', 'steer'], `steerDelivery 下拉的选项应是 followup / steer，实际 ${JSON.stringify(options)}`);
+  for (const [key, expected] of [['steerDelivery', ['followup', 'steer']], ['onUnconfirmed', ['keep', 'discard']]] as const) {
+    const trigger = fieldControl(view.tree, key) as any;
+    assert.equal(trigger.props?.role, 'combobox', `${key} 是自绘 combobox 下拉`);
+    (trigger.props?.onClick as () => void)();
+    const listbox = ((): any => {
+      let found: any = null;
+      const walk = (node: any): void => {
+        if (found !== null || node === null || typeof node !== 'object' || !('type' in node)) return;
+        if (node.props?.role === 'listbox' && node.props?.id === `ss-${key}-listbox`) found = node;
+        for (const child of node.children ?? []) walk(child);
+      };
+      walk(view.tree);
+      return found;
+    })();
+    assert.ok(listbox !== null, `${key} 点开后应有自己的 listbox`);
+    const options: string[] = [];
+    const walk = (node: any): void => {
+      if (node === null || typeof node !== 'object' || !('type' in node)) return;
+      if (node.props?.role === 'option') options.push(String(node.props['data-value'] ?? ''));
+      for (const child of node.children ?? []) walk(child);
+    };
+    walk(listbox);
+    assert.deepEqual(options, [...expected], `${key} 下拉的选项应是 ${expected.join(' / ')}，实际 ${JSON.stringify(options)}`);
+  }
   // 选项文案走字典（key 名即本测的 t()），所以缺键在这里也会显形。
   assert.equal(dict.zh.steerDeliveryOption_followup !== undefined, true, 'followup 选项文案缺失');
   assert.equal(dict.zh.steerDeliveryOption_steer !== undefined, true, 'steer 选项文案缺失');
-
-  const unconfirmedSelect = fieldControl(view.tree, 'onUnconfirmed') as any;
-  assert.deepEqual(optionValues(unconfirmedSelect), ['keep', 'discard'], 'onUnconfirmed 下拉的选项应是 keep / discard');
 });
-
-/** 渲染出的 `<select>` 里各 `<option>` 的 value（按出现顺序）。 */
-function optionValues(select: any): string[] {
-  const out: string[] = [];
-  const walk = (node: any): void => {
-    if (node === null || typeof node !== 'object') return;
-    if (node.type === 'option') out.push(String(node.props?.value ?? ''));
-    for (const child of node.children ?? []) walk(child);
-  };
-  walk(select);
-  return out;
-}
 
 /**
  * 真渲染一次设置卡，返回树与它用的字典。
