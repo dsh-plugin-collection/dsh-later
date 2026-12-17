@@ -508,6 +508,37 @@ const COMPONENTS = [
 '.ss-input:disabled { color: var(--dsw-alias-label-tertiary); cursor: default; }',
 '.ss-input.ss-inputInvalid { border-color: var(--dsw-alias-state-error-primary); }',
 '',
+/* 自绘枚举下拉（时钟图标风格：选项里要画图标预览，原生 <option> 放不了 SVG）。 */
+'.ss-select { position: relative; }',
+'.ss-select-trigger {',
+'  display: flex; align-items: center; justify-content: space-between; gap: 8px; text-align: left; cursor: pointer;',
+'}',
+'.ss-select-trigger:disabled { cursor: default; }',
+'.ss-select-value { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }',
+'.ss-select-valueText { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+'.ss-select-chevron { flex: none; color: var(--dsw-alias-label-tertiary); transition: transform var(--ds-transition-duration-fast) var(--ds-ease-in-out); }',
+'.ss-select-chevronOpen { transform: rotate(180deg); }',
+/* 不透明底：菜单紧贴表单字段，透出下面一行的文字会读不清（与 .ss-input 同款底）。 */
+'.ss-select-menu {',
+'  position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 20;',
+'  display: flex; flex-direction: column; gap: 2px; padding: 4px;',
+'  background: var(--dsw-alias-bg-layer-3, var(--dsw-alias-bg-layer-2, #fff));',
+'  border-radius: var(--dsw-radius-md, 12px);',
+'  box-shadow: var(--dsw-elevation-prominent);',
+'}',
+'.ss-select-option {',
+'  display: flex; align-items: center; gap: 8px; width: 100%; box-sizing: border-box;',
+'  padding: 8px 10px; border: none; background: none; cursor: pointer; text-align: left;',
+'  color: var(--dsw-alias-label-primary); font: inherit; font-size: 13px; line-height: 1.5;',
+'  border-radius: var(--dsw-radius-sm, 8px);',
+'}',
+'.ss-select-option:hover, .ss-select-option[data-active="true"] { background: var(--dsw-alias-interactive-bg-hover); }',
+'.ss-select-option[aria-selected="true"] { font-weight: 500; }',
+'.ss-select-option:focus-visible { outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: -2px; }',
+'.ss-select-optionText { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+'.ss-select-check { flex: none; color: var(--dsw-alias-label-primary); }',
+'@media (prefers-reduced-motion: reduce) { .ss-select-chevron { transition: none; } }',
+'',
 /* ==================== 任务列表 ==================== */
 '.ss-tasks { max-height: 160px; overflow-y: auto; margin-bottom: 8px; }',
 '.ss-task {',
@@ -602,6 +633,13 @@ const COMPONENTS = [
 '.ss-presence .ss-clock-hand { stroke: currentColor; stroke-width: 2; stroke-linecap: round; }',
 '.ss-presence .ss-clock-hand-h { opacity: 1; }',
 '.ss-presence .ss-clock-hand-m { opacity: 0.85; }',
+/* ── 官方描边时钟（official）— 对齐 DSH 0.3.0 clock-outline 的 16 体系 ── */
+/* 通用 .ss-clock-* 规则给的是 modern 的 2 单位圆头描边；official 覆盖为 1px、平头指针，
+   进度弧保持圆头（与演示页一致）。描边粗细在 SVG 上另有 vector-effect="non-scaling-stroke"，
+   所以 14px 渲染时仍是实打实的 1px。三态颜色与动画沿用上面的通用规则。 */
+'.ss-presence[data-icon="official"] .ss-clock-track { stroke-width: 1; stroke-linecap: butt; }',
+'.ss-presence[data-icon="official"] .ss-clock-prog { stroke-width: 1; }',
+'.ss-presence[data-icon="official"] .ss-clock-hand { stroke-width: 1; stroke-linecap: butt; fill: none; }',
 /* urgent 只脉冲底环：进度弧承载确定信息，跟着闪会让比例不可读。 */
 '.ss-presence[data-state="urgent"] .ss-clock-track { animation-name: ss-clock-pulse; animation-duration: 0.9s; }',
 '.ss-presence[data-state="overdue"] .ss-clock-track { animation: none; opacity: 1; }',
@@ -807,11 +845,6 @@ const COMPONENTS = [
 '.ss-card-label {',
 '  min-width: 0; color: var(--dsw-alias-label-primary); flex: 1;',
 '  font-size: 13px; font-weight: 500; line-height: 1.5;',
-'}',
-/* label 末尾内联图标（如时钟风格预览）：横向排布、图标紧跟文字，
-   flex:0 0 auto 覆盖基类的 flex:1，让 label 收缩到内容宽而非撑满整行。 */
-'.ss-card-label--withIcon {',
-'  display: inline-flex; align-items: center; gap: 8px; flex: 0 0 auto;',
 '}',
 '.ss-card-badges { align-items: center; gap: 8px; display: inline-flex; }',
 '.ss-card-badge {',

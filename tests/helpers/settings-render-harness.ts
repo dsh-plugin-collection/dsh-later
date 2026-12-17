@@ -331,7 +331,8 @@ function makeMiniReact({ onRender }: HostRequireOptions) {
  * 把一棵渲染树里**可写字段控件**的 key 取出来。
  *
  * 判据是执行结果，不是源码：
- *  - 控件元素 = `input` / `select` / `button[role=switch]`（卡片里布尔项就是 switch 按钮）；
+ *  - 控件元素 = `input` / `select` / `button[role=switch]`（卡片里布尔项就是 switch 按钮）
+ *    / `button[role=combobox]`（带图标预览的自绘枚举下拉，如 `clockIconStyle`）；
  *  - 且 `id` 形如 `ss-<字段 key>`，字段 key 全为驼峰不含连字符；卡片里非字段元素的 id
  *    （`ss-show-settings` / `ss-help-*` / `ss-gate-*` / `ss-window-order`）都带连字符，
  *    因而天然被排除——这条约定由卡片里的注释钉住。
@@ -344,7 +345,11 @@ export function writableFieldKeys(tree: unknown): string[] {
   const walk = (node: any): void => {
     if (node === null || typeof node !== 'object' || !('type' in node)) return;
     const { type, props, children } = node;
-    if (type === 'input' || type === 'select' || (type === 'button' && props?.role === 'switch')) {
+    if (
+      type === 'input' ||
+      type === 'select' ||
+      (type === 'button' && (props?.role === 'switch' || props?.role === 'combobox'))
+    ) {
       const match = FIELD_ID.exec(String(props?.id ?? ''));
       if (match !== null) {
         const key = match[1] as string;
@@ -382,7 +387,15 @@ export function findNode<T = any>(
 
 /** 找某个字段的输入控件（按卡片 id 约定）。 */
 export function fieldControl(tree: unknown, key: string): any {
-  return findNode(tree, (node) => String(node.props?.id ?? '') === `ss-${key}` && (node.type === 'input' || node.type === 'select' || node.props?.role === 'switch'));
+  return findNode(
+    tree,
+    (node) =>
+      String(node.props?.id ?? '') === `ss-${key}` &&
+      (node.type === 'input' ||
+        node.type === 'select' ||
+        node.props?.role === 'switch' ||
+        node.props?.role === 'combobox'),
+  );
 }
 
 /**

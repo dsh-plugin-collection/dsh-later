@@ -186,17 +186,17 @@ dock 上的按钮就是 `/user-schedule-*` 那几条命令，手敲也能用（�
 
 ### 侧栏状态标识
 
-有活动提醒的会话，行内会出现一个时钟标识（与「进行中」orb 并存）。两种风格随内核代次自动切换，也可在设置里锁定：
+有活动提醒的会话，行内会出现一个时钟标识（与「进行中」orb 并存）。三种风格随内核代次自动切换，也可在设置里锁定：
 
-| 含义 | 经典（像素点阵） | 新版（描边 + 进度弧） |
-|---|---|---|
-| 紫 · 有定时中提醒 | <img src="assets/icons/icon-presence-scheduled.svg?v=18" width="28" alt="scheduled"/> | <img src="assets/icons/icon-presence-modern-scheduled.svg" width="30" alt="scheduled"/> |
-| 琥珀 · 下次触发 ≤ 5 分钟 | <img src="assets/icons/icon-presence-urgent.svg?v=18" width="28" alt="urgent"/> | <img src="assets/icons/icon-presence-modern-urgent.svg" width="30" alt="urgent"/> |
-| 红 · 已到期（等待会话空闲派发） | <img src="assets/icons/icon-presence-overdue.svg?v=18" width="28" alt="overdue"/> | <img src="assets/icons/icon-presence-modern-overdue.svg" width="30" alt="overdue"/> |
+| 含义 | 经典（像素点阵） | 现代（24 体系描边 + 进度弧） | 官方（16 体系描边 + 进度弧） |
+|---|---|---|---|
+| 紫 · 有定时中提醒 | <img src="assets/icons/icon-presence-scheduled.svg?v=18" width="28" alt="scheduled"/> | <img src="assets/icons/icon-presence-modern-scheduled.svg" width="30" alt="scheduled"/> | <img src="assets/icons/icon-presence-official-scheduled.svg" width="30" alt="scheduled"/> |
+| 琥珀 · 下次触发 ≤ 5 分钟 | <img src="assets/icons/icon-presence-urgent.svg?v=18" width="28" alt="urgent"/> | <img src="assets/icons/icon-presence-modern-urgent.svg" width="30" alt="urgent"/> | <img src="assets/icons/icon-presence-official-urgent.svg" width="30" alt="urgent"/> |
+| 红 · 已到期（等待会话空闲派发） | <img src="assets/icons/icon-presence-overdue.svg?v=18" width="28" alt="overdue"/> | <img src="assets/icons/icon-presence-modern-overdue.svg" width="30" alt="overdue"/> | <img src="assets/icons/icon-presence-official-overdue.svg" width="30" alt="overdue"/> |
 
-新版外圈那道亮弧是**已过时长占比**，随着倒计时一点点填满：刚排上时几乎是空的，到点时绕成一整环。无从计算进度时（例如暂停中的条目）那道弧不画，只剩底环。
+现代与官方外圈那道亮弧是**已过时长占比**，随着倒计时一点点填满：刚排上时几乎是空的，到点时绕成一整环。无从计算进度时（例如暂停中的条目）那道弧不画，只剩底环。官方版对齐 DSH 0.3.0 的 `clock-outline`（`r=6.5`、1px 非缩放描边、平头指针）。
 
-「时钟图标风格」设 `auto`（默认）时按内核代次选：`0.2.0` 及以上用新版，`0.1.x` 用经典；也可以显式锁定 `modern` / `classic`。
+「时钟图标风格」设 `auto`（默认）时按内核代次选：`0.3.0` 及以上用官方版，`0.2.x` 用现代版，`0.1.x` 用经典版；也可以显式锁定 `official` / `modern` / `classic`。
 
 鼠标悬停可见「下次 15:32 · 3 条任务」；已到期时显示「已到期 · 3 条任务（等待会话空闲发送）」；全部提醒都暂停时图标仍是紫色，悬停显示「已暂停 · 3 条任务」（暂停项没有排定时刻，所以不报「下次」）。
 
@@ -289,7 +289,7 @@ dock 上的按钮就是 `/user-schedule-*` 那几条命令，手敲也能用（�
 | 工作时间 / 午休 / 晚间静默 | 智能时段 5 个 HH:mm 字段，决定快捷芯片与智能排期 | 见设置页 |
 | 插话投递方式 | 「插话发送」进哪个队列：独立成一轮（默认，安全）/ 当前轮（更快，极端情况下会丢） | 独立成一轮 |
 | 投递确认 / 未确认处理 | 是否核对提醒真的送达，以及未确认时保留还是丢弃 | 开 / 保留 |
-| 时钟图标风格 | `auto`（按内核版本）/ `modern` / `classic` | auto |
+| 时钟图标风格 | `auto`（按内核版本：0.3.0+ 官方 / 0.2.x 现代 / 0.1.x 经典）/ `official` / `modern` / `classic` | auto |
 | 进度条风格 | 提醒进度条外观：**官方同步**（与宿主同款轨道，剩余段底色同官方分段 pending，非暂停时带官方流光，暂停行剩余段用官方 blocked 斜纹）/ **原效果**（此前的胶囊轨道）。切换即时生效 | 官方同步 |
 | 定时消息标记 | `/later` 送达的气泡上挂时钟标记：`left` 左侧常显 / `meta` 上方一行小字 / `hover` 悬停才现 / `off` 不接管渲染。**仅 0.2.1 及以上内核生效** | left |
 | **高级语法** <span>实验性</span> | 多次写法总开关：`+1h*3`、`+1h+1h+0.5h`、`15:32+16:32`、`9:00+1d`。关闭后这些写法被明确拒绝并提示回设置开启 | **开启** |

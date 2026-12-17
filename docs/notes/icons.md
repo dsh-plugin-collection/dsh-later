@@ -12,7 +12,7 @@
 
 > 旧文档里提到的 `docs/logo.svg` / `docs/logo-transparent.svg` 已不存在。
 
-`assets/icons/` 现有：`icon-bubble` · `icon-clock` · `icon-delete` · `icon-edit` · `icon-send` · `icon-schedule-btn` · `icon-presence` · `icon-presence-scheduled` · `icon-presence-urgent` · `icon-presence-overdue`（以上为**经典点阵版**）· `icon-presence-modern-scheduled` · `icon-presence-modern-urgent` · `icon-presence-modern-overdue`（**新版描边版**）。README 首屏用的是经典版的 `icon-presence-scheduled.svg`。
+`assets/icons/` 现有：`icon-bubble` · `icon-clock` · `icon-delete` · `icon-edit` · `icon-send` · `icon-schedule-btn` · `icon-presence` · `icon-presence-scheduled` · `icon-presence-urgent` · `icon-presence-overdue`（以上为**经典点阵版**）· `icon-presence-modern-scheduled` · `icon-presence-modern-urgent` · `icon-presence-modern-overdue`（**现代描边版**，24 体系）· `icon-presence-official-scheduled` · `icon-presence-official-urgent` · `icon-presence-official-overdue`（**官方描边版**，16 体系）。README 首屏用的是经典版的 `icon-presence-scheduled.svg`。
 
 ---
 
@@ -40,9 +40,11 @@ chevron 的方向逐项对齐宿主 `QueueDock`（`QueueDock.tsx:185-187`）：*
 
 **文件**：`src/client/session-presence.ts`
 
-两个变体常量，按设置选择：`CLOCK_SVG_CLASSIC`（10×10 像素风）与 `CLOCK_SVG_MODERN`（24×24 描边 + 进度弧）；取值来自 `getClockIconStyle?.()`，`'auto' | 'modern' | 'classic'`。`auto` 由内核代次决定：装上 `configForms` 服务（0.2.0+）时用 modern，只有 `settingsScope`（0.1.x）时用 classic，见 `src/client/index.tsx` 的 `detectedVersion`。
+三个变体常量，按设置选择：`CLOCK_SVG_CLASSIC`（10×10 像素风）、`CLOCK_SVG_MODERN`（24×24 描边 + 进度弧）与 `CLOCK_SVG_OFFICIAL`（16×16，对齐 DSH 0.3.0 `clock-outline` 的 `r=6.5` / 1px 非缩放描边 / 平头指针 + 进度弧）；取值来自 `getClockIconStyle?.()`，`'auto' | 'official' | 'modern' | 'classic'`。`auto` 由内核代次决定：优先读启动清单 `__DSH_BOOT__.release.version`（`0.3.0+` → official、`0.2.x` → modern、`0.1.x` → classic）；读不到时退回服务探测（有 `configForms` = 0.2.0+ → modern，只有 `settingsScope` = 0.1.x → classic）。实现见 `src/client/clock-icon-style.ts`，接线在 `src/client/index.tsx`。
 
 `assets/icons/icon-presence-modern-*.svg` 是 README 展示用的**静态复刻**：结构与 `CLOCK_SVG_MODERN` 一致（`r=9.5`、`stroke-width: 2`、12 点起顺时针的进度弧），但 `stroke-dashoffset` 固定成一个代表值 —— 三态分别取 40% / 80% / 100% 已过时长，其中 overdue 必为整环（代码里 `ratio >= 1` 归一到 1）。运行时那道弧由 `applyProgress()` 按真实比例改写。
+
+`assets/icons/icon-presence-official-*.svg` 同理：结构与 `CLOCK_SVG_OFFICIAL` 一致（`r=6.5`、`stroke-width: 1`、`vector-effect="non-scaling-stroke"`、指针 `M8 4V8.5L11 10`），三态取同样的 40% / 80% / 100% 代表值；`applyProgress()` 按弧自身的 `r` 属性算周长（`2π·6.5`），不写死 modern 的 9.5。
 
 结构（像素版）：外层 `<g class="ss-presence-ring">` 是 8 个 2×2 方点组成的环，内层 `<g class="ss-presence-hand">` 是两根指针方点；SVG 用 `shape-rendering="crispEdges"` 保持像素硬边，`aria-hidden="true"`。
 

@@ -124,6 +124,7 @@ dsh-later/
 │   │   │   ├── src/client/command-outcome.ts              # 命令受理结果（只表达 matched，不含业务事实）
 │   │   │   ├── src/client/panel-focus.ts                  # 面板焦点合同：打开入面板、关闭按需归还
 │   │   │   ├── src/client/primitives-compat.ts            # 官方 primitives 的能力探测与响亮降级
+│   │   │   ├── src/client/clock-icon-style.ts             # 时钟图标三档解析与 auto 的 DSH 版本映射（纯逻辑）
 │   │   │   └── src/client/button-placement.ts             # 按钮挂左/右两档的设置解析与插槽映射（纯逻辑）
 │   │   ├── conversation.input.dock（待发送提醒条）
 │   │   │   ├── src/client/components/ScheduleDock.tsx     # 折叠 dock 条：行内编辑 / 暂停恢复 / 删除 / 插话

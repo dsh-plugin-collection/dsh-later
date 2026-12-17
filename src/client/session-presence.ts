@@ -40,12 +40,19 @@ import {
   HOVER_ROW_CLASS,
 } from './presence/hover-card.js';
 import { reportSidebarDrift, resetSidebarDrift } from './presence/drift.js';
+import {
+  resolveClockIconStyle,
+  type ClockIconStyle,
+  type ResolvedClockIconStyle,
+} from './clock-icon-style.js';
 
 /**
- * 时钟图标的两份 glyph 对外导出（`components/SchedulerSettingsCard.tsx` 的预览复用线上
+ * 时钟图标的三份 glyph 对外导出（`components/SchedulerSettingsCard.tsx` 的预览复用线上
  * badge 的**同一份** SVG，绝不另抄一份）。
  */
-export { CLOCK_SVG_CLASSIC, CLOCK_SVG_MODERN } from './presence/badge.js';
+export { CLOCK_SVG_CLASSIC, CLOCK_SVG_MODERN, CLOCK_SVG_OFFICIAL } from './presence/badge.js';
+/** 时钟风格的设置值与解析类型（实现在 `clock-icon-style.ts`，这里转发给现有调用方）。 */
+export type { ClockIconStyle, ResolvedClockIconStyle } from './clock-icon-style.js';
 
 /** 宿主 locale 服务的结构化子集。 */
 export interface PresenceLocaleLike {
@@ -63,9 +70,6 @@ export interface PresenceLocaleLike {
 export interface PresenceSettingsLike {
   subscribe(fn: () => void): () => void;
 }
-
-/** 时钟图标风格的设置取值（`auto` 由宿主代次决定，见 index.tsx 的探测）。 */
-export type ClockIconStyle = 'auto' | 'modern' | 'classic';
 
 /**
  * 侧栏 presence 的档位（issue #193，与 host `Config.presence` 同一个取值域）。
@@ -125,7 +129,8 @@ export function mountSessionPresence(options: SessionPresenceOptions): () => voi
    * 当前渲染用的时钟风格。`auto` 在 index.tsx 里已按宿主代次解析成具体值；这里再兜一次，
    * 让「调用方给了 auto / 没给」都落到新版的旧行为（改造前 auto 就是 modern）。
    */
-  const clockStyleOf = (): 'modern' | 'classic' => (getClockIconStyle?.() === 'classic' ? 'classic' : 'modern');
+  const clockStyleOf = (): ResolvedClockIconStyle =>
+    resolveClockIconStyle(getClockIconStyle?.());
 
   let index: ScheduleSummaryMap = new Map<string, ScheduleSummaryEntry>();
   let scanTimer: ReturnType<typeof setTimeout> | undefined;

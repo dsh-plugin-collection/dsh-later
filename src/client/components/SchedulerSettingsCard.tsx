@@ -1,13 +1,14 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { JSX } from 'react';
-import { IconChevronDown, IconInfo } from '../primitives-compat.js';
+import { IconCheck, IconChevronDown, IconInfo } from '../primitives-compat.js';
 import {
   firstOrderViolation,
   isValidHhmm,
   pickSmartWindowFields,
   type SmartWindowConfig,
 } from '../../smart-window.js';
-import { CLOCK_SVG_CLASSIC, CLOCK_SVG_MODERN } from '../session-presence.js';
+import { CLOCK_SVG_CLASSIC, CLOCK_SVG_MODERN, CLOCK_SVG_OFFICIAL } from '../session-presence.js';
+import { resolveClockIconStyle, type ResolvedClockIconStyle } from '../clock-icon-style.js';
 import { format } from '../locales/ui.js';
 
 /**
@@ -19,9 +20,171 @@ import { format } from '../locales/ui.js';
  * 的 stroke 与 stroke-width、紫色、呼吸动画）都作用域于 .ss-presence，缺了这层
  * 容器线上样式一条都不会命中。SVG 为插件自带常量，dangerouslySetInnerHTML 可信。
  */
-function ClockIconPreview({ style }: { style: string }): JSX.Element {
-  const svg = style === 'classic' ? CLOCK_SVG_CLASSIC : CLOCK_SVG_MODERN;
-  return <span className="ss-presence" aria-hidden="true" dangerouslySetInnerHTML={{ __html: svg }} />;
+function ClockIconPreview({ style, autoStyle }: { style: string; autoStyle: ResolvedClockIconStyle }): JSX.Element {
+  const resolved = resolveClockIconStyle(style === 'auto' ? autoStyle : style);
+  const svg = resolved === 'classic'
+    ? CLOCK_SVG_CLASSIC
+    : resolved === 'official'
+      ? CLOCK_SVG_OFFICIAL
+      : CLOCK_SVG_MODERN;
+  // data-icon 必须写上：official 的 1px 平头样式作用域在 .ss-presence[data-icon="official"]，
+  // 缺了它预览会退回 24 体系的 2 单位圆头描边。
+  return <span className="ss-presence" data-icon={resolved} aria-hidden="true" dangerouslySetInnerHTML={{ __html: svg }} />;
+}
+
+/**
+ * 带图标预览的枚举下拉（目前仅 `clockIconStyle`）。
+ *
+ * 为什么不用原生 `<select>`：`<option>` 里不能可靠地渲染 SVG，而时钟风格列表的
+ * 每一档正是要靠图标区分的。这里用 combobox + listbox 自绘，选项行复用线上 badge
+ * 的同一份 glyph；键盘（上下/Home/End/Enter/Escape）与焦点都留在触发按钮上，
+ * 通过 `aria-activedescendant` 指到当前高亮项。
+ */
+function ClockStyleSelect({
+  id,
+  options,
+  value,
+  disabled,
+  invalid,
+  autoStyle,
+  label,
+  labelOf,
+  onChange,
+}: {
+  id: string;
+  options: readonly string[];
+  value: string;
+  disabled: boolean;
+  invalid: boolean;
+  autoStyle: ResolvedClockIconStyle;
+  label: string;
+  labelOf: (option: string) => string;
+  onChange: (value: string) => void;
+}): JSX.Element {
+  const [open, setOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const listId = `${id}-listbox`;
+  const selectedIndex = Math.max(0, options.indexOf(value));
+
+  // 点外面关闭。pointerdown 而不是 click：列表项自己的 click 还没触发时就先判活着；
+  // 用 contains 判定，点在列表内部不会误关。
+  useEffect(() => {
+    if (!open || typeof document === 'undefined') return undefined;
+    const onPointerDown = (event: Event): void => {
+      const root = rootRef.current;
+      if (root !== null && event.target instanceof Node && root.contains(event.target)) return;
+      setOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => document.removeEventListener('pointerdown', onPointerDown);
+  }, [open]);
+
+  const openMenu = (): void => {
+    if (disabled) return;
+    setActiveIndex(selectedIndex);
+    setOpen(true);
+  };
+  const closeMenu = (): void => setOpen(false);
+  const choose = (option: string): void => {
+    closeMenu();
+    if (option !== value) onChange(option);
+  };
+  const move = (delta: number): void => {
+    if (options.length === 0) return;
+    setActiveIndex((current) => (current + delta + options.length) % options.length);
+  };
+  const onTriggerKeyDown = (event: {
+    readonly key: string;
+    readonly preventDefault: () => void;
+  }): void => {
+    if (disabled) return;
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      if (!open) openMenu();
+      else move(event.key === 'ArrowDown' ? 1 : -1);
+      return;
+    }
+    if (event.key === 'Home' || event.key === 'End') {
+      if (!open) return;
+      event.preventDefault();
+      setActiveIndex(event.key === 'Home' ? 0 : options.length - 1);
+      return;
+    }
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      if (!open) openMenu();
+      else choose(options[activeIndex] ?? value);
+      return;
+    }
+    if (event.key === 'Escape' && open) {
+      event.preventDefault();
+      closeMenu();
+      return;
+    }
+    if (event.key === 'Tab' && open) {
+      // 焦点离开触发器时不拦默认行为，但把菜单收起。
+      closeMenu();
+    }
+  };
+  const activeOption = options[activeIndex] ?? value;
+
+  return (
+    <div className="ss-select" ref={rootRef}>
+      <button
+        type="button"
+        id={id}
+        role="combobox"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={listId}
+        aria-activedescendant={open ? `${id}-option-${activeOption}` : undefined}
+        aria-label={label}
+        aria-invalid={invalid || undefined}
+        className={invalid ? 'ss-input ss-select-trigger ss-inputInvalid' : 'ss-input ss-select-trigger'}
+        disabled={disabled}
+        onClick={() => (open ? closeMenu() : openMenu())}
+        onKeyDown={onTriggerKeyDown}
+      >
+        <span className="ss-select-value">
+          <ClockIconPreview style={value} autoStyle={autoStyle} />
+          <span className="ss-select-valueText">{labelOf(value)}</span>
+        </span>
+        <IconChevronDown
+          size={14}
+          className={open ? 'ss-select-chevron ss-select-chevronOpen' : 'ss-select-chevron'}
+        />
+      </button>
+      {open ? (
+        <div className="ss-select-menu" role="listbox" id={listId} aria-label={label}>
+          {options.map((option, index) => {
+            const selected = option === value;
+            const active = index === activeIndex;
+            return (
+              <button
+                type="button"
+                role="option"
+                id={`${id}-option-${option}`}
+                aria-selected={selected}
+                tabIndex={-1}
+                key={option}
+                data-active={active ? 'true' : undefined}
+                className="ss-select-option"
+                onMouseEnter={() => setActiveIndex(index)}
+                // 阻止默认聚焦：点选项时焦点留在触发按钮上，收起后键盘操作不会丢焦点。
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => choose(option)}
+              >
+                <ClockIconPreview style={option} autoStyle={autoStyle} />
+                <span className="ss-select-optionText">{labelOf(option)}</span>
+                {selected ? <IconCheck size={14} className="ss-select-check" /> : null}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+    </div>
+  );
 }
 
 /**
@@ -65,7 +228,7 @@ export interface SchedulerSettings {
   steerDelivery?: 'followup' | 'steer';
   confirmDelivery?: boolean;
   onUnconfirmed?: 'keep' | 'discard';
-  clockIconStyle?: 'auto' | 'modern' | 'classic';
+  clockIconStyle?: 'auto' | 'official' | 'modern' | 'classic';
   /** 定时消息气泡标记档位（issue #112）。 */
   bubbleMarker?: 'off' | 'left' | 'meta' | 'hover';
   /** 进度条风格：`official` = 官方同步（默认），`classic` = 原外观。 */
@@ -196,7 +359,7 @@ const SECTIONS: readonly SectionDef[] = [
         key: 'clockIconStyle',
         labelKey: 'clockIconStyleLabel',
         hintKey: 'clockIconStyleHint',
-        options: ['auto', 'modern', 'classic'],
+        options: ['auto', 'official', 'modern', 'classic'],
         defaultValue: 'auto',
       },
       {
@@ -371,6 +534,8 @@ export interface SchedulerSettingsCardProps {
   t: (key: string) => string;
   /** 渲染面：`detail` = 插件详情页（显示「在设置中显示」开关）；`settings` = 设置对话框页。 */
   surface?: 'detail' | 'settings';
+  /** `auto` 档在预览时落成的具体风格（由宿主代次决定，缺省按 modern 显示）。 */
+  autoClockIconStyle?: ResolvedClockIconStyle;
 }
 
 /**
@@ -398,7 +563,7 @@ export interface SchedulerSettingsCardProps {
  * 同时挂载时同名 id 会撞车，`htmlFor` / `aria-controls` 指到别的节点上。改它必然改 DOM，
  * 需要 GUI 复核，留给单独的议题。
  */
-export function SchedulerSettingsCard({ scope, t, surface }: SchedulerSettingsCardProps): JSX.Element {
+export function SchedulerSettingsCard({ scope, t, surface, autoClockIconStyle }: SchedulerSettingsCardProps): JSX.Element {
   // 快照与「写入失败」标记归外壳，因为二者都由**订阅回调**驱动，而订阅在 `unavailable`
   // （渲染空 fragment、根本没有子组件可挂）期间也必须继续挂着：命名空间后来变 ready 时，
   // 卡片靠这条订阅补出来。`failed` 同属这条回调，留在它被清零的地方，语义与拆分前逐字相同。
@@ -433,6 +598,7 @@ export function SchedulerSettingsCard({ scope, t, surface }: SchedulerSettingsCa
       scope={scope}
       t={t}
       surface={surface}
+      autoClockIconStyle={autoClockIconStyle}
       snapshot={snapshot}
       failed={failed}
       setFailed={setFailed}
@@ -463,7 +629,7 @@ interface SchedulerSettingsFormProps extends SchedulerSettingsCardProps {
  * 只用了 8 个，React 在渲染主体跑到表单之前就先抛了
  * 「Rendered more hooks than during the previous render」。
  */
-function SchedulerSettingsForm({ scope, t, surface, snapshot, failed, setFailed }: SchedulerSettingsFormProps): JSX.Element {
+function SchedulerSettingsForm({ scope, t, surface, autoClockIconStyle, snapshot, failed, setFailed }: SchedulerSettingsFormProps): JSX.Element {
   const [pending, setPending] = useState<PendingMap>({});
   const [saving, setSaving] = useState(false);
   /** 帮助按钮展开态（对齐官方 _helpButton_：aria-expanded 切换） */
@@ -800,8 +966,6 @@ function SchedulerSettingsForm({ scope, t, surface, snapshot, failed, setFailed 
               const hintKey = field.hintKey;
               const userHas = isUserOverridden(field.key);
               const fieldId = `ss-${field.key}`;
-              // 该字段的 label 末尾是否内联一个图标预览（目前仅时钟图标风格）。
-              const hasLabelIcon = field.key === 'clockIconStyle';
               const helpHint = hintKey !== undefined && t(hintKey).length > 0;
               /**
                * 联动锁：字段声明了 `requiresEnabled` 且那个开关当前为关 → 本字段
@@ -854,11 +1018,8 @@ function SchedulerSettingsForm({ scope, t, surface, snapshot, failed, setFailed 
                 <div className="ss-field" key={field.key}>
                   <div className="ss-card-fieldHead">
                     <div className="ss-label-group">
-                      <label htmlFor={fieldId} className={hasLabelIcon ? 'ss-card-label ss-card-label--withIcon' : 'ss-card-label'}>
+                      <label htmlFor={fieldId} className="ss-card-label">
                         {t(labelKey)}
-                        {hasLabelIcon && (
-                          <ClockIconPreview style={displayValue(field)} />
-                        )}
                       </label>
                       {helpHint && (
                         <button
@@ -875,7 +1036,19 @@ function SchedulerSettingsForm({ scope, t, surface, snapshot, failed, setFailed 
                     </div>
                     {badges}
                   </div>
-                  {field.kind === 'enum' ? (
+                  {field.kind === 'enum' && field.key === 'clockIconStyle' ? (
+                    <ClockStyleSelect
+                      id={fieldId}
+                      options={field.options}
+                      value={displayValue(field)}
+                      disabled={!writable || saving}
+                      invalid={invalid !== null}
+                      autoStyle={autoClockIconStyle ?? 'modern'}
+                      label={t(labelKey)}
+                      labelOf={(option) => t(`${field.key}Option_${optionLabelToken(field.key, option)}`)}
+                      onChange={(next) => handleFieldEdit(field, next)}
+                    />
+                  ) : field.kind === 'enum' ? (
                     <select
                       id={fieldId}
                       className={invalid !== null ? 'ss-input ss-inputInvalid' : 'ss-input'}

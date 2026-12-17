@@ -227,7 +227,8 @@
     官方侧栏的定时标记是 <code>IconClockOutlineRegular</code>（14px，16 体系，1px 描边，无进度、无三态）。
     我们的 badge 还要画「已过比例」的进度弧并区分三态，所以必须自己拼 SVG。
     这页把 modern 时钟从官方 spinner 的 24 体系换到官方 clock-outline 的 16 体系，
-    其余语义（进度弧、三态颜色、三态动画）不动。下面的切换只影响预览，生产代码一行未改。
+    其余语义（进度弧、三态颜色、三态动画）不动。落地时它作为第三个风格 <code>official</code> 与
+    classic / modern 并存，<code>auto</code> 在 DSH 0.3.0+ 上选它；下面的切换只影响本预览。
   </p>
 
   <div class="ctl">
@@ -400,11 +401,12 @@
   </div>
   <div class="noteBox">
     <b>没有动的东西。</b>
-    classic 点阵时钟、<code>clockIconStyle</code> 三项设置、行高与 14px 槽位、三态动画时长与 keyframes、
+    classic 点阵时钟、modern 24 体系时钟、行高与 14px 槽位、三态动画时长与 keyframes、
     进度弧 0.5s 过渡与「无从算进度就隐藏」、DOM 结构（<code>.ss-presence</code> / <code>data-state</code> / <code>data-icon</code>）。
-    本页只是提案；落地时会改 <code>src/client/presence/badge.ts</code> 的 <code>CLOCK_SVG_MODERN</code> 与
-    <code>src/client/styles.ts</code> 的 modern 样式，并同步 <code>assets/icons/icon-presence-modern-*.svg</code>、
-    测试与 <code>docs/notes/icons.md</code>。
+    本页最初是提案；落地时新增 <code>src/client/presence/badge.ts</code> 的 <code>CLOCK_SVG_OFFICIAL</code> 与
+    <code>src/client/styles.ts</code> 的 <code>[data-icon="official"]</code> 样式（不改动 <code>CLOCK_SVG_MODERN</code>），
+    并同步 <code>assets/icons/icon-presence-official-*.svg</code>、<code>clockIconStyle</code> 的第四项
+    <code>official</code>、测试与 <code>docs/notes/icons.md</code>。
   </div>
 
   <details>

@@ -47,6 +47,7 @@ import type { SchedButtonInjected } from './components/SchedButton.js';
 import type { ScheduleDockInjected } from './components/ScheduleDock.js';
 import type { ClientAttachment } from './types.js';
 import { mountSessionPresence, type ClockIconStyle, type PresenceLocaleLike, type PresenceMode } from './session-presence.js';
+import { clockIconStyleForVersion, isClockIconStyle, readBootReleaseVersion, type ResolvedClockIconStyle } from './clock-icon-style.js';
 import { mountBubbleMarker } from './marker-controller.js';
 import { BUTTON_PLACEMENT_SLOTS, resolveButtonPlacement } from './button-placement.js';
 import type { SchedulerSettingsScopeLike } from './hooks/useSchedulerSettings.js';
@@ -112,9 +113,11 @@ function apply(ctx: Context): void {
   ctx.effect(() => injectStyles(), 'dsh-later: styles');
 
   // 设置服务两代双轨：获取 clockIconStyle 设置
-  // auto 模式根据 DSH 版本自动选择：0.2.0+ 用新版，0.1.x 用旧版
-  // 检测方式：有 configForms 服务 = 0.2.0+，否则 = 0.1.x
-  let detectedVersion: 'modern' | 'classic' = 'classic';
+  // auto 模式根据 DSH 版本自动选择：0.3.0+ 用官方 16 体系描边，0.2.x 用现代 24 体系描边，
+  // 0.1.x 用旧版点阵。优先读启动清单的 release.version（0.2.2-rc.2 起可用）；
+  // 读不到时退回服务探测：有 configForms 服务 = 0.2.0+（modern），否则 = 0.1.x（classic）。
+  const bootVersionStyle = clockIconStyleForVersion(readBootReleaseVersion());
+  let detectedVersion: ResolvedClockIconStyle = bootVersionStyle ?? 'classic';
   /** 当前记录 `clockIconStyle` 设置的那条轨道（未绑上时 undefined = 按 auto）。 */
   let clockIconScope: ClientSettingsScope | ClientConfigForm | undefined;
 
@@ -132,7 +135,7 @@ function apply(ctx: Context): void {
     if (snap.status !== 'ready') return 'auto';
     const value = (snap.value ?? {}) as Record<string, unknown>;
     const style = value['clockIconStyle'];
-    return style === 'modern' || style === 'classic' ? style : 'auto';
+    return isClockIconStyle(style) ? style : 'auto';
   };
 
   /**
@@ -141,7 +144,7 @@ function apply(ctx: Context): void {
    * 挂在 `mountSessionPresence` 上的是**这个**函数（现读），而不是某一刻的快照值——
    * 扫描路径随时可能被设置订阅、DOM 变化或 30s tick 触发，每次都要读到当时的设置。
    */
-  const currentClockIconStyle = (): ClockIconStyle => {
+  const currentClockIconStyle = (): ResolvedClockIconStyle => {
     const style = readClockIconStyle(clockIconScope);
     return style === 'auto' ? detectedVersion : style;
   };
@@ -680,7 +683,7 @@ function apply(ctx: Context): void {
     // 所以切换语言后导航名会自己跟上，不需要刷新页面（issue #169 验收第 4 条）。
     // 旧宿主没有 locale 服务时 `cardT === undefined`，保留原有降级语义：中文。
     label: () => (cardT === undefined ? settingsDicts.zh.title : cardT('title')),
-    inject: () => ({ scope, t: cardT, surface }),
+    inject: () => ({ scope, t: cardT, surface, autoClockIconStyle: detectedVersion }),
   });
 
   /** 接一条设置轨道的五件活：两条轨道因此只差「scope 从哪来、代次记成什么」。 */
@@ -736,8 +739,8 @@ function apply(ctx: Context): void {
   ctx.inject(['settingsScope'], () => {
     const binder = ctx.get('settingsScope');
     if (binder === undefined) return;
-    // 旧版本（0.1.x）使用旧版点阵时钟
-    detectedVersion = 'classic';
+    // 旧版本（0.1.x）使用旧版点阵时钟；有 release.version 时以版本号为准。
+    detectedVersion = bootVersionStyle ?? 'classic';
     const scope = binder.bind({ namespace: SETTINGS_NS });
     mountSettingsRail(scope);
     registerSettingsSection(scope);
@@ -755,8 +758,8 @@ function apply(ctx: Context): void {
   ctx.inject(['configForms'], () => {
     const forms = ctx.get('configForms');
     if (forms === undefined || typeof forms.get !== 'function' || typeof forms.whileServed !== 'function') return;
-    // 新版本（0.2.0+）使用新版描边时钟
-    detectedVersion = 'modern';
+    // 0.2.0+ 使用新版描边时钟；0.3.0+（bootVersionStyle=official）以版本号为准。
+    detectedVersion = bootVersionStyle ?? 'modern';
     const scope = forms.get(ENTRY_ID);
     mountSettingsRail(scope);
     if (cardT === undefined) return;
