@@ -30,8 +30,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { loadTranspiledTree } from '../scripts/transpile-module.mjs';
 
-/** 表盘周长：与 `session-presence.ts` 的 `CLOCK_FACE_CIRCUMFERENCE` 同式（测试侧独立算，不引内部常量）。 */
+/** modern 表盘周长：与 `badge.ts` 的 `CLOCK_FACE_CIRCUMFERENCE` 同式（测试侧独立算，不引内部常量）。 */
 const CIRCUMFERENCE = 2 * Math.PI * 9.5;
+/** official 表盘周长（`r=6.5`）。 */
+const OFFICIAL_CIRCUMFERENCE = 2 * Math.PI * 6.5;
 
 /** 最小 DOM：只覆盖 session-presence / mountSessionPresence 用到的 API 面（零依赖）。 */
 function createDom() {
@@ -424,5 +426,93 @@ test('#200：风格没变时不做无谓重画（innerHTML 逐字不变）', asy
     }
   } finally {
     h.dispose();
+  }
+});
+
+test('三档风格：official 用 16 体系官方几何，进度弧周长按自身 r 计算', async () => {
+  let style = 'official';
+  const h = await mountHarness({ styleOf: () => style });
+  try {
+    await h.settle();
+    const badge = badgeOf(h.row);
+    assert.ok(badge, '有提醒的会话行必须注入 badge');
+    assert.equal(badge.dataset.icon, 'official', '插入时 data-icon 必须记 official');
+    assert.match(badge.innerHTML, /viewBox="0 0 16 16"/, 'official 使用 16 体系');
+    assert.match(badge.innerHTML, /r="6\.5"/, 'official 表盘 r=6.5');
+    assert.match(badge.innerHTML, /M8 4V8\.5L11 10/, 'official 指针取官方 path');
+    assert.match(badge.innerHTML, /vector-effect="non-scaling-stroke"/, 'official 使用非缩放描边');
+    assert.doesNotMatch(badge.innerHTML, /viewBox="0 0 24 24"/, 'official 不得混入 modern 的 24 体系');
+
+    const arc = badge.querySelector('.ss-clock-prog');
+    assert.ok(arc, 'official 档带进度弧');
+    const dasharray = Number.parseFloat(arc.getAttribute('stroke-dasharray') ?? '');
+    assert.ok(Math.abs(dasharray - OFFICIAL_CIRCUMFERENCE) < 0.01, `official 的 dasharray 应为 2π·6.5，实际 ${dasharray}`);
+    const offset = Number.parseFloat(String(arc.style.strokeDashoffset ?? ''));
+    assert.ok(Number.isFinite(offset) && offset > 0 && offset < OFFICIAL_CIRCUMFERENCE * 0.9,
+      `official 的 offset 必须按 6.5 周长与真实比例算，实际 ${offset}`);
+
+    // 切到 modern：同一个节点重画，且周长换回 9.5 体系。
+    style = 'modern';
+    h.publisher.notify();
+    await h.settle();
+    assert.equal(badge.dataset.icon, 'modern');
+    assert.match(badge.innerHTML, /viewBox="0 0 24 24"/);
+    const arcModern = badge.querySelector('.ss-clock-prog');
+    const offsetModern = Number.parseFloat(String(arcModern.style.strokeDashoffset ?? ''));
+    assert.ok(offsetModern > OFFICIAL_CIRCUMFERENCE * 0.5,
+      `modern 的 offset 应按 9.5 周长算，实际 ${offsetModern}`);
+
+    // 切回 official 再切 classic：三段都驱动同一套 data-icon 对账。
+    style = 'official';
+    h.publisher.notify();
+    await h.settle();
+    assert.equal(badge.dataset.icon, 'official');
+    style = 'classic';
+    h.publisher.notify();
+    await h.settle();
+    assert.equal(badge.dataset.icon, 'classic');
+    assert.match(badge.innerHTML, /ss-presence-ring/);
+    assert.doesNotMatch(badge.innerHTML, /ss-clock-prog/);
+  } finally {
+    h.dispose();
+  }
+});
+
+test('official 无从算进度时隐藏进度弧，退回官方单环', async () => {
+  // 暂停项：nextAt 缺省 → progressOf 返回 undefined → applyProgress 隐藏弧线。
+  const { doc, El } = createDom();
+  const saved = {
+    document: globalThis.document,
+    MutationObserver: globalThis.MutationObserver,
+    HTMLElement: globalThis.HTMLElement,
+  };
+  globalThis.document = doc;
+  globalThis.MutationObserver = class {
+    observe() {}
+    disconnect() {}
+  };
+  globalThis.HTMLElement = El;
+  const row = makeRow(El, SESSION);
+  doc.body.append(row);
+  const summary = {
+    reload() {},
+    getSnapshot: () => new Map([[SESSION, { count: 1, pausedCount: 1, state: 'scheduled' }]]),
+    subscribe: () => () => {},
+    dispose() {},
+  };
+  const { mountSessionPresence } = await loadTranspiledTree('src/client/session-presence.ts');
+  const dispose = mountSessionPresence({ summary, getClockIconStyle: () => 'official' });
+  try {
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    const badge = row.querySelector('.ss-presence');
+    const arc = badge.querySelector('.ss-clock-prog');
+    assert.ok(arc, 'official 仍有进度弧节点');
+    assert.equal(arc.style.display, 'none', '无从算进度时弧线必须隐藏');
+    assert.match(badge.innerHTML, /ss-clock-track/, '底环保留');
+  } finally {
+    dispose();
+    globalThis.document = saved.document;
+    globalThis.MutationObserver = saved.MutationObserver;
+    globalThis.HTMLElement = saved.HTMLElement;
   }
 });

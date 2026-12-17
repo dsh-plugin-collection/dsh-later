@@ -602,6 +602,13 @@ const COMPONENTS = [
 '.ss-presence .ss-clock-hand { stroke: currentColor; stroke-width: 2; stroke-linecap: round; }',
 '.ss-presence .ss-clock-hand-h { opacity: 1; }',
 '.ss-presence .ss-clock-hand-m { opacity: 0.85; }',
+/* ── 官方描边时钟（official）— 对齐 DSH 0.3.0 clock-outline 的 16 体系 ── */
+/* 通用 .ss-clock-* 规则给的是 modern 的 2 单位圆头描边；official 覆盖为 1px、平头指针，
+   进度弧保持圆头（与演示页一致）。描边粗细在 SVG 上另有 vector-effect="non-scaling-stroke"，
+   所以 14px 渲染时仍是实打实的 1px。三态颜色与动画沿用上面的通用规则。 */
+'.ss-presence[data-icon="official"] .ss-clock-track { stroke-width: 1; stroke-linecap: butt; }',
+'.ss-presence[data-icon="official"] .ss-clock-prog { stroke-width: 1; }',
+'.ss-presence[data-icon="official"] .ss-clock-hand { stroke-width: 1; stroke-linecap: butt; fill: none; }',
 /* urgent 只脉冲底环：进度弧承载确定信息，跟着闪会让比例不可读。 */
 '.ss-presence[data-state="urgent"] .ss-clock-track { animation-name: ss-clock-pulse; animation-duration: 0.9s; }',
 '.ss-presence[data-state="overdue"] .ss-clock-track { animation: none; opacity: 1; }',

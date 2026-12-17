@@ -7,7 +7,8 @@ import {
   pickSmartWindowFields,
   type SmartWindowConfig,
 } from '../../smart-window.js';
-import { CLOCK_SVG_CLASSIC, CLOCK_SVG_MODERN } from '../session-presence.js';
+import { CLOCK_SVG_CLASSIC, CLOCK_SVG_MODERN, CLOCK_SVG_OFFICIAL } from '../session-presence.js';
+import { resolveClockIconStyle, type ResolvedClockIconStyle } from '../clock-icon-style.js';
 import { format } from '../locales/ui.js';
 
 /**
@@ -19,9 +20,16 @@ import { format } from '../locales/ui.js';
  * 的 stroke 与 stroke-width、紫色、呼吸动画）都作用域于 .ss-presence，缺了这层
  * 容器线上样式一条都不会命中。SVG 为插件自带常量，dangerouslySetInnerHTML 可信。
  */
-function ClockIconPreview({ style }: { style: string }): JSX.Element {
-  const svg = style === 'classic' ? CLOCK_SVG_CLASSIC : CLOCK_SVG_MODERN;
-  return <span className="ss-presence" aria-hidden="true" dangerouslySetInnerHTML={{ __html: svg }} />;
+function ClockIconPreview({ style, autoStyle }: { style: string; autoStyle: ResolvedClockIconStyle }): JSX.Element {
+  const resolved = resolveClockIconStyle(style === 'auto' ? autoStyle : style);
+  const svg = resolved === 'classic'
+    ? CLOCK_SVG_CLASSIC
+    : resolved === 'official'
+      ? CLOCK_SVG_OFFICIAL
+      : CLOCK_SVG_MODERN;
+  // data-icon 必须写上：official 的 1px 平头样式作用域在 .ss-presence[data-icon="official"]，
+  // 缺了它预览会退回 24 体系的 2 单位圆头描边。
+  return <span className="ss-presence" data-icon={resolved} aria-hidden="true" dangerouslySetInnerHTML={{ __html: svg }} />;
 }
 
 /**
@@ -65,7 +73,7 @@ export interface SchedulerSettings {
   steerDelivery?: 'followup' | 'steer';
   confirmDelivery?: boolean;
   onUnconfirmed?: 'keep' | 'discard';
-  clockIconStyle?: 'auto' | 'modern' | 'classic';
+  clockIconStyle?: 'auto' | 'official' | 'modern' | 'classic';
   /** 定时消息气泡标记档位（issue #112）。 */
   bubbleMarker?: 'off' | 'left' | 'meta' | 'hover';
   /** 进度条风格：`official` = 官方同步（默认），`classic` = 原外观。 */
@@ -196,7 +204,7 @@ const SECTIONS: readonly SectionDef[] = [
         key: 'clockIconStyle',
         labelKey: 'clockIconStyleLabel',
         hintKey: 'clockIconStyleHint',
-        options: ['auto', 'modern', 'classic'],
+        options: ['auto', 'official', 'modern', 'classic'],
         defaultValue: 'auto',
       },
       {
@@ -371,6 +379,8 @@ export interface SchedulerSettingsCardProps {
   t: (key: string) => string;
   /** 渲染面：`detail` = 插件详情页（显示「在设置中显示」开关）；`settings` = 设置对话框页。 */
   surface?: 'detail' | 'settings';
+  /** `auto` 档在预览时落成的具体风格（由宿主代次决定，缺省按 modern 显示）。 */
+  autoClockIconStyle?: ResolvedClockIconStyle;
 }
 
 /**
@@ -398,7 +408,7 @@ export interface SchedulerSettingsCardProps {
  * 同时挂载时同名 id 会撞车，`htmlFor` / `aria-controls` 指到别的节点上。改它必然改 DOM，
  * 需要 GUI 复核，留给单独的议题。
  */
-export function SchedulerSettingsCard({ scope, t, surface }: SchedulerSettingsCardProps): JSX.Element {
+export function SchedulerSettingsCard({ scope, t, surface, autoClockIconStyle }: SchedulerSettingsCardProps): JSX.Element {
   // 快照与「写入失败」标记归外壳，因为二者都由**订阅回调**驱动，而订阅在 `unavailable`
   // （渲染空 fragment、根本没有子组件可挂）期间也必须继续挂着：命名空间后来变 ready 时，
   // 卡片靠这条订阅补出来。`failed` 同属这条回调，留在它被清零的地方，语义与拆分前逐字相同。
@@ -433,6 +443,7 @@ export function SchedulerSettingsCard({ scope, t, surface }: SchedulerSettingsCa
       scope={scope}
       t={t}
       surface={surface}
+      autoClockIconStyle={autoClockIconStyle}
       snapshot={snapshot}
       failed={failed}
       setFailed={setFailed}
@@ -463,7 +474,7 @@ interface SchedulerSettingsFormProps extends SchedulerSettingsCardProps {
  * 只用了 8 个，React 在渲染主体跑到表单之前就先抛了
  * 「Rendered more hooks than during the previous render」。
  */
-function SchedulerSettingsForm({ scope, t, surface, snapshot, failed, setFailed }: SchedulerSettingsFormProps): JSX.Element {
+function SchedulerSettingsForm({ scope, t, surface, autoClockIconStyle, snapshot, failed, setFailed }: SchedulerSettingsFormProps): JSX.Element {
   const [pending, setPending] = useState<PendingMap>({});
   const [saving, setSaving] = useState(false);
   /** 帮助按钮展开态（对齐官方 _helpButton_：aria-expanded 切换） */
@@ -857,7 +868,7 @@ function SchedulerSettingsForm({ scope, t, surface, snapshot, failed, setFailed 
                       <label htmlFor={fieldId} className={hasLabelIcon ? 'ss-card-label ss-card-label--withIcon' : 'ss-card-label'}>
                         {t(labelKey)}
                         {hasLabelIcon && (
-                          <ClockIconPreview style={displayValue(field)} />
+                          <ClockIconPreview style={displayValue(field)} autoStyle={autoClockIconStyle ?? 'modern'} />
                         )}
                       </label>
                       {helpHint && (

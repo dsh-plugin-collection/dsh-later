@@ -83,6 +83,34 @@ export const CLOCK_SVG_MODERN =
   '<line class="ss-clock-hand-m" x1="12" y1="12" x2="17" y2="12"/>' +
   '</g></svg>';
 
+/** 官方描边表盘半径（viewBox 16 用户单位，对齐 DSH 0.3.0 `clock-outline` 的 `r=6.5`）。 */
+const CLOCK_FACE_R_OFFICIAL = 6.5;
+/** 官方表盘周长（`r=6.5`）。同样用于 `stroke-dasharray` 与进度计算。 */
+const CLOCK_FACE_CIRCUMFERENCE_OFFICIAL = 2 * Math.PI * CLOCK_FACE_R_OFFICIAL;
+
+/**
+ * 官方时钟 glyph（16×16，对齐 DSH 0.3.0 `clock-outline`：`r=6.5`、1px 非缩放描边、
+ * 指针 path `M8 4V8.5L11 10`、平头默认线帽）。
+ *
+ * 官方 `IconClockOutlineRegular` 是静态 symbol、无进度、无三态，所以这里按同一几何
+ * 自绘：底环 + 从 12 点顺时针的进度弧（叠在同一个 `r=6.5` 圆上）+ 官方指针 path。
+ * 进度弧与底环都带 `vector-effect="non-scaling-stroke"`（1px 在 14px 渲染尺寸下不随
+ * viewBox 缩放变粗）。无从算进度时由 {@link applyProgress} 隐藏进度弧，退回官方的
+ * 单环外观。
+ */
+export const CLOCK_SVG_OFFICIAL =
+  '<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">' +
+  `<circle class="ss-clock-track" cx="8" cy="8" r="${CLOCK_FACE_R_OFFICIAL}" vector-effect="non-scaling-stroke"/>` +
+  `<circle class="ss-clock-prog" cx="8" cy="8" r="${CLOCK_FACE_R_OFFICIAL}" vector-effect="non-scaling-stroke" ` +
+  `stroke-dasharray="${CLOCK_FACE_CIRCUMFERENCE_OFFICIAL.toFixed(3)}" ` +
+  `stroke-dashoffset="${CLOCK_FACE_CIRCUMFERENCE_OFFICIAL.toFixed(3)}" ` +
+  'transform="rotate(-90 8 8)"/>' +
+  '<path class="ss-clock-hand" d="M8 4V8.5L11 10" vector-effect="non-scaling-stroke"/>' +
+  '</svg>';
+
+/** 实际渲染的时钟风格（`auto` 已在调用方解析成具体值）。 */
+export type RenderedClockIconStyle = 'official' | 'modern' | 'classic';
+
 const hhmmFormatter = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', hour12: false });
 const dateFormatter = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
 export const formatHhmm = (epoch: number): string => hhmmFormatter.format(epoch);
@@ -127,12 +155,14 @@ export interface BadgeScanContext {
    * 现读时钟风格。**传函数而不是值**：原实现逐行求值一次，保持调用时机逐字不变
    * （设置恰在一轮扫描中途保存时，后半行仍会看到新值）。
    */
-  readonly clockStyleOf: () => 'modern' | 'classic';
+  readonly clockStyleOf: () => RenderedClockIconStyle;
 }
 
-/** 某风格对应的 SVG 字符串。两种风格是**两份不同的 DOM**，不是同一份加 class。 */
-function clockSvgOf(style: 'modern' | 'classic'): string {
-  return style === 'classic' ? CLOCK_SVG_CLASSIC : CLOCK_SVG_MODERN;
+/** 某风格对应的 SVG 字符串。三种风格是**三份不同的 DOM**，不是同一份加 class。 */
+function clockSvgOf(style: RenderedClockIconStyle): string {
+  if (style === 'classic') return CLOCK_SVG_CLASSIC;
+  if (style === 'official') return CLOCK_SVG_OFFICIAL;
+  return CLOCK_SVG_MODERN;
 }
 
 /**
@@ -233,7 +263,13 @@ export function applyProgress(badge: HTMLElement, ratio: number | undefined): vo
     return;
   }
   if (arc.style.display === 'none') arc.style.display = '';
-  arc.style.strokeDashoffset = String(CLOCK_FACE_CIRCUMFERENCE * (1 - ratio));
+  // 周长从弧自身的 r 属性算（而不是写死 modern 的 9.5）：official 是 6.5，
+  // 两种带进度弧的风格各按各的表盘尺寸。r 读不到时回退 modern 的周长。
+  const radius = Number.parseFloat(arc.getAttribute('r') ?? '');
+  const circumference = Number.isFinite(radius) && radius > 0
+    ? 2 * Math.PI * radius
+    : CLOCK_FACE_CIRCUMFERENCE;
+  arc.style.strokeDashoffset = String(circumference * (1 - ratio));
 }
 
 /** 卸载：移除页面上所有已注入的 badge（宿主行本身不碰）。 */

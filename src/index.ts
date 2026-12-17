@@ -157,11 +157,12 @@ const configSchema: z = s.object({
   /**
    * 时钟图标风格。
    *
-   * - `auto`：按 DSH 内核版本自动选择（0.2.0+ 用新版官方描边风格，0.1.x 用旧版点阵风格）。默认。
-   * - `modern`：强制使用新版官方描边风格（24×24 stroke 圆头线帽）。
+   * - `auto`：按 DSH 内核版本自动选择（0.3.0+ 用官方 16 体系描边风格，0.2.x 用现代 24 体系描边风格，0.1.x 用旧版点阵风格）。默认。
+   * - `official`：强制使用官方 16 体系描边风格（对齐 DSH 0.3.0 clock-outline：`r=6.5`、1px 非缩放描边、平头指针）。
+   * - `modern`：强制使用现代描边风格（24×24 stroke 圆头线帽）。
    * - `classic`：强制使用旧版点阵风格（10×10 fill 方块 crispEdges）。
    */
-  clockIconStyle: s.union([s.const('auto'), s.const('modern'), s.const('classic')]).default('auto'),
+  clockIconStyle: s.union([s.const('auto'), s.const('official'), s.const('modern'), s.const('classic')]).default('auto'),
   /**
    * 侧栏 presence（行内 badge + 宿主悬停卡状态行）的档位（issue #193）。
    *
@@ -313,8 +314,8 @@ export interface SchedulerSettings {
   readonly confirmDelivery: boolean;
   /** 投递未确认时：保留可重试 / 丢弃。 */
   readonly onUnconfirmed: UserScheduleOnUnconfirmed;
-  /** 时钟图标风格（auto / modern / classic）。 */
-  readonly clockIconStyle: 'auto' | 'modern' | 'classic';
+  /** 时钟图标风格（auto / official / modern / classic）。 */
+  readonly clockIconStyle: 'auto' | 'official' | 'modern' | 'classic';
   /** 进度条风格（official / classic）。 */
   readonly progressBarStyle: 'official' | 'classic';
   /** 高级语法（Beta）：多次写法是否可用。默认开。 */
@@ -1081,7 +1082,7 @@ export function apply(ctx: Context, config?: { maxSchedules?: number }): void {
       confirmDelivery: value?.confirmDelivery !== false,
       onUnconfirmed: value?.onUnconfirmed === 'discard' ? 'discard' : 'keep',
       clockIconStyle:
-        value?.clockIconStyle === 'modern' || value?.clockIconStyle === 'classic'
+        value?.clockIconStyle === 'official' || value?.clockIconStyle === 'modern' || value?.clockIconStyle === 'classic'
           ? value.clockIconStyle
           : 'auto',
       // 进度条风格：仅显式 classic 回旧外观；缺失/非法一律官方同步（与 schema default 同源）
