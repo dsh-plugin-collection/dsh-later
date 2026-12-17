@@ -119,6 +119,54 @@ function walk(node: unknown, visit: (node: MiniNode) => void): void {
   for (const child of el.children ?? []) walk(child, visit);
 }
 
+function findById(tree: unknown, id: string): any {
+  let found: any = null;
+  walk(tree, (node) => {
+    if (found === null && node.props?.['id'] === id && node.type !== 'option') found = node;
+  });
+  return found;
+}
+
+function findByRole(tree: unknown, role: string): any {
+  let found: any = null;
+  walk(tree, (node) => {
+    if (found === null && node.props?.['role'] === role) found = node;
+  });
+  return found;
+}
+
+function collectByRole(tree: unknown, role: string): any[] {
+  const out: any[] = [];
+  walk(tree, (node) => {
+    if (node.props?.['role'] === role) out.push(node);
+  });
+  return out;
+}
+
+/** 收集子树里的 `.ss-presence` 预览的 `data-icon`（按渲染顺序）。 */
+function previewIcons(node: unknown): string[] {
+  const out: string[] = [];
+  walk(node, (child) => {
+    if (child.props?.['className'] === 'ss-presence' && typeof child.props?.['data-icon'] === 'string') {
+      out.push(child.props['data-icon'] as string);
+    }
+  });
+  return out;
+}
+
+/** 取触发按钮里当前值的文案（`ss-select-valueText` 子节点的文本）。 */
+function findText(node: unknown): string | null {
+  let found: string | null = null;
+  walk(node, (child) => {
+    if (found === null && child.props?.['className'] === 'ss-select-valueText') {
+      const children = child.children ?? [];
+      const text = children.find((value) => typeof value === 'string');
+      found = typeof text === 'string' ? text : null;
+    }
+  });
+  return found;
+}
+
 function readyScope(value: Record<string, unknown>) {
   return {
     getSnapshot: () => ({ status: 'ready', value, base: {}, user: {}, writable: true }),
@@ -142,22 +190,76 @@ async function mountCard(props: Record<string, unknown>) {
   return { react, view };
 }
 
-test('设置卡：渲染出 ss-clockIconStyle 的 select，四项 option 齐全', async () => {
+test('设置卡：ss-clockIconStyle 是带图标预览的 combobox，四项 option 齐全', async () => {
   const { view } = await mountCard({});
-  let select: MiniNode | null = null;
-  const previews: string[] = [];
-  walk(view.tree, (node) => {
-    if (node.type === 'select' && node.props?.['id'] === 'ss-clockIconStyle') select = node;
-    if (node.type === 'span' && node.props?.['className'] === 'ss-presence') {
-      const icon = node.props?.['data-icon'];
-      if (typeof icon === 'string') previews.push(icon);
-    }
-  });
-  assert.ok(select !== null, '设置卡没有渲染出 id=ss-clockIconStyle 的 select');
-  assert.equal((select as MiniNode).props?.['value'], 'auto', '未写入时显示默认档 auto');
-  const values = ((select as MiniNode).children ?? []).map((option: any) => option.props?.value);
-  assert.deepEqual(values, ['auto', 'official', 'modern', 'classic'], '选项必须是 auto / official / modern / classic');
-  assert.deepEqual(previews, ['modern'], 'auto 未传宿主代次时预览按 modern 显示');
+  const trigger = findById(view.tree, 'ss-clockIconStyle');
+  assert.ok(trigger !== null, '设置卡没有渲染出 id=ss-clockIconStyle 的控件');
+  assert.equal(trigger.type, 'button', '时钟风格是自绘 combobox 按钮（原生 option 放不了图标）');
+  assert.equal(trigger.props?.['role'], 'combobox');
+  assert.equal(trigger.props?.['aria-expanded'], false, '初始收起');
+
+  // 触发按钮里内联显示当前档的图标（默认 auto → modern）
+  const triggerIcons = previewIcons(trigger);
+  assert.deepEqual(triggerIcons, ['modern'], 'auto 未传宿主代次时触发按钮内的预览按 modern 显示');
+
+  // 点开 listbox：四项 option 各带一个对应风格的图标预览
+  (trigger.props?.['onClick'] as () => void)();
+  const opened = findById(view.tree, 'ss-clockIconStyle');
+  assert.equal(opened.props?.['aria-expanded'], true, '点击后展开');
+  const listbox = findByRole(view.tree, 'listbox');
+  assert.ok(listbox !== null, '展开后应出现 listbox');
+  const options = collectByRole(listbox, 'option');
+  assert.deepEqual(
+    options.map((option) => option.props?.['id']),
+    ['ss-clockIconStyle-option-auto', 'ss-clockIconStyle-option-official', 'ss-clockIconStyle-option-modern', 'ss-clockIconStyle-option-classic'],
+    '四个选项齐全且顺序固定',
+  );
+  assert.deepEqual(
+    options.map((option) => previewIcons(option)),
+    [['modern'], ['official'], ['modern'], ['classic']],
+    '每个选项都要带该档的图标预览（auto 跟随宿主代次）',
+  );
+  assert.equal(options[0]!.props?.['aria-selected'], true, '当前值 auto 被标记为选中');
+
+  // 点 official 选项：菜单关闭，pending 记录新值，触发按钮与选中标记跟着变
+  (options[1]!.props?.['onClick'] as () => void)();
+  const after = findById(view.tree, 'ss-clockIconStyle');
+  assert.equal(after.props?.['aria-expanded'], false, '选择后收起');
+  assert.deepEqual(previewIcons(after), ['official'], '选择后触发按钮显示 official 图标');
+  const valueText = findText(after);
+  assert.equal(valueText, 'clockIconStyleOption_official', '选择后触发按钮显示 official 文案');
+});
+
+test('设置卡：时钟风格 combobox 的键盘操作（下移到 official、Enter 选中、Escape 关闭）', async () => {
+  const { view } = await mountCard({});
+  const key = (node: MiniNode | null, name: string): void => {
+    assert.ok(node !== null);
+    (node.props?.['onKeyDown'] as (event: { key: string; preventDefault: () => void }) => void)({
+      key: name,
+      preventDefault: () => undefined,
+    });
+  };
+  key(findById(view.tree, 'ss-clockIconStyle'), 'ArrowDown');
+  let listbox = findByRole(view.tree, 'listbox');
+  assert.ok(listbox !== null, 'ArrowDown 展开菜单');
+  let trigger = findById(view.tree, 'ss-clockIconStyle');
+  assert.equal(trigger.props?.['aria-activedescendant'], 'ss-clockIconStyle-option-auto', '刚展开时高亮当前值');
+  key(trigger, 'ArrowDown');
+  trigger = findById(view.tree, 'ss-clockIconStyle');
+  assert.equal(trigger.props?.['aria-activedescendant'], 'ss-clockIconStyle-option-official', '下移到 official');
+  key(trigger, 'Enter');
+  trigger = findById(view.tree, 'ss-clockIconStyle');
+  assert.equal(trigger.props?.['aria-expanded'], false, 'Enter 选中后收起');
+  assert.deepEqual(previewIcons(trigger), ['official'], 'Enter 选中的是 official');
+
+  // 再打开后 Escape 关闭且不改值
+  key(trigger, 'ArrowDown');
+  key(findById(view.tree, 'ss-clockIconStyle'), 'Escape');
+  trigger = findById(view.tree, 'ss-clockIconStyle');
+  assert.equal(trigger.props?.['aria-expanded'], false, 'Escape 收起');
+  assert.deepEqual(previewIcons(trigger), ['official'], 'Escape 不改值');
+  listbox = findByRole(view.tree, 'listbox');
+  assert.equal(listbox, null, '收起后 listbox 移除');
 });
 
 test('设置卡：预览按风格切换 glyph，auto 跟随传入的宿主代次', async () => {

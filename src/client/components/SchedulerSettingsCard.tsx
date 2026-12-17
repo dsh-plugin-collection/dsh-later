@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { JSX } from 'react';
-import { IconChevronDown, IconInfo } from '../primitives-compat.js';
+import { IconCheck, IconChevronDown, IconInfo } from '../primitives-compat.js';
 import {
   firstOrderViolation,
   isValidHhmm,
@@ -30,6 +30,161 @@ function ClockIconPreview({ style, autoStyle }: { style: string; autoStyle: Reso
   // data-icon 必须写上：official 的 1px 平头样式作用域在 .ss-presence[data-icon="official"]，
   // 缺了它预览会退回 24 体系的 2 单位圆头描边。
   return <span className="ss-presence" data-icon={resolved} aria-hidden="true" dangerouslySetInnerHTML={{ __html: svg }} />;
+}
+
+/**
+ * 带图标预览的枚举下拉（目前仅 `clockIconStyle`）。
+ *
+ * 为什么不用原生 `<select>`：`<option>` 里不能可靠地渲染 SVG，而时钟风格列表的
+ * 每一档正是要靠图标区分的。这里用 combobox + listbox 自绘，选项行复用线上 badge
+ * 的同一份 glyph；键盘（上下/Home/End/Enter/Escape）与焦点都留在触发按钮上，
+ * 通过 `aria-activedescendant` 指到当前高亮项。
+ */
+function ClockStyleSelect({
+  id,
+  options,
+  value,
+  disabled,
+  invalid,
+  autoStyle,
+  label,
+  labelOf,
+  onChange,
+}: {
+  id: string;
+  options: readonly string[];
+  value: string;
+  disabled: boolean;
+  invalid: boolean;
+  autoStyle: ResolvedClockIconStyle;
+  label: string;
+  labelOf: (option: string) => string;
+  onChange: (value: string) => void;
+}): JSX.Element {
+  const [open, setOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const listId = `${id}-listbox`;
+  const selectedIndex = Math.max(0, options.indexOf(value));
+
+  // 点外面关闭。pointerdown 而不是 click：列表项自己的 click 还没触发时就先判活着；
+  // 用 contains 判定，点在列表内部不会误关。
+  useEffect(() => {
+    if (!open || typeof document === 'undefined') return undefined;
+    const onPointerDown = (event: Event): void => {
+      const root = rootRef.current;
+      if (root !== null && event.target instanceof Node && root.contains(event.target)) return;
+      setOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => document.removeEventListener('pointerdown', onPointerDown);
+  }, [open]);
+
+  const openMenu = (): void => {
+    if (disabled) return;
+    setActiveIndex(selectedIndex);
+    setOpen(true);
+  };
+  const closeMenu = (): void => setOpen(false);
+  const choose = (option: string): void => {
+    closeMenu();
+    if (option !== value) onChange(option);
+  };
+  const move = (delta: number): void => {
+    if (options.length === 0) return;
+    setActiveIndex((current) => (current + delta + options.length) % options.length);
+  };
+  const onTriggerKeyDown = (event: {
+    readonly key: string;
+    readonly preventDefault: () => void;
+  }): void => {
+    if (disabled) return;
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      if (!open) openMenu();
+      else move(event.key === 'ArrowDown' ? 1 : -1);
+      return;
+    }
+    if (event.key === 'Home' || event.key === 'End') {
+      if (!open) return;
+      event.preventDefault();
+      setActiveIndex(event.key === 'Home' ? 0 : options.length - 1);
+      return;
+    }
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      if (!open) openMenu();
+      else choose(options[activeIndex] ?? value);
+      return;
+    }
+    if (event.key === 'Escape' && open) {
+      event.preventDefault();
+      closeMenu();
+      return;
+    }
+    if (event.key === 'Tab' && open) {
+      // 焦点离开触发器时不拦默认行为，但把菜单收起。
+      closeMenu();
+    }
+  };
+  const activeOption = options[activeIndex] ?? value;
+
+  return (
+    <div className="ss-select" ref={rootRef}>
+      <button
+        type="button"
+        id={id}
+        role="combobox"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={listId}
+        aria-activedescendant={open ? `${id}-option-${activeOption}` : undefined}
+        aria-label={label}
+        aria-invalid={invalid || undefined}
+        className={invalid ? 'ss-input ss-select-trigger ss-inputInvalid' : 'ss-input ss-select-trigger'}
+        disabled={disabled}
+        onClick={() => (open ? closeMenu() : openMenu())}
+        onKeyDown={onTriggerKeyDown}
+      >
+        <span className="ss-select-value">
+          <ClockIconPreview style={value} autoStyle={autoStyle} />
+          <span className="ss-select-valueText">{labelOf(value)}</span>
+        </span>
+        <IconChevronDown
+          size={14}
+          className={open ? 'ss-select-chevron ss-select-chevronOpen' : 'ss-select-chevron'}
+        />
+      </button>
+      {open ? (
+        <div className="ss-select-menu" role="listbox" id={listId} aria-label={label}>
+          {options.map((option, index) => {
+            const selected = option === value;
+            const active = index === activeIndex;
+            return (
+              <button
+                type="button"
+                role="option"
+                id={`${id}-option-${option}`}
+                aria-selected={selected}
+                tabIndex={-1}
+                key={option}
+                data-active={active ? 'true' : undefined}
+                className="ss-select-option"
+                onMouseEnter={() => setActiveIndex(index)}
+                // 阻止默认聚焦：点选项时焦点留在触发按钮上，收起后键盘操作不会丢焦点。
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => choose(option)}
+              >
+                <ClockIconPreview style={option} autoStyle={autoStyle} />
+                <span className="ss-select-optionText">{labelOf(option)}</span>
+                {selected ? <IconCheck size={14} className="ss-select-check" /> : null}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+    </div>
+  );
 }
 
 /**
@@ -811,8 +966,6 @@ function SchedulerSettingsForm({ scope, t, surface, autoClockIconStyle, snapshot
               const hintKey = field.hintKey;
               const userHas = isUserOverridden(field.key);
               const fieldId = `ss-${field.key}`;
-              // 该字段的 label 末尾是否内联一个图标预览（目前仅时钟图标风格）。
-              const hasLabelIcon = field.key === 'clockIconStyle';
               const helpHint = hintKey !== undefined && t(hintKey).length > 0;
               /**
                * 联动锁：字段声明了 `requiresEnabled` 且那个开关当前为关 → 本字段
@@ -865,11 +1018,8 @@ function SchedulerSettingsForm({ scope, t, surface, autoClockIconStyle, snapshot
                 <div className="ss-field" key={field.key}>
                   <div className="ss-card-fieldHead">
                     <div className="ss-label-group">
-                      <label htmlFor={fieldId} className={hasLabelIcon ? 'ss-card-label ss-card-label--withIcon' : 'ss-card-label'}>
+                      <label htmlFor={fieldId} className="ss-card-label">
                         {t(labelKey)}
-                        {hasLabelIcon && (
-                          <ClockIconPreview style={displayValue(field)} autoStyle={autoClockIconStyle ?? 'modern'} />
-                        )}
                       </label>
                       {helpHint && (
                         <button
@@ -886,7 +1036,19 @@ function SchedulerSettingsForm({ scope, t, surface, autoClockIconStyle, snapshot
                     </div>
                     {badges}
                   </div>
-                  {field.kind === 'enum' ? (
+                  {field.kind === 'enum' && field.key === 'clockIconStyle' ? (
+                    <ClockStyleSelect
+                      id={fieldId}
+                      options={field.options}
+                      value={displayValue(field)}
+                      disabled={!writable || saving}
+                      invalid={invalid !== null}
+                      autoStyle={autoClockIconStyle ?? 'modern'}
+                      label={t(labelKey)}
+                      labelOf={(option) => t(`${field.key}Option_${optionLabelToken(field.key, option)}`)}
+                      onChange={(next) => handleFieldEdit(field, next)}
+                    />
+                  ) : field.kind === 'enum' ? (
                     <select
                       id={fieldId}
                       className={invalid !== null ? 'ss-input ss-inputInvalid' : 'ss-input'}

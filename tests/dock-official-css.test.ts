@@ -8,7 +8,7 @@
  * | #224 | 动作区间距 10px（宿主 `.actions` 是 8px） | 永远暴露，但没人量过 —— 靠肉眼对不齐 |
  * | #225 | 折叠头缺 `:disabled { cursor: default }` | 「编辑中 / 命令在途」那一瞬间 |
  * | #226 | 焦点环 7 条不合规（5 条用 `brand-primary` 填充色当环色、2 条写死 2px） | 键盘 Tab 时，且低代次宿主上整条简写失效 → 完全没有环 |
- * | #227 | 13 处 `var(--dsw-radius-*)` 无兜底 | 0.1.2-rc.1 / 0.1.5-rc.3 / 0.1.7-rc.1 三代（一条 radius token 都没有）→ 全变直角 |
+ * | #227 | 15 处 `var(--dsw-radius-*)` 无兜底 | 0.1.2-rc.1 / 0.1.5-rc.3 / 0.1.7-rc.1 三代（一条 radius token 都没有）→ 全变直角 |
  * | #228 | hover 底没包 `@media (hover: hover)` | 触屏：点完底色残留，看起来像按钮卡住 |
  *
  * ## 为什么这些断言必须「能红」才算数
@@ -342,8 +342,8 @@ function checkRadiusFallbacks(sourceCss: string): void {
   const refs = [...sourceCss.matchAll(/var\(--dsw-radius-(xs|sm|md|lg|xl)([^)]*)\)/g)];
   assert.equal(
     refs.length,
-    13,
-    `styles.ts 里 var(--dsw-radius-*) 应有 13 处（契约 §2 旧记的 12 处漏数了一处），实到 ${refs.length} 处；` +
+    15,
+    `styles.ts 里 var(--dsw-radius-*) 应有 15 处（契约 §2：原 13 处 + 时钟风格下拉的 2 处），实到 ${refs.length} 处；` +
       '新增/删除引用时请同步契约 §2 的计数',
   );
   for (const match of refs) {
@@ -360,7 +360,7 @@ function checkRadiusFallbacks(sourceCss: string): void {
   }
 }
 
-test('#227 13 处 radius token 全部带官方兜底值', () => {
+test('#227 15 处 radius token 全部带官方兜底值', () => {
   checkRadiusFallbacks(css);
 
   // 复合简写：面板顶圆角两个分量都要带兜底（只给第一个是常见的半修）。
