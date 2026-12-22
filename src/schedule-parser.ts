@@ -12,8 +12,9 @@
  *
  * ## 依赖面
  *
- * import 词典（`strings.ts` / `time-words.ts`）、时间工具（`time-utils.ts` /
- * `smart-window.ts`）与时长常量（`due.ts` 的 `MAX_AFTER_SECONDS`）；另有两个符号留在
+ * import 匹配器（`time-matcher.ts`：归一化 / 扫描 / 语法）与词典（`time-words.ts`）、
+ * 时间工具（`time-utils.ts` / `smart-window.ts`）与时长常量（`due.ts` 的 `MAX_AFTER_SECONDS`）；
+ * 另有两个符号留在
  * `user-tools.ts`（`isValidIanaZone` 的时区守卫、`DEFAULT_MAX_PROMPT_CHARS` 的缺省上限）
  * ——它们无状态、不反向 import 本模块，所以 `user-tools → schedule-parser → user-tools`
  * 不成环（ESM 允许，命令层在模块求值阶段也不读对方的值）。`user-tools` 若将来反过来
@@ -31,8 +32,8 @@ import type { TextLocale } from './time-utils.js';
 import { hostDictFor, hostFormat } from './strings.js';
 import { DEFAULT_MAX_PROMPT_CHARS, isValidIanaZone } from './user-tools.js';
 import type { PromptLimits } from './user-tools.js';
-import { wordsFor, normalizeNumber } from './time-words.js';
-import type { TimeWords } from './time-words.js';
+import { matchTimeExpr, normalizeForMatch } from './time-matcher.js';
+import type { AtTargetSpec, ChainStep, Target } from './time-matcher.js';
 import { MAX_AFTER_SECONDS } from './due.js';
 import type { HostUIKey } from './locales/host.js';
 import { isLocaleId } from './locales/locale-id.js';
@@ -158,80 +159,9 @@ export interface ScheduleSyntaxOptions {
 }
 
 /** 该时间写法是否属于高级语法（等间隔重复 / 相对序列 / 绝对锚点序列）。 */
-function isMultiForm(target: TargetMatch['target']): boolean {
+function isMultiForm(target: Target): boolean {
   return target.kind === 'repeats' || target.kind === 'sequence' || target.kind === 'chain';
 }
-
-/** 中文数字 → 数值（支持 十/两/半 由调用方特判）。 */
-const CN_DIGIT: Record<string, number> = { 零: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
-
-function cnToNumber(text: string): number | undefined {
-  if (/^\d+(?:\.\d+)?$/.test(text)) return Number(text);
-  const tenIdx = text.indexOf('十');
-  if (tenIdx >= 0) {
-    const head = text.slice(0, tenIdx);
-    const tail = text.slice(tenIdx + 1);
-    const headVal = head === '' ? 1 : CN_DIGIT[head];
-    if (headVal === undefined) return undefined;
-    let total = headVal * 10;
-    if (tail !== '') {
-      const tailVal = CN_DIGIT[tail];
-      if (tailVal === undefined) return undefined;
-      total += tailVal;
-    }
-    return total;
-  }
-  let total = 0;
-  for (const ch of text) {
-    const d = CN_DIGIT[ch];
-    if (d === undefined) return undefined;
-    total = total * 10 + d;
-  }
-  return total;
-}
-
-/**
- * 归一化：全角标点/数字 → 半角，压缩空白。
- *
- * ## 为什么收这几类（每一类都有实测输入）
- *
- *  - `：` → `:`：中文输入法下打时刻几乎不切换半角，`15：32` 是最常见的手误。
- *    这条一直都在。
- *  - 全角数字 `０-９` → 半角：同一条来源，`1532` 打成 `１５３２`。
- *  - **全角加号 `＋` → `+`**：相对时长的分隔符。用户从文档里复制 `＋30m` 时带过来的是
- *    全角加号，旧实现直接判"无法识别"——而它看起来和 `+30m` 一模一样。
- *  - **全角连字符 `－`/`—` → `-`**：日期写法 `2026－08－21`。破折号 `—`（U+2014）
- *    也收：中文输入法里「长按减号」出来的常常是它，用户以为自己打的是连字符。
- *
- * ## 为什么**不**折算所有全角字符
- *
- * 把 `Ａ`→`A`、`％`→`%` 一并折下去看似更宽容，但正文也会被一起改：`/later +30m 注意Ａ股`
- * 原样发出去才符合预期。归一化只该覆盖**语法用到的字符**，不是全文重写。
- * 逗号同理有意不收：德语 `in 1,5 Stunden` 的逗号是小数分隔符（`normalizeNumber`
- * 自己处理），中文逗号 `，` 出现在正文里很常见，折成半角会改到正文。
- */
-function normalizeInput(raw: string): string {
-  return raw
-    .replace(/[：]/g, ':')
-    .replace(/＋/g, '+')
-    .replace(/[－—]/g, '-')
-    .replace(/[０-９]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-/**
- * 相对时长的中文单位秒数。
- *
- * ⚠️ **从 `time-words.ts` 的 zh 表派生**，不再各写一份。
- * 本仓曾经有三份「秒数映射」：这张表、`zh.unit`（词表，`words.unit` 只在 relative 分支读，
- * 而 zh 的 relative 是空数组 ⇒ 它是死数据）、以及拉丁段的
- * `s/m/h/d/w → 秒`（`latinSegmentSeconds` / `latinDurationStep` 各写一遍）。
- * 三份都要改的时候必然漂：加一个中文单位忘了加进另一张，行为只在某个写法上变。
- * 现在中文单位只活在 `zh.unit` 里，这里只是给「中文相对时长」那条路径起个别名。
- * 字面量与词表逐项相同（有测试钉着，见 `tests/unit-table-sources.test.mjs`）。
- */
-const CN_UNIT_SECONDS: Readonly<Record<string, number>> = wordsFor('zh').unit;
 
 /** 一次命令最多展开出的任务条数（`+1h*11`、11 段序列一律拒绝）。 */
 export const MAX_OCCURRENCES = 10;
@@ -246,76 +176,6 @@ export const MAX_OCCURRENCES = 10;
  * 免得 `+1s*10` 一行命令把 dock 刷成瀑布。
  */
 export const MIN_OCCURRENCE_INTERVAL_SECONDS = 60;
-
-/**
- * 单个「时长段」：段内可多单位连写（`1h30m` = 90 分钟），段内累加。
- * 尾部的 `s*` 会吃掉紧跟的空格，段与段之间靠 `+` 分隔。
- */
-const LATIN_SEGMENT_RE = /^(?:\d+(?:[.,]\d+)?\s*[smhdw]\s*)+/i;
-
-/**
- * 重复次数后缀：`*3` / `×3` / `x3`，可带中文量词（`*3次`）。
- *
- * `(?=\s|$)` 是刻意的：`+1h*3号楼见` 里次数没有以空格收尾，说明 `*3` 属于正文，
- * 宁可报「写法未生效」也不要猜成 3 次——猜错的代价是用户以为设了 3 条任务。
- */
-const REPEAT_SUFFIX_RE = /^\s*[*×xX]\s*(\d+)\s*(?:次|回|遍)?(?=\s|$)/;
-
-/**
- * 时间表达式之后的「疑似时间残片」。
- *
- * 旧版正则的 `(?![0-9a-z])` 放过了 `*` 与 `+`，于是 `/later +1h*3 x` 被静默解析成
- * 「1 小时后发一条、内容写成 `*3 x`」。这类形态现在一律收口成显式报错。
- *
- * `\.{2,3}\s*\d` / `…\s*\d` 是同一个洞的另一个入口（`+1h..3h` → 内容 `..3h`）。
- * 要求点后**必须跟数字**才判为残片：正文以省略号开头（`+1h … 记得带伞`）不受影响。
- */
-const DANGLING_TIME_RE = /^\s*(?:[*×]\s*\d|[xX]\s*\d(?![0-9])|\+\s*\d|(?:\.{2,}|…)\s*\d|[::]\d{1,2}|\d{2}\s*[分秒]\s|(?:am|pm)\b)/i;
-
-/** 时长段 → 秒（`1h30m` → 5400）；无有效单位或总值 ≤0 返回 undefined。 */
-function latinSegmentSeconds(segment: string): number | undefined {
-  let total = 0;
-  const unitRe = /(\d+(?:[.,]\d+)?)\s*([smhdw])/gi;
-  for (const match of segment.matchAll(unitRe)) {
-    // 小数逗号与小数点是同一种写法的两种拼法（德语/俄语/法语都用逗号）：
-    // `+1,5h` 与 `+1.5h` 必须等价，否则「in 1,5 Stunden 能过、+1,5h 不能过」这种
-    // 同一写法在两条路径上不对称，会让用户以为相对时长不支持小数。
-    const n = normalizeNumber(match[1] ?? '');
-    if (n === undefined) continue;
-    const u = (match[2] ?? 'm').toLowerCase();
-    total += n * (u === 's' ? 1 : u === 'm' ? 60 : u === 'h' ? 3600 : u === 'd' ? 86400 : 604800);
-  }
-  return total > 0 ? Math.round(total) : undefined;
-}
-
-/**
- * 从 `from` 起扫描「`+` 分隔的时长段序列」：`1h`、`1h30m`、`1h+30m+15m`。
- * 至少匹配一段才返回；`consumed` 相对 `from`。段数不设上限，交由校验层拒绝过长序列。
- *
- * 段尾空白**不算进 consumed**（等价于旧版正则的回溯行为）：`+90s x` 里那个空格必须
- * 留给边界判定，否则紧跟正文的 `x`/数字会被误当成「时间写法被截断」而整体拒收。
- */
-function scanLatinSegments(s: string, from: number): { consumed: number; segments: number[] } | undefined {
-  let i = from;
-  let lastEnd = from; // 最后一个**完整时长段**结束的位置
-  const segments: number[] = [];
-  for (;;) {
-    const match = LATIN_SEGMENT_RE.exec(s.slice(i));
-    if (match === null) break;
-    const seconds = latinSegmentSeconds(match[0] ?? '');
-    if (seconds === undefined) break;
-    segments.push(seconds);
-    i += match[0].length;
-    lastEnd = trimTrailingSpace(s, i, from);
-    const gap = /^\s*\+/.exec(s.slice(i));
-    if (gap === null) return { consumed: lastEnd - from, segments };
-    i += gap[0].length;
-  }
-  // 断在 `+` 之后时回退到上一个完整段：让残片守卫看见那个 `+`，
-  // 于是 `+1h+15:32`（相对段后面接绝对时刻）报「时间写法没生效」，
-  // 而不是含糊的「无法识别的时间格式」——前者告诉用户改哪里，后者不会。
-  return segments.length > 0 ? { consumed: lastEnd - from, segments } : undefined;
-}
 
 /** 把已落定的目标折算成 epoch 毫秒（after 相对 `now`，at 直接取解析出的时刻）。 */
 function epochOfTarget(target: ResolvedTarget, now: number): number {
@@ -337,7 +197,7 @@ type OccurrenceExpansion = { ok: true; segments: readonly number[] } | { ok: fal
  *   没有次数字段，而 one-shot 天然带 pause/resume、行内编辑、单条取消、到点自动清理，
  *   且时刻锚定可预测，不会因会话忙碌而漂移。
  */
-function expandOccurrences(target: TargetMatch['target']): OccurrenceExpansion | undefined {
+function expandOccurrences(target: Target): OccurrenceExpansion | undefined {
   if (target.kind !== 'repeats' && target.kind !== 'sequence') return undefined;
 
   // ⚠️ `tooMany` / `tooTight` 是**被拼进别的句子**的半句（`重复次数过多（N 次）。{detail}`），
@@ -366,463 +226,6 @@ function expandOccurrences(target: TargetMatch['target']): OccurrenceExpansion |
   return { ok: true, segments };
 }
 
-/** 绝对时刻目标的原始匹配形状（日期/时刻成分，尚未落定成 epoch）。 */
-type AtTargetSpec = {
-  kind: 'at';
-  date?: string;
-  month?: number;
-  day?: number;
-  year?: number;
-  dayOffset?: number;
-  hour: number;
-  minute: number;
-};
-
-/**
- * 锚点序列里的一步。
- *
- * - `at`：又一个墙钟时刻（`16:32`、`明天9点`），落定规则复用 {@link resolveTarget}
- *   ——把上一次的落点当作 "now"，于是「今天已过则顺延到明天」这条既有规则自动生效；
- * - `duration`：`+1d` 这类拉丁时长。**日历日**（days）与**真实秒数**（seconds）分开存：
- *   日/周走墙钟推进（连续三天都是 9:00，跨夏令时不漂），时/分/秒走瞬时累加
- *   （"一小时后"就真的是 3600 秒）。`+1.5d` 拆成「墙钟 +1 天，再瞬时 +12 小时」。
- */
-type ChainStep =
-  | { kind: 'at'; target: AtTargetSpec }
-  | { kind: 'duration'; days: number; seconds: number };
-
-/** 内部匹配结果。 */
-interface TargetMatch {
-  consumed: number;
-  target:
-    | { kind: 'after'; afterSeconds: number }
-    | { kind: 'repeats'; baseSeconds: number; count: number }
-    | { kind: 'sequence'; segments: readonly number[] }
-    | { kind: 'chain'; anchor: AtTargetSpec; steps: readonly ChainStep[] }
-    | AtTargetSpec;
-}
-
-/** 去掉 `[0, i)` 尾部空白，返回新的长度（不小于 `from`）。 */
-function trimTrailingSpace(s: string, i: number, from: number): number {
-  let j = i;
-  while (j > from && /\s/.test(s[j - 1] ?? '')) j -= 1;
-  return j;
-}
-
-/**
- * 把一个拉丁时长段解析成锚点序列的一步：`1d` → 墙钟加一天；`2h30m` → 瞬时加 9000 秒。
- * 全零或不含单位返回 undefined（调用方会继续尝试把它当绝对时刻解析）。
- */
-function latinDurationStep(segment: string): ChainStep | undefined {
-  let days = 0;
-  let seconds = 0;
-  const unitRe = /(\d+(?:[.,]\d+)?)\s*([smhdw])/gi;
-  for (const match of segment.matchAll(unitRe)) {
-    // 同上：`+1,5d` 与德国用户习惯的 `1,5` 写法必须与 `1.5` 等价。
-    const n = normalizeNumber(match[1] ?? '');
-    if (n === undefined) continue;
-    const u = (match[2] ?? 'm').toLowerCase();
-    if (u === 'd') days += n;
-    else if (u === 'w') days += n * 7;
-    else seconds += n * (u === 's' ? 1 : u === 'm' ? 60 : 3600);
-  }
-  // 小数天拆成「整天 + 瞬时尾巴」，避免把 0.5d 四舍五入成 1 天
-  const wholeDays = Math.floor(days);
-  seconds += (days - wholeDays) * 86400;
-  const roundedSeconds = Math.round(seconds);
-  if (wholeDays === 0 && roundedSeconds === 0) return undefined;
-  return { kind: 'duration', days: wholeDays, seconds: roundedSeconds };
-}
-
-/**
- * 把绝对时刻锚点向右扩展成 `+` 序列：`15:32+16:32+17:32`、`9:00+1d+1d`、`明天9点+1h`。
- *
- * 只允许「绝对锚点 → 往后累加」这一个方向。`+1h+15:32`（相对段后面接绝对时刻）
- * 故意不支持：那样会出现 `16:32+1h+15:00` 这种要猜意图的来回跳，宁可在残片守卫里报错。
- */
-function extendAnchorChain(s: string, base: TargetMatch, words: TimeWords = wordsFor('zh')): TargetMatch | undefined {
-  const anchor = base.target;
-  if (anchor.kind !== 'at') return undefined;
-
-  const steps: ChainStep[] = [];
-  let i = base.consumed;
-  for (;;) {
-    const gap = /^\s*\+/.exec(s.slice(i));
-    if (gap === null) break;
-    const from = i + gap[0].length;
-
-    // a) 拉丁时长步：+1d / +2h / +1d12h（段内混合单位合成一步：先墙钟日后瞬时）
-    const dur = LATIN_SEGMENT_RE.exec(s.slice(from));
-    const durationStep = dur === null ? undefined : latinDurationStep(dur[0] ?? '');
-    if (dur !== null && durationStep !== undefined) {
-      // 时长段末尾**未去空白**的位置：紧跟数字/字母（`+1h30`）说明这一步不是干净时长，
-      // 停下来交给残片守卫报错，而不是猜半个时长。
-      const rawEnd = from + dur[0].length;
-      if (/[0-9a-z]/i.test(s[rawEnd] ?? '')) break;
-      steps.push(durationStep);
-      i = trimTrailingSpace(s, rawEnd, from);
-      continue;
-    }
-
-    // b) 绝对时刻步：+16:32 / +1732 / +9点半 / +8月22日 10点 / +morgen 9 Uhr
-    //
-    // ⚠️ 必须把 `words` 传进来：序列里的每一步都是**同一个语言作用域**下的写法。
-    // 旧实现漏传，`matchSingleTimeExpr` 于是回退 zh 词表 —— `明天9点+20点`（纯中文）
-    // 能过，而 `morgen 9 Uhr+20 Uhr` 在 de 下被拒，报的却是「时间写法后面还跟着一段
-    // 时长/次数」这种指错地方的话。锚点第一步走的是外层 `matchTimeExpr(words)`，
-    // 第二步却换了语言，等于同一个短语被两套文法解释。
-    const stepMatch = matchSingleTimeExpr(s.slice(from), words);
-    if (stepMatch === undefined || stepMatch.target.kind !== 'at') break;
-    steps.push({ kind: 'at', target: stepMatch.target });
-    i = trimTrailingSpace(s, from + stepMatch.consumed, from);
-  }
-
-  if (steps.length === 0) return undefined;
-  return { consumed: i, target: { kind: 'chain', anchor, steps } };
-}
-
-/** 在归一化文本开头尝试匹配一个时间表达式；失败返回 undefined。 */
-function matchTimeExpr(s: string, words: TimeWords = wordsFor('zh')): TargetMatch | undefined {
-  const single = matchSingleTimeExpr(s, words);
-  if (single === undefined) return undefined;
-  if (single.target.kind !== 'at') return single;
-  // 绝对时刻可以单独用（历史行为），也可以作锚点向右串 `+` 序列
-  return extendAnchorChain(s, single, words) ?? single;
-}
-
-/**
- * 词表驱动的时刻写法：按 `words.clock` 逐个试，第 1 组小时、第 2 组分钟（可缺省）。
- *
- * 为什么单独一个函数而不是在 `matchSingleTimeExpr` 里再堆一层 if：
- * 各语言的正则形状一样（时/分两个捕获组），差异全在词表里；这里只负责
- * 「试词表 → 归一 12 小时制 → 校验范围」这段共同逻辑。
- *
- * @param text - 待匹配文本（已去掉日期部分）。
- * @param words - 当前语言的词表。
- * @returns 解析出的时/分与已消费长度；不匹配返回 `undefined`。
- */
-function matchWordClock(
-  text: string,
-  words: TimeWords,
-): { hour: number; minute: number; consumed: number } | undefined {
-  for (const re of words.clock) {
-    const m = re.exec(text);
-    if (m === null) continue;
-    const rawHour = Number(m[1]);
-    // 契约：第 1 组小时、第 2 组分钟。
-    //
-    // 这里曾经写成 `m[2] ?? m[3]`，注释说「德语 `9 Uhr 30` 的分钟落在第 3 组」——
-    // 实测三条 de 正则最多只有 2 组（`9 Uhr 30` 的分钟就在第 2 组，因为正则里
-    // `\s*uhr\s*` 不是捕获组），`m[3]` 恒为 undefined、是死代码。
-    // 保留单一契约（第 2 组）而不是继续留着 `m[3]`：多一个永远不命中的分支，
-    // 下一个人加新语言时就会以为"分钟可以放第 3 组"，而 `matchWordClock` 并不知道这件事。
-    const minRaw = m[2];
-    const minute = minRaw === undefined ? 0 : Number(minRaw);
-    // 12 小时制：带 am/pm 时把 12 折成 0（12am = 0 点），pm 加 12（12pm = 12 点）。
-    // am/pm 的捕获组位置随语言不同（德语没有这一组），所以从整个匹配里取最后一个词。
-    const markerMatch = /(am|pm)\b/i.exec(m[0]);
-    const marker = markerMatch === null ? '' : markerMatch[1]!.toLowerCase();
-    let hour = rawHour;
-    if (marker === 'am') hour = rawHour === 12 ? 0 : rawHour;
-    else if (marker === 'pm') hour = rawHour === 12 ? 12 : rawHour + 12;
-    if (!Number.isInteger(hour) || hour < 0 || hour > 23) return undefined;
-    if (!Number.isInteger(minute) || minute < 0 || minute > 59) return undefined;
-    return { hour, minute, consumed: m[0].length };
-  }
-  return undefined;
-}
-
-/**
- * 语言无关的 `am`/`pm` 兜底：`9:30pm` / `9 pm` / `9点pm` / `12am`。
- *
- * ## 为什么需要它（这不是重复实现）
- *
- * 词表里 en/de 的 `clock` 已经带 am/pm 分支，看起来够用。但**默认路径不走词表**：
- * `wordsFor(undefined)` 回退 zh，而 zh 表的 `clock` 是空数组（中文写「9点半」）。
- * 于是用户在默认语言下写 `9:30pm`，裸 `HH:MM` 正则先吃掉 `9:30`，`pm` 留在正文里 ——
- * 时刻错 12 小时、内容还多出一截 `pm 开会`。实测确认过这个洞（中文界面下必现）。
- *
- * 判据刻意收得很窄，避免和词表抢词：
- *  - 只在**词表没有给出结果**时被调用（调用点保证）；
- *  - 只接受紧跟在时刻后面的 `am`/`pm`（可带一处空白），**不接受** `a.m.` 这类带点写法
- *    （那一类歧义多，宁可留给正文）；
- *  - 中文的 `9点pm` 也收 —— 用户混写中文时刻与英文标记是真实存在的输入。
- *
- * 12 小时制折算是 am/pm 最容易写错的地方：`12am` 是 0 点、`12pm` 是 12 点。
- */
-function matchAmPmSuffix(text: string): { hour: number; minute: number; consumed: number } | undefined {
-  // 时刻部分只认三种：`HH:MM`、`HH`、汉字 `H点/時 ...`；后面必须跟 am/pm。
-  const m = /^(?:(\d{1,2}):(\d{2})|(\d{1,2})|(?:[零一二两三四五六七八九十]+|\d{1,2})\s*[点时時]\s*(?:(?:半|\d{1,2}|[一二三四五]+)\s*[分份]?)?)\s*(am|pm)(?![a-z])/i.exec(text);
-  if (m === null) return undefined;
-  const marker = (m[4] ?? '').toLowerCase();
-
-  /** 从「时刻」那一段里取小时与分钟；取不到返回 undefined。 */
-  const parseClockPart = (raw: string): { hour: number; minute: number } | undefined => {
-    const colon = /^(\d{1,2}):(\d{2})/.exec(raw);
-    if (colon !== null) return { hour: Number(colon[1]), minute: Number(colon[2]) };
-    const pointMatch = /^(?:([零一二两三四五六七八九十]+)|(\d{1,2}))\s*[点时時]\s*(?:(半|\d{1,2}|[一二三四五]+)\s*[分份]?)?/.exec(raw);
-    if (pointMatch !== null) {
-      const h = pointMatch[1] === undefined ? Number(pointMatch[2]) : cnToNumber(pointMatch[1]);
-      if (h === undefined) return undefined;
-      const minRaw = pointMatch[3];
-      const minute = minRaw === undefined ? 0 : minRaw === '半' ? 30 : (cnToNumber(minRaw) ?? -1);
-      if (minute < 0) return undefined;
-      return { hour: h, minute };
-    }
-    const bare = /^(\d{1,2})/.exec(raw);
-    if (bare !== null) return { hour: Number(bare[1]), minute: 0 };
-    return undefined;
-  };
-
-  const clockPart = m[0].replace(/\s*(am|pm)$/i, '');
-  const parsed = parseClockPart(clockPart);
-  if (parsed === undefined) return undefined;
-  let hour = parsed.hour;
-  if (marker === 'am') hour = parsed.hour === 12 ? 0 : parsed.hour;
-  else hour = parsed.hour === 12 ? 12 : parsed.hour + 12;
-  if (!Number.isInteger(hour) || hour < 0 || hour > 23) return undefined;
-  if (!Number.isInteger(parsed.minute) || parsed.minute < 0 || parsed.minute > 59) return undefined;
-  // 吃掉标记之间的空白（`9 pm` 的空格是写法的一部分，不该漏进正文）。
-  return { hour, minute: parsed.minute, consumed: m[0].length };
-}
-
-/** 单个时间表达式的匹配（不含锚点序列扩展）。 */
-function matchSingleTimeExpr(s: string, words: TimeWords = wordsFor('zh')): TargetMatch | undefined {
-  // 1. 拉丁相对时长：+30m / +1h30m / +90s / +1w / +2.5h，
-  //    可带重复次数 +1h*3（等间隔 ×N）或序列 +1h+1h+0.5h（链式累加）。
-  if (s.startsWith('+')) {
-    const scan = scanLatinSegments(s, 1);
-    if (scan !== undefined && scan.segments.length > 0) {
-      let consumed = 1 + scan.consumed;
-      let target: TargetMatch['target'];
-      if (scan.segments.length === 1) {
-        // 单段：尝试吞掉紧跟的 *N / ×N / xN（`+1h*3`、`+1h30m×2`、`+1h x2次`）
-        const suffix = REPEAT_SUFFIX_RE.exec(s.slice(consumed));
-        const baseSeconds = scan.segments[0] as number;
-        if (suffix !== null) {
-          consumed += suffix[0].length;
-          target = { kind: 'repeats', baseSeconds, count: Number(suffix[1]) };
-        } else {
-          target = { kind: 'after', afterSeconds: baseSeconds };
-        }
-      } else {
-        target = { kind: 'sequence', segments: scan.segments };
-      }
-      // 边界：时间写法后面不能紧跟数字/字母（`+1h3`、`+1hxyz` 一律不认）——
-      // 旧版用 `(?![0-9a-z])` 表达同一条规则，这里原样保留。次数后缀自带
-      // `(?=\s|$)`，所以吞掉 `*3` 后必然落在空白/结尾上，不会被这条误杀。
-      const boundary = s[consumed];
-      if (boundary !== undefined && /[0-9a-z]/i.test(boundary)) return undefined;
-      return { consumed, target };
-    }
-  }
-
-  // 2. 中文相对时长：30分钟后 / 半小时后 / 两小时后 / 1天以后 / 2.5小时后，
-  //    同样支持次数后缀（半小时后×3）
-  //
-  // ⚠️ **这一条不随 locale 关闭**，而词表日词（`明天/明日`）随 locale 关闭 —— 语言隔离
-  // 在本文件里是**半套**的，写在这里以免下一个人以为它是全套。取舍如下：
-  //
-  //  - 为什么不收口：中文相对时长与汉字时刻（`cnRel` / `cnTime`）用的是中文的**数词与
-  //    量词**（半/两/一/十），而 `time-words.ts` 的词表只描述「词 → 秒」，描述不了
-  //    「三十五分钟」这类结构。真要收口，得给 zh 表加 relative 正则并把数词解析搬过去，
-  //    那是文法重构，会连带改变 zh 之外所有门的接受集。
-  //  - 代价是真实的：en 用户写 `9点半` 现在能过，而他的界面语言里根本没这个写法；
-  //    更糟的是这类输入**没有提示**，他只会觉得"这东西还挺宽容"。
-  //  - 为什么不干脆全关：`9点` / `半小时后` 已长期被非中文用户使用（语音输入、跨语言
-  //    粘贴），收口是一个会被感知为"退步"的行为变更，需要单独的产品决策，不适合夹在
-  //    一批修复里。
-  //
-  // 因此这条不对称被两处文档明说：`docs/technical/` 的解析器说明与 README 的时间格式
-  // 表（`只有跟随界面语言的自然写法才随 locale 关闭`）。测试侧由
-  // `tests/locale-isolation-scope.test.mjs` 把**当前**边界钉死 —— 它是"现状快照"而不是
-  // "应该如此"，真要收口时那条用例会红，提醒你同步改文档。
-  //
-  // 收尾词：`后` / `後`（日语/繁体行事写法）与 `以后` / `之後` 这类双字形态。
-  //
-  // ⚠️ 旧写法是 `(?:之)?后?` —— 「后」可选、又没有分支吃「以后」，于是 `1天以后 开会`
-  // 被解析成「1 天后」，而 `以后 开会` 整段落进正文。`commands.ts` 的文档注释（下方
-  // `parseScheduleInput` 的写法列表）一直把 `1天以后` 列为支持写法，注释与实现早就分了叉。
-  // 双字形态必须排在单字前面：`(?:以后|之后|之後|后|後)?` 里若把单字放前面，
-  // 「以后」会先被「以」后面的「后」吃掉一半。`以` = 以、`之` = 之。
-  const cnRel = /^(半|\d+(?:\.\d+)?|[零一二两三四五六七八九十]+)\s*(个\s*小时|秒钟?|分钟?|小时|钟头|天|日|周)\s*(?:(?:以|之)\s*(?:后|後)|后|後)?/.exec(s);
-  if (cnRel !== null) {
-    const value = cnRel[1] === '半' ? 0.5 : cnToNumber(cnRel[1] ?? '');
-    const unitKey = (cnRel[2] ?? '').replace(/\s+/g, '');
-    const unitSeconds = CN_UNIT_SECONDS[unitKey];
-    if (value === undefined || value <= 0 || unitSeconds === undefined) return undefined;
-    const baseSeconds = Math.round(value * unitSeconds);
-    let consumed = cnRel[0].length;
-    const suffix = REPEAT_SUFFIX_RE.exec(s.slice(consumed));
-    if (suffix !== null) {
-      consumed += suffix[0].length;
-      return { consumed, target: { kind: 'repeats', baseSeconds, count: Number(suffix[1]) } };
-    }
-    return { consumed, target: { kind: 'after', afterSeconds: baseSeconds } };
-  }
-
-  // 2b. 多语言相对时长：en `in 30 minutes` / de `in 30 Minuten` / es `en 30 minutos` /
-  //     fr `dans 30 minutes` / ru `через 30 минут` / pt `em 30 minutos`。
-  //     ⚠️ 中文不在这里走：它的数词（半/两/一）与「×3」次数后缀跟其他语言差别太大，
-  //     仍由上面 2 的 `cnRel` 负责，两条规则各管各的范围不重叠。
-  //     第 1 组数值、第 2 组单位词（在 words.unit 里查）；小数逗号由 normalizeNumber 归一。
-  if (words.relative.length > 0) {
-    for (const re of words.relative) {
-      const m = re.exec(s);
-      if (m === null) continue;
-      const value = normalizeNumber(m[1] ?? '');
-      const unitSeconds = words.unit[(m[2] ?? '').toLowerCase()];
-      if (value === undefined || value <= 0 || unitSeconds === undefined) continue;
-      const baseSeconds = Math.round(value * unitSeconds);
-      let consumed = m[0].length;
-      // 次数后缀与中文一致：`in 30 minutes *3`
-      const suffix = REPEAT_SUFFIX_RE.exec(s.slice(consumed));
-      if (suffix !== null) {
-        consumed += suffix[0].length;
-        return { consumed, target: { kind: 'repeats', baseSeconds, count: Number(suffix[1]) } };
-      }
-      return { consumed, target: { kind: 'after', afterSeconds: baseSeconds } };
-    }
-  }
-
-  // 3. 紧凑日期：YYYYMMDD-HHMM / MMdd-HHMM（显式日期，不自动顺延）
-  const compactFull = /^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(?!\d)/.exec(s);
-  if (compactFull !== null) {
-    return {
-      consumed: compactFull[0].length,
-      target: {
-        kind: 'at',
-        year: Number(compactFull[1]), month: Number(compactFull[2]), day: Number(compactFull[3]),
-        hour: Number(compactFull[4]), minute: Number(compactFull[5]),
-      },
-    };
-  }
-  const compactShort = /^(\d{2})(\d{2})-(\d{2})(\d{2})(?!\d)/.exec(s);
-  if (compactShort !== null) {
-    return {
-      consumed: compactShort[0].length,
-      target: {
-        kind: 'at',
-        month: Number(compactShort[1]), day: Number(compactShort[2]),
-        hour: Number(compactShort[3]), minute: Number(compactShort[4]),
-      },
-    };
-  }
-
-  // 4. 通用组合：[今天|明天|后天|大后天] [日期] 时刻
-  let i = 0;
-  let dayOffset: number | undefined;
-  // 日词来自当前语言的词表（`src/time-words.ts`）：zh 有「明天/后天」，en 有 `tomorrow`，
-  // de 有 `morgen/übermorgen`……按表内顺序 `startsWith` 匹配，长的在前。
-  // 日词匹配**大小写不敏感**：词表里的 `tomorrow` / `morgen` 是小写，而用户常写
-  // `Tomorrow` / `MORGEN`（句首大写、或语音输入）。旧实现是裸 `startsWith`，
-  // 于是同一句在大小写不同时一个能过一个不能，而错误提示还说"支持的写法里就有 tomorrow"。
-  // 只在比较时折叠大小写，消费的长度仍取词表词长（等长，不会错位）。
-  const dayWords = words.day;
-  const sLower = s.toLowerCase();
-  for (const [word, offset] of dayWords) {
-    if (sLower.startsWith(word.toLowerCase())) {
-      dayOffset = offset;
-      i += word.length;
-      break;
-    }
-  }
-  while (s[i] === ' ') i += 1;
-
-  let year: number | undefined;
-  let month: number | undefined;
-  let day: number | undefined;
-  const rest1 = s.slice(i);
-  const fullDate = /^(\d{4})[-/年](\d{1,2})[-/月](\d{1,2})[日号]?/.exec(rest1);
-  if (fullDate !== null) {
-    year = Number(fullDate[1]);
-    month = Number(fullDate[2]);
-    day = Number(fullDate[3]);
-    i += fullDate[0].length;
-  } else {
-    const shortDate = /^(\d{1,2})[月/-](\d{1,2})[日号]?/.exec(rest1);
-    if (shortDate !== null && (shortDate[0].includes('月') || shortDate[0].includes('-') || shortDate[0].includes('/'))) {
-      month = Number(shortDate[1]);
-      day = Number(shortDate[2]);
-      i += shortDate[0].length;
-    }
-  }
-  while (s[i] === ' ') i += 1;
-
-  // 时刻：15:32 / 15时32分 / 9点 / 9点半 / 9点整
-  const rest2 = s.slice(i);
-  let hour: number | undefined;
-  let minute = 0;
-  let timeLen = 0;
-  const colonTime = /^(\d{1,2}):(\d{2})/.exec(rest2);
-  /**
-   * 汉字时刻：`9点` / `9点半` / `9点整` / `15时32分`。
-   *
-   * `時` 是日语写法，`点` 是中文写法。两个都收：`ja` 复用中文词表（见 `time-words.ts`
-   * 的 `wordsFor`），而日语用户写「明日9時」比「明日9点」自然得多——只收中文那个
-   * 会让 ja 的错误提示里写的示例自己解析不了（本轮实测踩到）。
-   * 收得更宽也不会误伤：`9時` 在中文输入里没有别的含义。
-   *
-   * ⚠️ 与上面的 `cnRel` 同一条取舍：**汉字时刻也不随 locale 关闭**，所以 en 用户写
-   * `9点` / `十五点` 也能过。理由与代价见 `cnRel` 上方那段注释（数词/量词描述不进
-   * 词表结构，收口是文法重构）。日词（`明天`）随 locale 关，汉字时刻不关 —— 这条
-   * 不对称在同一段注释里明说，别在下一个人那里再被当成 bug 重发现一次。
-   */
-  const cnTime = /^(\d{1,2}|[零一二两三四五六七八九十]+)\s*[点时時]\s*(?:(半|\d{1,2}|[一二三四五]+)\s*[分份]?)?\s*整?/.exec(rest2);
-  // ⚠️ 词表时钟必须排在 `colonTime` **前面**：`9:30pm` 会被裸 `HH:MM` 正则先吃掉前半截，
-  // 把 `pm` 剩在后面，于是 21:30 被解析成 09:30 —— 这正是本轮实测踩到的坑。
-  const wordClock = words.clock.length > 0 ? matchWordClock(rest2, words) : undefined;
-  // `am`/`pm` 的**语言无关**兜底，见 {@link matchAmPmSuffix}。
-  // 为什么不能只靠词表：zh 表的 `clock` 是空数组（中文用「9点半」），而**未收录的 locale
-  // 与拿不到 locale 服务时都回退 zh**，于是默认路径根本不走词表时钟 —— `9:30pm` 就被
-  // 裸 `HH:MM` 吃掉前半截，`pm` 掉进正文，21:30 被排成 09:30。同一形状还有 `9点pm`。
-  const ampm = wordClock === undefined ? matchAmPmSuffix(rest2) : undefined;
-  if (wordClock !== undefined) {
-    hour = wordClock.hour;
-    minute = wordClock.minute;
-    timeLen = wordClock.consumed;
-  } else if (ampm !== undefined) {
-    hour = ampm.hour;
-    minute = ampm.minute;
-    timeLen = ampm.consumed;
-  } else if (colonTime !== null) {
-    hour = Number(colonTime[1]);
-    minute = Number(colonTime[2]);
-    timeLen = colonTime[0].length;
-  } else if (cnTime !== null) {
-    const h = cnToNumber(cnTime[1] ?? '');
-    if (h === undefined) return undefined;
-    hour = h;
-    const minRaw = cnTime[2];
-    if (minRaw !== undefined) {
-      minute = minRaw === '半' ? 30 : (cnToNumber(minRaw) ?? -1);
-      if (minute < 0) return undefined;
-    }
-    timeLen = cnTime[0].length;
-  } else if (dayOffset === undefined && year === undefined && month === undefined) {
-    // 裸 HHMM（仅当无任何日期成分；后面必须是空白、`+`（锚点序列的分隔符）或结尾）
-    const bare = /^(\d{2})(\d{2})(?!\d)(?=\s|\+|$)/.exec(rest2);
-    if (bare !== null) {
-      hour = Number(bare[1]);
-      minute = Number(bare[2]);
-      timeLen = bare[0].length;
-    }
-  }
-  if (hour === undefined) return undefined;
-  i += timeLen;
-
-  return {
-    consumed: i,
-    target: {
-      kind: 'at', hour, minute,
-      ...(year !== undefined ? { year } : {}),
-      ...(month !== undefined ? { month } : {}),
-      ...(day !== undefined ? { day } : {}),
-      ...(dayOffset !== undefined ? { dayOffset } : {}),
-    },
-  };
-}
-
 /** 目标解析结果（时间 → 具体时刻/时长的落定）。 */
 type ResolvedTarget =
   | { kind: 'after'; afterSeconds: number }
@@ -832,8 +235,7 @@ type TargetResolution =
   | { status: 'error'; error: string };
 
 /** 把 matchTimeExpr 的原始匹配落定为具体目标（含日期推算与越界校验）。 */
-function resolveTarget(matched: TargetMatch, now: number, timeZone: string): TargetResolution {
-  const t = matched.target;
+function resolveTarget(t: Target, now: number, timeZone: string): TargetResolution {
   if (t.kind === 'after') {
     return { status: 'ok', target: { kind: 'after', afterSeconds: t.afterSeconds } };
   }
@@ -939,7 +341,7 @@ function resolveChain(
   now: number,
   timeZone: string,
 ): ChainResolution {
-  const landed = resolveTarget({ consumed: 0, target: chain.anchor }, now, timeZone);
+  const landed = resolveTarget(chain.anchor, now, timeZone);
   if (landed.status === 'error') return { ok: false, error: landed.error };
   if (landed.target.kind !== 'at') return { ok: false, error: tr().parseAnchorNotAbsolute };
 
@@ -975,7 +377,7 @@ function resolveChain(
     } else {
       // 绝对时刻步：把上一次落点当 now 交给 resolveTarget，于是「该时刻今天已过就顺延到
       // 明天」这条既有规则自动作用在每一步上（23:00+01:00 → 次日 01:00）。
-      const next = resolveTarget({ consumed: 0, target: step.target }, epoch, timeZone);
+      const next = resolveTarget(step.target, epoch, timeZone);
       if (next.status === 'error') return { ok: false, error: next.error };
       if (next.target.kind !== 'at') return { ok: false, error: tr().parseChainStepInvalid };
       date = next.target.at.date;
@@ -1089,11 +491,10 @@ function parseScheduleInputIn(
   limits: PromptLimits,
   options: ScheduleSyntaxOptions,
 ): ParsedScheduleInput {
-  const s = normalizeInput(raw);
-  if (s.length === 0) return { ok: false, error: tr().parseUsage };
+  const norm = normalizeForMatch(raw);
+  if (norm.text.trim().length === 0) return { ok: false, error: tr().parseUsage };
 
-  const words = wordsFor(options.locale);
-  const matched = matchTimeExpr(s, words);
+  const matched = matchTimeExpr(norm.text, options.locale);
   if (matched === undefined) {
     return {
       ok: false,
@@ -1102,11 +503,16 @@ function parseScheduleInputIn(
     };
   }
 
+  // 时段词与 24 小时制打架（`下午15点`）：匹配层只负责发现，回执在这里取文案。
+  if (matched.ok === 'conflict') {
+    return { ok: false, error: tr().parseInvalidField };
+  }
+
   // 残片守卫：时间写法「没被吞干净」的形态（`15:32*3`、`+1h+1h*2`、`+1h*3号楼`）。
   // 旧版正则的负向断言放过了 `*` 与 `+`，于是这类输入被静默解析成「单条 +1h，
   // 内容里带着 *3」——用户以为设了 3 次，实际只收到一条乱码提醒。宁可报错。
-  const rest = s.slice(matched.consumed);
-  if (DANGLING_TIME_RE.test(rest)) {
+  // 现在由匹配层回答（`residual`）：形状判据从黑名单正则换成「后面还跟着时间 token 吗」。
+  if (matched.residual) {
     return {
       ok: false,
       error:
@@ -1156,7 +562,7 @@ function parseScheduleInputIn(
     }
     targets = expanded;
   } else {
-    const resolved = resolveTarget(matched, now, timeZone);
+    const resolved = resolveTarget(matched.target, now, timeZone);
     if (resolved.status === 'error') return { ok: false, error: resolved.error };
     targets = [resolved.target];
   }
@@ -1175,7 +581,8 @@ function parseScheduleInputIn(
   const outOfRange = upperBoundViolation(targets, now);
   if (outOfRange !== undefined) return { ok: false, error: outOfRange };
 
-  const content = rest.trim();
+  // 正文从**原文**切：归一化只用于匹配（NFKC 会改长度，偏移由 `rawSlice` 记住）。
+  const content = norm.rawSlice(matched.consumed).trim();
   // ⚠️ 这条与 `user-tools.ts` 的 `errToolPromptEmpty` 是**同一句话的两处实现**：
   // 前者给 `/schedule`、`/later` 的解析器，后者给工具。故意不合并成一次调用，
   // 因为两条路径的语言作用域是各自进入的（见文件头 localeStack 注释）。
@@ -1198,18 +605,21 @@ export function parseScheduleSpec(spec: string, now: number, timeZone: string): 
   if (!isValidIanaZone(timeZone)) {
     return { ok: false, error: tf('parseTimeZoneInvalid', { timeZone }) };
   }
-  const s = normalizeInput(spec);
+  const norm = normalizeForMatch(spec);
   // ⚠️ 词表必须与回执走同一个语言作用域。
   //
   // 旧实现这里是 `matchTimeExpr(s)`，词表回退 zh，而错误回执 `tr()` 读当前作用域 ——
   // 于是 de 作用域下 `morgen 9 Uhr` 被 zh 词表拒掉，再回一句**德语**的
   // `parseUnrecognizedSpec`。那句德语提示里列的示例（`in 30 Minuten`、`morgen 9 Uhr`）
   // 恰恰是解析器自己在那个作用域下不认的：提示承诺了做不到的写法。
-  // `parseScheduleInput` 一直是正确的（它显式 `wordsFor(options.locale)`），
+  // `parseScheduleInput` 一直是正确的（它显式传 `options.locale`），
   // 只有这个兼容入口漏了这一步。
-  const matched = matchTimeExpr(s, wordsFor(currentCommandLocale()));
+  const matched = matchTimeExpr(norm.text, currentCommandLocale());
   if (matched === undefined) {
     return { ok: false, error: tr().parseUnrecognizedSpec };
+  }
+  if (matched.ok === 'conflict') {
+    return { ok: false, error: tr().parseInvalidField };
   }
   const occurrences = expandOccurrences(matched.target);
   if (occurrences !== undefined && !occurrences.ok) return { ok: false, error: occurrences.error };
@@ -1225,14 +635,14 @@ export function parseScheduleSpec(spec: string, now: number, timeZone: string): 
       error: tr().parseSpecMultiOnly,
     };
   }
-  const resolved = resolveTarget(matched, now, timeZone);
+  const resolved = resolveTarget(matched.target, now, timeZone);
   if (resolved.status === 'error') return { ok: false, error: resolved.error };
   // 上界与 `parseScheduleInput` 共用同一个校验点：这个导出面也是对外契约，
   // 不拦的话 `parseScheduleSpec('+999999999999m')` 会回 `{ok:true}` 而下游
   // `toISOString()` 抛 RangeError（实测过）。
   const outOfRange = upperBoundViolation([resolved.target], now);
   if (outOfRange !== undefined) return { ok: false, error: outOfRange };
-  if (s.slice(matched.consumed).trim().length > 0) {
+  if (norm.rawSlice(matched.consumed).trim().length > 0) {
     return { ok: false, error: tr().parseUnrecognizedSpec };
   }
   if (resolved.target.kind === 'after') {

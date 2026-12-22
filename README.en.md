@@ -24,7 +24,7 @@
 
 ### Supported DSH kernels
 
-All **18 generations** from `0.1.2-rc.1` through `0.3.0-rc.3` are supported; per-generation evidence (breaking changes and their adaptations, a real-GUI screenshot matrix) lives in [`docs/verification.md`](./docs/verification.md):
+All **19 generations** from `0.1.2-rc.1` through `0.3.0-rc.4` are supported; per-generation evidence (breaking changes and their adaptations, a real-GUI screenshot matrix) lives in [`docs/verification.md`](./docs/verification.md):
 
 | Kernel generation | Status |
 |---|---|
@@ -37,7 +37,7 @@ All **18 generations** from `0.1.2-rc.1` through `0.3.0-rc.3` are supported; per
 | `0.2.2-rc.1` / `0.2.2-rc.2` | Supported |
 | `0.2.2-rc.3` / `0.2.2-rc.4` / `0.2.2-rc.5` | Supported |
 | `0.3.0-rc.1` | Supported |
-| `0.3.0-rc.2` / `0.3.0-rc.3` | Supported |
+| `0.3.0-rc.2` / `0.3.0-rc.3` / `0.3.0-rc.4` | Supported |
 
 **Install channel** (follows the kernel's dist-tag):
 
@@ -113,18 +113,19 @@ All of these are accepted (`/schedule`, `/later`, and the panel's custom time sh
 
 | Kind | Examples |
 |---|---|
-| Relative duration | `+30m` · `+1h30m` · `+90s` · `+1w` · `30分钟后` · `半小时后` · `1天以后` · `30分後` |
-| Time today | `15:32` · `9点` · `9点半` · `1532` · `9:30pm` (`am`/`pm` works in every UI language) |
+| Relative duration | `+30m` · `+1h30m` · `+90s` · `+1w` · `30分钟后` · `半小时后` · `1天以后` · `30分後` · `30分鐘後` |
+| Time today | `15:32` · `9点` · `9点半` · `9點半` · `1532` · `9:30pm` (`am`/`pm` works in every UI language) |
 | Relative duration (natural language, follows the UI language) | English: `in 30 minutes`; Deutsch: `in 30 Minuten`; Français: `dans 30 minutes`; Español: `en 30 minutos`; Русский: `через 30 минут`; Português: `em 30 minutos` |
-| Relative day + time (follows the UI language) | 中文 / 日本語: `明天9点` · `明日9時`; English: `tomorrow 9am`; Deutsch: `morgen 9 Uhr`; Français: `demain 9:00`; Español: `mañana 9:00`; Русский: `завтра 9:00`; Português: `amanhã 9:00` |
+| Relative day + time (follows the UI language) | 中文 / 日本語: `明天9点` · `後天9點` · `明日9時`; English: `tomorrow 9am`; Deutsch: `morgen 9 Uhr`; Français: `demain 9:00`; Español: `mañana 9:00`; Русский: `завтра 9:00`; Português: `amanhã 9:00` |
 | Date + time | `8月21日 15:32` · `2026-08-21 15:32` · `0821-1532` |
+| Period of day | `明天下午3点` · `晚上8点半` · `下午3點` · `早上7點` (morning/forenoon/afternoon/evening, simplified or traditional; a 24-hour clash like `下午15点` is rejected as an invalid value) |
 | Repeat, fixed interval (*commands only*) | `+1h*3 drink water` · `+30m×2 check build` |
 | Repeat, chained sequence (*commands only*) | `+1h+1h+0.5h watch the rollout` · `+1h +30m submit report` |
 | Anchor sequence (*commands only*) | `15:32+16:32+17:32 three meetings` · `9:00+1d+1d standup` · `明天9点+1h` |
 
 The three bolded rows above are **[Advanced syntax (Beta)](#configuration)** and can be switched off together in settings; every other form is unaffected.
 
-**What "follows the UI language" means**: a row marked that way is accepted only when the UI language is exactly that language — `in 30 minutes` on a Chinese UI, or `明天9点` on an English UI, is rejected ("time format not recognized") rather than half-parsed by coincidence. With no UI language available the parser falls back to Chinese, the same rule as the UI copy. Two exceptions: Chinese relative durations (`30分钟后`, `1天以后`) and Chinese character clock times (`9点`, `9点半`) do not consult the word table and are accepted in every UI language. The isolation is deliberate, not a defect — the reasoning is in [Key design decisions](./docs/design-decisions.md). When your own form fails, use the language-independent forms above (`+30m`, `15:32`, `1532`, `9:30pm`, `8月21日 15:32` behave the same in every UI language).
+**What "follows the UI language" means**: a row marked that way is accepted only when the UI language is exactly that language — `in 30 minutes` on a Chinese UI, or `明天9点` on an English UI, is rejected ("time format not recognized") rather than half-parsed by coincidence. With no UI language available the parser falls back to Chinese, the same rule as the UI copy. Two exceptions: Chinese relative durations (`30分钟后`, `1天以后`), Chinese character clock times (`9点`, `9点半`) and period-of-day words (`下午3点`) do not consult the word table and are accepted in every UI language. Traditional and simplified forms are two spellings of one entry (`點`/`点`, `後`/`后`, `分鐘`/`分钟`, `鐘頭`/`钟头`, `週`/`周`, `號`/`号`) and behave identically. The isolation is deliberate, not a defect — the reasoning is in [Key design decisions](./docs/design-decisions.md). When your own form fails, use the language-independent forms above (`+30m`, `15:32`, `1532`, `9:30pm`, `8月21日 15:32` behave the same in every UI language).
 
 A bare time (like `1532`) rolls over to tomorrow if it has already passed today (up to 7 days). Writing `明天`/`后天` is taken literally — if that time has passed you are told to use a concrete date instead. A month/day only (like `8月21日`) rolls over to next year when this year's has passed.
 
@@ -229,13 +230,13 @@ The sidebar hover card gains one status line ("3 scheduled reminder(s), next 15:
 
 ## Feature overview
 
-Set reminders for yourself inside DSH: three entry points (composer button, pending dock, `/later`), delivered server-side on time even with the page closed, shown as a "Reminder" rather than as your own words; a sidebar pixel clock shows status and next due time; the model can schedule on your behalf; verified across **18 kernel generations** (`0.1.2-rc.1` → `0.3.0-rc.3`), with UI copy in 8 locales.
+Set reminders for yourself inside DSH: three entry points (composer button, pending dock, `/later`), delivered server-side on time even with the page closed, shown as a "Reminder" rather than as your own words; a sidebar pixel clock shows status and next due time; the model can schedule on your behalf; verified across **19 kernel generations** (`0.1.2-rc.1` → `0.3.0-rc.4`), with UI copy in 8 locales.
 
 - **Schedule button in the composer**: one click opens the scheduling panel — smart windows, custom time, this session's task list, and a countdown.
 - **Pending dock**: the reminder list above the composer. Each row can be **cancelled**, **edited in place**, **paused / resumed** (for `after` timers), or **sent right now** (no waiting for the countdown, with delivery confirmation so nothing is lost silently).
 - **`/later` delayed send**: sends "what you're typing right now" later under your identity, attachments included (see [what's the difference](#reminders-vs-delayed-sends-whats-the-difference)).
 - **Sidebar status**: sessions with live reminders show a pixel clock (purple = scheduled · amber = within 5 min · red = overdue); hover reveals the task count and next due time, and "paused" when everything is paused.
-- **Works across kernel generations**: verified generation by generation from `0.1.2-rc.1` through `0.3.0-rc.3` — **18 generations**, with a real-GUI screenshot matrix; see [supported DSH kernels](#supported-dsh-kernels).
+- **Works across kernel generations**: verified generation by generation from `0.1.2-rc.1` through `0.3.0-rc.4` — **19 generations**, with a real-GUI screenshot matrix; see [supported DSH kernels](#supported-dsh-kernels).
 - **Fires with the page closed — both levels hold now**:
   - **Browser closed, server running**: reminders live server-side and arrive on time across devices.
   - **Server restarted, that session was never opened**: true now, but needs **plugin 1.12.1 or newer**. 1.12.0 carried a "wakes the session but never drives delivery" defect, so those reminders stayed silent at due time.

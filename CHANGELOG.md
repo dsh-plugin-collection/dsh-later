@@ -4,6 +4,23 @@
 
 ## 未发布
 
+- **chore** **登记 `0.3.0-rc.4` 内核代次，确认代码零适配**。内核 `latest` 与 `next` 双通道都已指向 `0.3.0-rc.4`；对已装树逐包 diff：8 枚 kernel-scoped 包、主包 `dsh` 与客户端内联面（primitives / theme / settings / renderer / conversation / locale）除 `package.json` 版本号外零文件差异，其余差异只有内嵌版本串/构建串；有实质变更的只有 `dsh-tool-bash` / `dsh-client-ui-tool`（bash 工具描述运行时可选化，回移 #10715）与 `dsh-cua-windows` 原生二进制，都不在本插件面上（上游 `dsh-v0.3.0-rc.3...dsh-v0.3.0-rc.4` 仅 4 个提交）。`0.3.0-rc.4` 入 `KERNEL_GENERATIONS`（继承末代 tuple 的 `ceiling: '0.4.0-0'`），`devDependencies` 11 枚 kernel-scoped 包升到 `0.3.0-rc.4`，`VERIFIED_ON['1.20.0']` 扩到 19 代；四面 **绿 1 / 红 0**、UI 真 GUI **通过 1 / 不通过 0**（badge=1、错误=0）、`npm test` 137 个文件 1276/1276、双 tsconfig 通过。README 支持矩阵同步为 19 代、`0.3.0-rc.4`。详见 `docs/verification.md`。
+
+### English
+
+- **chore** **Registers kernel generation `0.3.0-rc.4` and confirms zero code adaptation.** Both `latest` and `next` point at `0.3.0-rc.4`; per-package diffs show the eight kernel-scoped packages, the main `dsh` package and the client-inline surface are byte-identical apart from version strings, and the only real changes (bash tool `description` made optional at runtime, backported #10715, plus `dsh-cua-windows` native binaries) are outside this plugin's surface. `0.3.0-rc.4` joins `KERNEL_GENERATIONS` with the same `0.4.0-0` ceiling, `devDependencies` move to `0.3.0-rc.4`, and `VERIFIED_ON['1.20.0']` grows to 19 generations; four-face verification and the real-GUI matrix are green. See `docs/verification.md`.
+
+
+- **feat** **繁体中文时间写法与时段词被认出来了**（[issue #16](https://github.com/dsh-plugin-collection/dsh-later/issues/16)）。`明天10點`、`後天9點`、`30分鐘後`、`兩小時後`、`一個鐘頭後`、`十點半` 与简体同解；`早上/上午/下午/晚上` 时段词新增支持（`明天下午3点` → 15:00），与 24 小时制冲突的 `下午15点` 报「数值无效」而不猜。根因是字形变体被复制进正则：匹配层重写为「词典（变体 = 同词条的拼法）→ 最长匹配扫描 → 语言无关语法」（`src/time-matcher.ts` + `src/time-words.ts` 重构），正文改从**原文**切（归一化只作用于匹配视图），`落後檢查` / `鐘聲響起` / 全角字母原样保留；`parseScheduleSpec` 走同一条路。既有 1276 条用例零回归，新增 10 条钉住 issue 里的每一行输入。
+- **fix** **`30分鐘後` 一类输入的正文不再被污染**。旧文法 `分钟?` 让 `分` 单独成单位，`鐘後` 掉进提醒内容；最长匹配下 `分鐘` 是一个完整词条，单位表从词典派生（`tests/unit-table-sources.test.ts` 的单一事实来源不变）。
+
+### English
+
+- **feat** **Traditional Chinese time forms and period-of-day words** ([#16](https://github.com/dsh-plugin-collection/dsh-later/issues/16)). `明天10點`, `後天9點`, `30分鐘後`, `兩小時後`, `一個鐘頭後`, `十點半` now parse like their simplified counterparts; `早上/上午/下午/晚上` are new (`明天下午3点` → 15:00), and a 24-hour clash (`下午15点`) reports an invalid value instead of guessing. The matching layer is rewritten as lexicon (variants are spellings of one entry) → longest-match scan → language-agnostic grammar (`src/time-matcher.ts` + a reworked `src/time-words.ts`); content is sliced from the raw text, so `落後檢查` and full-width letters survive verbatim. All 1276 existing cases pass unchanged; 10 new cases pin every input from the issue.
+
+
+
+
 ## 1.20.0 — 2026-12-17
 
 - **chore** **登记 `0.3.0-rc.2` / `0.3.0-rc.3` 两个内核代次，确认代码零适配**。内核 `latest` 与 `next` 双通道都已指向 `0.3.0-rc.3`；对已装树逐包 diff 取证：rc.1 → rc.2 只有注释与 doc-note 路径迁移，rc.2 → rc.3 在 8 枚 kernel-scoped 包、主包 `lib/` 与客户端内联面（primitives / theme / settings / renderer / conversation / locale）上零差异——有实质变更的 cua / user-questions / working-directory / tool-registry-native 等都不在本插件面上。两代入 `KERNEL_GENERATIONS` 台账（末代 tuple 逐代继承 `0.4.0-0` 上界），`devDependencies` 升到 `0.3.0-rc.3`，`VERIFIED_ON['1.19.0']` 扩到 18 代；四面全量 **绿 18 / 红 0**、UI 矩阵 **通过 2 / 不通过 0**（真 GUI 实例），README 支持矩阵同步为 18 代。详见 `docs/verification.md`。

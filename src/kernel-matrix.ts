@@ -36,7 +36,7 @@ import { compareVersions } from './kernel-version.js';
  * - peer 条款由 `genPeerRange(id)` 从 id 推导：`>=<id> <该段上界>`（逐代枚举 + 各带上界；
  *   上界默认是该段下一 patch 的 `-0`，**末代可用 `ceiling` 字段显式放宽**，见 issue #257）
  * - `ceiling`（可选）：该代所在 tuple 的显式排他上界，覆盖「下一 patch `-0`」的推导值。
- *   末代 tuple `0.3.0-rc.1/rc.2/rc.3` 逐代都带它（`0.4.0-0`）：0.3.x 的补丁线一次收掉，
+ *   末代 tuple `0.3.0-rc.1/rc.2/rc.3/rc.4` 逐代都带它（`0.4.0-0`）：0.3.x 的补丁线一次收掉，
  *   不必等内核出了 `0.3.1` 再重走一遍「登记 + 放开上界 + 重发」。
  * - `sessionApi`：Session 读日志的形状（见 readOwnEvents / readInheritedEventCount）。
  *   现在表里**没有任何一代用 `legacy-events`**（0.1.1 已出表）；该取值与 read* 的兜底分支
@@ -535,6 +535,34 @@ export const KERNEL_GENERATIONS = [
     /** 末代 tuple 的每一代都带同一声明（`tests/upstream-compat.test.ts` 逐代断言）。 */
     ceiling: '0.4.0-0',
   },
+  {
+   /**
+    * `0.3.0-rc.4` 代次：npm `latest` 与 `next` 双通道当前都指向它
+    * （`alpha` 仍停在 `0.3.0-alpha.1`），也是 live GUI（`127.0.0.1:3080`）跑的那代。
+    *
+    * **代码零适配，逐项核过**（rc.3 → rc.4 两棵已装树逐包 diff）：
+    *
+    *  - 8 枚 kernel-scoped 包（agent / commands / llm / schedule / session /
+    *    session-projection / settings / tools）、主包 `dsh` 与插件客户端内联面
+    *    （`dsh-client-ui-primitives` / `theme` / `settings-*` / `renderer` /
+    *    `conversation` / `locale`）除 `package.json` 的版本号外**零文件差异**；
+    *  - 其余变化只有内嵌版本串/构建串（`dsh-client-ui-sidebar`、`dsh-client-modules`、
+    *    `dsh-timeline`、`dsh-exec-host`、`dsh-client-ui-settings-account` 等）；
+    *  - 有实质变更的包都不在本插件面上：`dsh-tool-bash` / `dsh-client-ui-tool`
+    *    （bash 工具 `description` 运行时可选化，回移 #10715）与 `dsh-cua-windows`
+    *    （Windows 原生二进制）。上游 tag 区间 `dsh-v0.3.0-rc.3...dsh-v0.3.0-rc.4`
+    *    只有 4 个提交：这次回移加版本发布。
+    *
+    * 实证（`--versions 0.3.0-rc.4 --steps mount,function,type,gate`）：四面全绿
+    * （`spliced=2` 为 0.3.0 线既有形状，非重复投递）；UI 面
+    * `npm run verify:ui -- --versions 0.3.0-rc.4` 通过；详见 `docs/verification.md`
+    * 「0.3.0-rc.4」一节。
+    */
+    id: '0.3.0-rc.4',
+    sessionApi: 'own-events' as const,
+    /** 末代 tuple 的每一代都带同一声明（`tests/upstream-compat.test.ts` 逐代断言）。 */
+    ceiling: '0.4.0-0',
+  },
 ] as const;
 
 /**
@@ -561,7 +589,7 @@ const EXTRA_PEER_GENERATIONS: Readonly<Record<string, readonly string[]>> = {
  * 某 tuple 里**显式声明**的排他上界（台账 `ceiling` 字段，issue #257）。
  *
  * 同一 tuple 可能有多代（如 0.2.1-rc.2/rc.3/rc.4），声明挂在任意一代上都算该 tuple 的；
- * 现状末代 tuple `0.3.0-rc.1/rc.2/rc.3` 逐代都带 `ceiling: '0.4.0-0'`（守卫测试
+ * 现状末代 tuple `0.3.0-rc.1/rc.2/rc.3/rc.4` 逐代都带 `ceiling: '0.4.0-0'`（守卫测试
  * 要求末代 tuple 的每一代都声明）。找不到声明时返回 undefined，
  * 由 {@link segmentCeiling} 落回「下一 patch `-0`」的推导值。
  */
