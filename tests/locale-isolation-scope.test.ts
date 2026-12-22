@@ -54,6 +54,15 @@ test('不随 locale 关闭：汉字时刻在任何门都认（现状，非缺陷
   }
 });
 
+test('不随 locale 关闭：时段词在任何门都认（与汉字时刻同侧）', () => {
+  // `早上/上午/下午/晚上` 住 `ZH_GRAMMAR`：它们是汉字文法的一部分，不是「中文这门
+  // 语言的日词」。繁体写法（`下午3點`）与简体同侧——变体是词典拼法，见 issue #16。
+  for (const locale of ['zh', 'en', 'es', 'fr', 'de', 'ru', 'pt', 'ja', undefined] as Array<string | undefined>) {
+    assert.equal(accepts('下午3点 开会', locale), true, `${String(locale)} 下「下午3点」应被接受`);
+    assert.equal(accepts('下午3點 开会', locale), true, `${String(locale)} 下「下午3點」应被接受`);
+  }
+});
+
 test('边界的两侧都由这一份快照覆盖：收口中文相对时长会红在这里', () => {
   // 自证：如果哪天 `cnRel` 按 locale 收口了，上面那两条会红；这条用例本身只用来
   // 说明"红在哪、为什么红"，它不额外断言实现细节。

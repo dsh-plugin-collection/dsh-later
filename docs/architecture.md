@@ -87,11 +87,12 @@ dsh-later/
 │   │   ├── src/delivery.ts                         # 投递原语（followup / steer）与送达确认
 │   │   ├── src/attachment-blocks.ts                # 附件块按内核能力原样透传或降级成文本
 │   │   ├── src/commands.ts                         # slash 命令通道：载荷归一、回执拼装、9 条命令定义
-│   │   ├── src/schedule-parser.ts                  # /schedule 与 /later 的时间文法（纯函数，不碰 I/O）
+│   │   ├── src/schedule-parser.ts                  # /schedule 与 /later 的落定、上界与多次展开（纯函数，不碰 I/O）
+│   │   ├── src/time-matcher.ts                     # 时间匹配器：归一化 / 最长匹配扫描 / 语言无关语法（issue #16）
 │   │   ├── src/schedule-compat.ts                  # dsh-schedule 0.1.5 ↔ 0.1.7 的版本桥接与解码器
 │   │   ├── src/smart-window.ts                     # 智能时段与墙钟→epoch 解析（host/client 共享）
 │   │   ├── src/time-utils.ts                       # 时间格式化与本地/绝对时刻的规范化文法（共享）
-│   │   ├── src/time-words.ts                       # 解析器用的多语言时间词表（不是界面文案）
+│   │   ├── src/time-words.ts                       # 解析器用的多语言时间词典：写法 → 语义原子（不是界面文案）
 │   │   └── src/locale-format.ts                    # 占位符替换与按 locale 取字典（零依赖，三套字典共用）
 │   │
 │   ├── ── 存储与索引 ──

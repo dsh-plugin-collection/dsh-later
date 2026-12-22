@@ -1,5 +1,5 @@
 /**
- * 时间写法的**多语言词表**（解析器用，不是界面文案）。
+ * 时间写法的**词典**（解析器用，不是界面文案）。
  *
  * ## 为什么单独一个模块
  *
@@ -7,201 +7,283 @@
  * 界面补齐 8 门之后，出现一个荒谬的不对称：非中文用户的界面上写着「中文形式也接受」，
  * 而**他们自己语言的自然写法反而不认**——德语用户写 `morgen 9 Uhr` 得到的是解析失败。
  *
- * 这类词表必须能被逐语言审阅、扩展、测试，塞在 `commands.ts` 的大函数里既看不见也改不动。
+ * 这类词条必须能被逐语言审阅、扩展、测试，塞在 `commands.ts` 的大函数里既看不见也改不动。
  * 因此抽到这里，每个语言一个纯数据对象。
+ *
+ * ## 词典是「写法 → 语义原子」，不是「写法 → 写法」
+ *
+ * 一个 `Lexeme` 的 `forms` 里放的是**同一语义原子的所有拼法**：繁体（`分鐘`/`分钟`、
+ * `後天`/`后天`）、异体（`uebermorgen`/`übermorgen`）、缩写（`mins`/`minutes`）。
+ * 扫描器（`time-matcher.ts`）做最长匹配时把它们当作同一个 token，于是：
+ *
+ *  - **加繁体写法 = 加一个拼法**，不需要第二套正则、也不需要繁简转换表；
+ *  - 语法只认语义原子（`day` / `unit` / `period` / `clockMark` …），**不认识中文**，
+ *    8 门语言与繁简共用同一条文法（issue #16 的「繁体被当成内容」由此消失）。
  *
  * ## 边界：解析用 vs 界面用
  *
  * 本文件的词**不是**界面文案，不进 `src/locales/`：
  *  - 界面文案要翻译给人看，8 门必须齐全，缺失就是 bug；
- *  - 词表是**额外接受的输入**，某语言缺条目只意味着「那个写法不支持」，
+ *  - 词典是**额外接受的输入**，某语言缺条目只意味着「那个写法不支持」，
  *    用户仍可用语言无关的 `+30m` / `1532` / `15:32`。
  *
  * 所以这里刻意**不求 8 门齐全**：只收各语言真正高频、无歧义的写法。
  * 宁可少收，也不收一个会导致误解析的词。
+ *
+ * ## 中文语法机器为什么不在某个 locale 里，而在 `ZH_GRAMMAR`
+ *
+ * 汉字时刻（`9点`/`9時`）、汉字单位（`30分鐘`）、时段词（`下午3點`）与中文数词
+ * （`两小時`/`半`）**不随界面语言关闭**——en 用户写 `9点` 也认，这是既有取舍
+ * （见 `docs/design-decisions.md` §13 与 `tests/locale-isolation-scope.test.ts`）。
+ * 它们描述的是「写法」而不是「语言」，所以住在与 locale 无关的那一份里；
+ * locale 词典只收**真正分语言**的东西：日词（`tomorrow`/`morgen`）、相对前缀
+ * （`in`/`dans`/`через`）与各单位词（`minutes`/`Minuten`）。
  * @module dsh-later/time-words
  */
 import type { LocaleId } from './locales/locale-id.js';
 
-/** 一个语言的时间词表。 */
-export interface TimeWords {
-  /**
-   * 「今天 / 明天 / 后天」这类**日词 → 相对今天的天数偏移**。
-   *
-   * 长的必须排在前面（匹配按顺序 `startsWith`）：德语 `übermorgen`（后天）若排在
-   * `morgen`（明天）之后，前者永远匹配不到。
-   */
-  readonly day: ReadonlyArray<readonly [string, number]>;
-  /** 「天 / 小时 / 分钟 / 秒」这类**单位词 → 秒数**。 */
-  readonly unit: Readonly<Record<string, number>>;
-  /**
-   * 相对时长的**写法规则**：从 `"30 minutes ago"-ish 的文本` 里抽出数值与单位。
-   *
-   * 给正则而不是给词表，是因为各语言的语序差异太大：
-   *  - 中文 `30分钟后`：数值在前、单位在后、`后` 收尾；
-   *  - 英文 `in 30 minutes`：`in` 在前、单位在后、无收尾词；
-   *  - 德语 `in 30 Minuten` / `vor 30 Minuten`（过去）不同前缀。
-   *
-   * 正则约定：第 1 组是**数值**（可能是小数），第 2 组是**单位词**（要在 `unit` 里查得到）。
-   * 匹配到的 `[0]` 长度即视为已消费。
-   */
-  readonly relative: ReadonlyArray<RegExp>;
-  /**
-   * 时刻的**整点/半点写法**，用于 `9点半` / `9:30` 之外的表达。
-   *
-   * 第 1 组小时、第 2 组分钟（可缺省 = 整点）。同样按语序各语言自定。
-   */
-  readonly clock: ReadonlyArray<RegExp>;
+/** 单位词的两种语义：`day` 参与日历日推进（链式序列的 `+1d`），`time` 是纯瞬时累加。 */
+export type UnitKind = 'day' | 'time';
+
+/**
+ * 一组同义词条：`forms` 里每个拼法都解析成同一个语义原子。
+ *
+ * - `day`：`value` = 相对今天的天数偏移（`明天`=1、`後天`=2）。
+ * - `unit`：`value` = 秒数；`unitKind` 决定它在链式序列里走日历日还是瞬时。
+ * - `relPrefix`：`value` 不用（`in` / `dans` / `через` 只是引导词）。
+ */
+export interface Lexeme {
+  readonly forms: readonly string[];
+  readonly value: number;
+  readonly unitKind?: UnitKind;
 }
 
-/** 数字：统一用 `\d+(?:\.\d+)?`，不引入各语言的数词（`halbe` / `une` 歧义太多）。 */
-const NUM = String.raw`\d+(?:[.,]\d+)?`;
+/** 一门语言的词典。`clockMarks` 是该语言额外的「时刻标记词」（德语 `Uhr`）。 */
+export interface Lexicon {
+  readonly day: readonly Lexeme[];
+  readonly relPrefix: readonly Lexeme[];
+  readonly units: readonly Lexeme[];
+  readonly clockMarks: readonly string[];
+}
+
+/**
+ * 中文语法机器：**所有 locale 共享、不随界面语言关闭**。
+ *
+ * 收录判据与 `time-words` 相同（只收高频无歧义的写法），差别只在归属：
+ * 这些词在 en/de/ru 界面下也认（`9点`、`30分鐘後`），因为它们是汉字文法本身，
+ * 不是「中文这门语言的日词」。时段词（`早上/上午/下午/晚上`）也在这里——
+ * 繁体界面写 `下午3點` 与简体 `下午3点` 走同一条产生式。
+ */
+export const ZH_GRAMMAR = {
+  /** 时刻标记：`9点` / `9點` / `15时` / `15時`。 */
+  clockMarks: ['点', '點', '时', '時'],
+  /** 分钟标记：`9点30分` 的 `分`（与单位 `分` 同形，扫描器按最长匹配合并标签）。 */
+  minuteMarks: ['分'],
+  /** 月份标记：`8月21日` 的 `月`。 */
+  monthMarks: ['月'],
+  /** 日标记：`8月21日` 的 `日`、`8月21号` 的 `号`（与单位 `日` 同形）。 */
+  dayMarks: ['日', '号'],
+  /** 时段词 → `am`/`pm`。只修饰 12 小时制语义，24 小时制数字自带答案时见语法层裁决。 */
+  periods: [
+    ['早上', 0],
+    ['上午', 0],
+    ['下午', 1],
+    ['晚上', 1],
+  ] as ReadonlyArray<readonly [string, 0 | 1]>,
+  /** 相对时长的收尾词：`30分钟後` / `1天以后`。双字形态必须能整体命中（最长匹配）。 */
+  suffixAfter: ['后', '後', '以后', '以後', '之后', '之後'],
+  /** 「半」：相对时长里是 0.5 个单位（`半小时`），时刻里是 30 分（`9点半`）。 */
+  half: ['半'],
+} as const;
+
+/** 语言无关的 12 小时制标记：`9:30pm` / `9pm`（任何 locale 都认，与 am/pm 兜底同规则）。 */
+export const MERIDIEM: readonly Lexeme[] = [
+  { forms: ['am'], value: 0 },
+  { forms: ['pm'], value: 1 },
+];
+
+/** 中文。繁体写法与简体同列（`分鐘`/`分钟`），`ja` 直接复用本表（见 {@link lexiconFor}）。 */
+const zh: Lexicon = {
+  day: [
+    { forms: ['大后天', '大後天'], value: 3 },
+    { forms: ['后天', '後天'], value: 2 },
+    { forms: ['明天', '明日'], value: 1 },
+    { forms: ['今天', '今日'], value: 0 },
+  ],
+  relPrefix: [],
+  units: [
+    { forms: ['秒', '秒钟', '秒鐘'], value: 1 },
+    { forms: ['分', '分钟', '分鐘'], value: 60 },
+    { forms: ['小时', '小時', '个小时', '個小時'], value: 3600 },
+    { forms: ['钟头', '鐘頭', '个钟头', '個鐘頭'], value: 3600 },
+    { forms: ['天'], value: 86400, unitKind: 'day' },
+    { forms: ['日'], value: 86400, unitKind: 'day' },
+    { forms: ['周', '週'], value: 604800, unitKind: 'day' },
+  ],
+  clockMarks: [],
+};
+
+/**
+ * 英文。`in 30 minutes`；`tomorrow` / `day after tomorrow`。
+ * 不接受 `half an hour`：这类表达歧义大，且与中文的「半小时」不对称，宁可少收。
+ */
+const en: Lexicon = {
+  day: [
+    { forms: ['day after tomorrow'], value: 2 },
+    { forms: ['tomorrow'], value: 1 },
+    { forms: ['today'], value: 0 },
+  ],
+  relPrefix: [{ forms: ['in'], value: 0 }],
+  units: [
+    { forms: ['sec', 'secs', 'second', 'seconds'], value: 1 },
+    { forms: ['min', 'mins', 'minute', 'minutes'], value: 60 },
+    { forms: ['h', 'hr', 'hrs', 'hour', 'hours'], value: 3600 },
+    { forms: ['d', 'day', 'days'], value: 86400, unitKind: 'day' },
+    { forms: ['wk', 'week', 'weeks'], value: 604800, unitKind: 'day' },
+  ],
+  clockMarks: [],
+};
+
+/** 德语。`in 30 Minuten`；`morgen` / `übermorgen`；`9 Uhr` 的 `Uhr` 是时刻标记。 */
+const de: Lexicon = {
+  day: [
+    { forms: ['übermorgen', 'uebermorgen'], value: 2 },
+    { forms: ['morgen'], value: 1 },
+    { forms: ['heute'], value: 0 },
+  ],
+  relPrefix: [{ forms: ['in'], value: 0 }],
+  units: [
+    { forms: ['sek', 'sekunde', 'sekunden'], value: 1 },
+    { forms: ['min', 'minute', 'minuten'], value: 60 },
+    { forms: ['std', 'stunde', 'stunden'], value: 3600 },
+    { forms: ['tag', 'tage', 'tagen'], value: 86400, unitKind: 'day' },
+    { forms: ['woche', 'wochen'], value: 604800, unitKind: 'day' },
+  ],
+  clockMarks: ['uhr'],
+};
+
+/** 西语。`en 30 minutos`；`mañana` / `pasado mañana`。 */
+const es: Lexicon = {
+  day: [
+    { forms: ['pasado mañana', 'pasado manana'], value: 2 },
+    { forms: ['mañana', 'manana'], value: 1 },
+    { forms: ['hoy'], value: 0 },
+  ],
+  relPrefix: [{ forms: ['en'], value: 0 }],
+  units: [
+    { forms: ['seg', 'segundo', 'segundos'], value: 1 },
+    { forms: ['min', 'minuto', 'minutos'], value: 60 },
+    { forms: ['h', 'hora', 'horas'], value: 3600 },
+    { forms: ['dia', 'dias', 'día', 'días'], value: 86400, unitKind: 'day' },
+    { forms: ['semana', 'semanas'], value: 604800, unitKind: 'day' },
+  ],
+  clockMarks: [],
+};
+
+/** 法语。`dans 30 minutes`；`demain` / `après-demain`。 */
+const fr: Lexicon = {
+  day: [
+    { forms: ['après-demain', 'apres-demain'], value: 2 },
+    { forms: ['demain'], value: 1 },
+    { forms: ["aujourd'hui", 'aujourdhui'], value: 0 },
+  ],
+  relPrefix: [{ forms: ['dans'], value: 0 }],
+  units: [
+    { forms: ['sec', 'seconde', 'secondes'], value: 1 },
+    { forms: ['min', 'minute', 'minutes'], value: 60 },
+    { forms: ['h', 'heure', 'heures'], value: 3600 },
+    { forms: ['jour', 'jours'], value: 86400, unitKind: 'day' },
+    { forms: ['semaine', 'semaines'], value: 604800, unitKind: 'day' },
+  ],
+  clockMarks: [],
+};
+
+/** 俄语。`через 30 минут`；`завтра` / `послезавтра`。注意复数变化（минуту/минуты/минут）。 */
+const ru: Lexicon = {
+  day: [
+    { forms: ['послезавтра', 'после завтра'], value: 2 },
+    { forms: ['завтра'], value: 1 },
+    { forms: ['сегодня'], value: 0 },
+  ],
+  relPrefix: [{ forms: ['через'], value: 0 }],
+  units: [
+    { forms: ['сек', 'секунда', 'секунды', 'секунд'], value: 1 },
+    { forms: ['мин', 'минута', 'минуты', 'минут'], value: 60 },
+    { forms: ['ч', 'час', 'часа', 'часов'], value: 3600 },
+    { forms: ['день', 'дня', 'дней', 'сутки'], value: 86400, unitKind: 'day' },
+    { forms: ['неделя', 'недели', 'недель'], value: 604800, unitKind: 'day' },
+  ],
+  clockMarks: [],
+};
+
+/** 葡语。`em 30 minutos`；`amanhã` / `depois de amanhã`。 */
+const pt: Lexicon = {
+  day: [
+    { forms: ['depois de amanhã', 'depois de amanha'], value: 2 },
+    { forms: ['amanhã', 'amanha'], value: 1 },
+    { forms: ['hoje'], value: 0 },
+  ],
+  relPrefix: [{ forms: ['em'], value: 0 }],
+  units: [
+    { forms: ['seg', 'segundo', 'segundos'], value: 1 },
+    { forms: ['min', 'minuto', 'minutos'], value: 60 },
+    { forms: ['h', 'hora', 'horas'], value: 3600 },
+    { forms: ['dia', 'dias'], value: 86400, unitKind: 'day' },
+    { forms: ['semana', 'semanas'], value: 604800, unitKind: 'day' },
+  ],
+  clockMarks: [],
+};
+
+const TABLES: Partial<Record<LocaleId, Lexicon>> = { zh, en, de, es, fr, ru, pt };
+
+/**
+ * 把 locale 解析到词典 id：`ja` 与未收录的 locale 都回退 `zh`（与 `hostDictFor` 同规则）。
+ *
+ * `ja` 复用中文表：两者都用汉字，`9時` / `9:30` 这类写法的处理一致，
+ * 分开维护只会让两边的改动漂移。
+ */
+export function lexiconIdFor(locale: string | undefined): string {
+  if (locale === 'ja') return 'zh';
+  return locale !== undefined && TABLES[locale as LocaleId] !== undefined ? locale : 'zh';
+}
+
+/** 取某语言的词典（扫描器与 {@link wordsFor} 的唯一事实来源）。 */
+export function lexiconFor(locale: string | undefined): Lexicon {
+  return TABLES[lexiconIdFor(locale) as LocaleId] ?? zh;
+}
+
+/**
+ * 向后兼容的只读视图：`day` 是 `[写法, 偏移]` 列表、`unit` 是 `[写法 → 秒]` 记录。
+ *
+ * 旧调用方（`CN_UNIT_SECONDS`、`tests/unit-table-sources`、`tests/multilang-time-words`）
+ * 读的是这个形状；新代码请直接读 {@link lexiconFor}（它带 `unitKind` 与多拼法）。
+ * 两者出自同一份词典，不会漂。
+ */
+export interface TimeWords {
+  readonly day: ReadonlyArray<readonly [string, number]>;
+  readonly unit: Readonly<Record<string, number>>;
+}
+
+const wordsCache = new Map<string, TimeWords>();
+
+/** 取某语言的兼容视图。`wordsFor('ja') === wordsFor('zh')`（同一对象，测试钉着）。 */
+export function wordsFor(locale: string | undefined): TimeWords {
+  const id = lexiconIdFor(locale);
+  let cached = wordsCache.get(id);
+  if (cached === undefined) {
+    const lex = lexiconFor(id);
+    cached = {
+      day: lex.day.flatMap((entry) => entry.forms.map((form) => [form, entry.value] as const)),
+      unit: Object.fromEntries(lex.units.flatMap((entry) => entry.forms.map((form) => [form, entry.value]))),
+    };
+    wordsCache.set(id, cached);
+  }
+  return cached;
+}
 
 /** 把 `30,5` 这类小数逗号写法归一（德语/俄语/法语都用逗号作小数点）。 */
 export function normalizeNumber(raw: string): number | undefined {
   const normalized = raw.replace(',', '.');
   const value = Number(normalized);
   return Number.isFinite(value) ? value : undefined;
-}
-
-/** 中文词表（也是 `ja` 的复用对象，见 `wordsFor`）。
- *
- * 注意：日词的匹配是**裸 `startsWith`，没有词边界**。这里曾经写着「西里尔/拉丁词边界：
- * 避免 `morgen` 吃掉 `morgenfrüh`」，但实现从来没有做过边界判定 —— 实际行为是
- * `morgenfrüh 9 Uhr` 解不出来（`morgen` 被吃掉后剩下的 `früh 9 Uhr` 不是合法时刻），
- * 而不是"被错误地当成明天"。加词时别指望边界，指望的是剩余部分能不能解析。
- * 结构护栏见 `tests/multilang-time-words.test.mjs` 的「长词不能以短词开头」那条。 */
-const zh: TimeWords = {
-  day: [['大后天', 3], ['后天', 2], ['明天', 1], ['明日', 1], ['今天', 0], ['今日', 0]],
-  unit: { 秒: 1, 秒钟: 1, 分: 60, 分钟: 60, 小时: 3600, 个小时: 3600, 钟头: 3600, 天: 86400, 日: 86400, 周: 604800 },
-  // 中文不在这里处理：它的数词（半/两/一）与「×3」次数后缀跟其他语言完全不同，
-  // 仍由 commands.ts 的 `cnRel` 那条正则负责，避免两条规则抢同一段输入。
-  //
-  // ⚠️ `relative: []` 的副作用：`words.unit` 只在 relative 分支被读，所以中文表里的
-  // `unit` 在这条路径上是**读不到的** —— 真正用它的地方在 `commands.ts` 的
-  // `CN_UNIT_SECONDS`（它直接引用本表，见那里的注释）。改单位请只改这里。
-  relative: [],
-  // `clock` 空着是因为中文时刻写法（`9点半`/`15时32分`）走 `commands.ts` 的 `cnTime`。
-  // 但 **`am`/`pm` 不是中文写法**，它由语言无关的 `matchAmPmSuffix` 兜底处理
-  // （否则 `9:30pm` 在默认回退 zh 的路径上会被裸 HH:MM 吃掉前半截）。见那里的注释。
-  clock: [],
-};
-
-/**
- * 英文。
- *
- * `in 30 minutes` / `in 2 hours`；单位支持 `min`/`mins`/`minute`/`minutes` 等常见缩写。
- * 不接受 `half an hour`：这类表达歧义大，且与中文的「半小时」不对称，宁可少收。
- */
-const en: TimeWords = {
-  day: [['day after tomorrow', 2], ['tomorrow', 1], ['today', 0]],
-  unit: {
-    sec: 1, secs: 1, second: 1, seconds: 1,
-    min: 60, mins: 60, minute: 60, minutes: 60,
-    h: 3600, hr: 3600, hrs: 3600, hour: 3600, hours: 3600,
-    d: 86400, day: 86400, days: 86400,
-    wk: 604800, week: 604800, weeks: 604800,
-  },
-  relative: [new RegExp(String.raw`^in\s+(${NUM})\s*([a-z]+)`, 'i')],
-  // `9am` / `9 am` / `9:30 pm`。am/pm 用**非捕获组**：捕获组位置必须跨语言一致
-  // （第 1 组小时、第 2 组分钟），标记由 matchWordClock 从整串里找。
-  clock: [
-    new RegExp(String.raw`^(\d{1,2}):(\d{2})\s*(?:am|pm)`, 'i'), // 9:30pm
-    new RegExp(String.raw`^(\d{1,2})\s*(?:am|pm)`, 'i'),         // 9am
-  ],
-};
-
-/** 德语。`in 30 Minuten`；`morgen` / `übermorgen`。 */
-const de: TimeWords = {
-  day: [['übermorgen', 2], ['uebermorgen', 2], ['morgen', 1], ['heute', 0]],
-  unit: {
-    sek: 1, sekunde: 1, sekunden: 1,
-    min: 60, minute: 60, minuten: 60,
-    std: 3600, stunde: 3600, stunden: 3600,
-    tag: 86400, tage: 86400, tagen: 86400,
-    woche: 604800, wochen: 604800,
-  },
-  relative: [new RegExp(String.raw`^in\s+(${NUM})\s*([a-zäöü]+)`, 'i')],
-  // `9 Uhr` / `9:30 Uhr` / `9 Uhr 30`。最后那种把分钟放**第 2 组**（与 en 一致）：
-  // `9 Uhr 30` 里 `\s*uhr\s*` 之后才是分钟，用分支保证两种写法都落在第 2 组。
-  // 拆成多条简单正则而不是一条带分支的：分支会让捕获组位置随写法漂移，
-  // 而 `matchWordClock` 的契约是「第 1 组小时、第 2 组分钟」。长的写法必须排在前面。
-  clock: [
-    new RegExp(String.raw`^(\d{1,2})\s*uhr\s*(\d{1,2})(?!\d)`, 'i'), // 9 Uhr 30
-    new RegExp(String.raw`^(\d{1,2}):(\d{2})\s*uhr`, 'i'),            // 9:30 Uhr
-    new RegExp(String.raw`^(\d{1,2})\s*uhr(?!\s*\d)`, 'i'),          // 9 Uhr
-  ],
-};
-
-/** 西语。`en 30 minutos`；`mañana` / `pasado mañana`。 */
-const es: TimeWords = {
-  day: [['pasado mañana', 2], ['pasado manana', 2], ['mañana', 1], ['manana', 1], ['hoy', 0]],
-  unit: {
-    seg: 1, segundo: 1, segundos: 1,
-    min: 60, minuto: 60, minutos: 60,
-    h: 3600, hora: 3600, horas: 3600,
-    dia: 86400, dias: 86400, día: 86400, días: 86400,
-    semana: 604800, semanas: 604800,
-  },
-  relative: [new RegExp(String.raw`^en\s+(${NUM})\s*([a-záéíóúñ]+)`, 'i')],
-  clock: [],
-};
-
-/** 法语。`dans 30 minutes`；`demain` / `après-demain`。 */
-const fr: TimeWords = {
-  day: [['après-demain', 2], ['apres-demain', 2], ['demain', 1], ["aujourd'hui", 0], ['aujourdhui', 0]],
-  unit: {
-    sec: 1, seconde: 1, secondes: 1,
-    min: 60, minute: 60, minutes: 60,
-    h: 3600, heure: 3600, heures: 3600,
-    jour: 86400, jours: 86400,
-    semaine: 604800, semaines: 604800,
-  },
-  relative: [new RegExp(String.raw`^dans\s+(${NUM})\s*([a-zéèêàû]+)`, 'i')],
-  clock: [],
-};
-
-/** 俄语。`через 30 минут`；`завтра` / `послезавтра`。注意复数变化（минуту/минуты/минут）。 */
-const ru: TimeWords = {
-  day: [['послезавтра', 2], ['после завтра', 2], ['завтра', 1], ['сегодня', 0]],
-  unit: {
-    сек: 1, секунда: 1, секунды: 1, секунд: 1,
-    мин: 60, минута: 60, минуты: 60, минут: 60,
-    ч: 3600, час: 3600, часа: 3600, часов: 3600,
-    день: 86400, дня: 86400, дней: 86400, сутки: 86400,
-    неделя: 604800, недели: 604800, недель: 604800,
-  },
-  relative: [new RegExp(String.raw`^через\s+(${NUM})\s*([а-яё]+)`, 'i')],
-  clock: [],
-};
-
-/** 葡语。`em 30 minutos`；`amanhã` / `depois de amanhã`。 */
-const pt: TimeWords = {
-  day: [['depois de amanhã', 2], ['depois de amanha', 2], ['amanhã', 1], ['amanha', 1], ['hoje', 0]],
-  unit: {
-    seg: 1, segundo: 1, segundos: 1,
-    min: 60, minuto: 60, minutos: 60,
-    h: 3600, hora: 3600, horas: 3600,
-    dia: 86400, dias: 86400,
-    semana: 604800, semanas: 604800,
-  },
-  relative: [new RegExp(String.raw`^em\s+(${NUM})\s*([a-zãáâéêíóôõúç]+)`, 'i')],
-  clock: [],
-};
-
-/** `ja` 暂不提供：日语的时刻写法（`9時`／`9:00`）与中文高度重叠，
- *  直接复用中文词表反而更准确，见 `wordsFor`。 */
-const TABLES: Partial<Record<LocaleId, TimeWords>> = { zh, en, de, es, fr, ru, pt };
-
-/**
- * 取某语言的词表。
- *
- * `ja` 映射到中文表：两者都用汉字，`9時` / `9:30` 这类写法的处理一致，
- * 分开维护只会让两边的改动漂移。未收录的 locale 一律回中文——与 `hostDictFor` 的回退同规则。
- *
- * @param locale - locale id（`undefined` 表示宿主拿不到 locale 服务）。
- */
-export function wordsFor(locale: string | undefined): TimeWords {
-  if (locale === 'ja') return zh;
-  return TABLES[locale as LocaleId] ?? zh;
 }
