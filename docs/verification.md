@@ -1669,3 +1669,52 @@ Cannot read properties of undefined (reading 'parent')
   `engines.dsh` 不动。
 - `scripts/lib/verified-on.ts`：`VERIFIED_ON['1.19.0']` 扩到 18 代。
 - README / README.en：支持矩阵补行、代次数 16 → 18。
+
+## `0.3.0-rc.4`：bash 工具描述可选化回移，插件零适配（2026-12-22）
+
+### 结论
+
+内核 `latest` 与 `next` 双通道都指向 `0.3.0-rc.4`（`alpha` 仍停 `0.3.0-alpha.1`），live GUI
+（`127.0.0.1:3080`）跑的就是这代。插件**零代码适配**：`0.3.0-rc.4` 入台账
+（继承末代 tuple 的 `ceiling: '0.4.0-0'`），`devDependencies` 11 枚 kernel-scoped 包
+升到 `0.3.0-rc.4`，`VERIFIED_ON['1.20.0']` 扩到 19 代。`engines.dsh` 尾条款与 8 枚 peer
+一字未动——0.3.x 补丁线本就在 #257 的 `<0.4.0-0` 语义里。
+
+### 内核侧事实（对已装树逐包 diff，再与上游 tag 对比）
+
+- **rc.3 → rc.4**：8 枚 kernel-scoped 包（agent / commands / llm / schedule / session /
+  session-projection / settings / tools）、主包 `dsh` 与插件客户端内联面
+  （`dsh-client-ui-primitives` / `theme` / `settings-*` / `renderer` / `conversation` /
+  `locale`）除 `package.json` 的版本号外**零文件差异**——插件用到的 session / schedule
+  读法与样式 token 逐字不变。
+- 其余文件差异只有**内嵌版本串/构建串**：`dsh-client-ui-sidebar`、
+  `dsh-client-ui-settings-general` / `settings-account`、`dsh-client-ui-connectors`、
+  `dsh-client-modules`、`dsh-timeline`、`dsh-exec-host`。
+- 有实质变更的包都不在本插件面上：`dsh-tool-bash` 与 `dsh-client-ui-tool`
+  （bash 工具 `description` 运行时可选化，回移 #10715）与 `dsh-cua-windows`
+  （Windows 原生二进制）。上游 `dsh-v0.3.0-rc.3...dsh-v0.3.0-rc.4` 只有 4 个提交：
+  这次回移 + 版本发布（另两个是 PR merge）。
+- `package.json` 的语义字段（engines / exports / 依赖范围形状）除版本号外零差异：
+  378 个包有版本 bump，**0 个**有其它字段变化。
+
+### 四面实测
+
+| 面 | 命令 / 取证 | 结论 |
+|---|---|---|
+| mount / function / type / gate | `node scripts/verify-across-kernels.ts --versions 0.3.0-rc.4 --steps mount,function,type,gate` | **绿 1 / 红 0 / 未判定 0**（`.verify/across-kernels-2026-12-22T02-19-38-246Z.json`）：同源=same（8）、投递 `spliced=2 dispatch=Y`、已关闭会话同样、子会话(depth=1) 不该投=Y、`at` 形状 5/5、type 换线 19 处两个 tsconfig 通过、gate 本代=pass 最新=pass |
+| UI | `PLAYWRIGHT_MODULE=… PLAYWRIGHT_CHROMIUM_PATH=… npm run verify:ui -- --versions 0.3.0-rc.4 --out .verify/ui-rc4` | **通过 1 / 不通过 0**：按钮=Y、dock=1 行、面板=Y、badge=1（matched 15 / badgeable 1）、错误=0 警告=0（`.verify/ui-rc4/matrix.html`，来源 real-gui；日志里的 `HTTP 401` 是端口探活状态，随后凭 cookie 正常进入） |
+| 回归 | `npm test` + `npm run typecheck` | 137 个文件 1276/1276 全绿；两个 tsconfig 都通过 |
+
+⚠️ rc.4 与 rc.1–rc.3 一样报 `spliced=2`：第二条来自 `dsh-agent-loop` 的
+`returnClaims()`（回归探针没有 provider/model，回合开步前 error），**不是重复投递**；
+判据是 `> 0`。
+
+### 声明面同步
+
+- `src/kernel-matrix.ts`：追加 `0.3.0-rc.4`；末代 tuple 的四代逐代带
+  `ceiling: '0.4.0-0'`（`tests/upstream-compat.test.ts` 逐代断言不变）。
+- `package.json`：`devDependencies` 的 11 枚 kernel-scoped 包 `0.3.0-rc.3` →
+  `0.3.0-rc.4`（`tests/upstream-compat.test.ts` 的常量断言同步更新）；peer 与
+  `engines.dsh` 不动；`pnpm-lock.yaml` 随之更新。
+- `scripts/lib/verified-on.ts`：`VERIFIED_ON['1.20.0']` 扩到 19 代。
+- README / README.en：支持矩阵补 `0.3.0-rc.4`、代次数 18 → 19。
