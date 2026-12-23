@@ -223,6 +223,17 @@ test('行高与 lead 图标对齐官方：两行内容收竖直内边距到总�
 
 /* ===================== #225 折叠头禁用态游标 ===================== */
 
+test('条外边距 -2/0/+2：文本↔条 2px、条下 6px，行高 36 与轨道 8 都不动（#42 定稿）', () => {
+  const bars = ruleOf('.ss-dock-bars');
+  assert.equal(declOf(bars.body, 'margin'), '-2px 0 2px',
+    '`.ss-dock-bars` 的外边距是行内竖直预算的搬运杆：上 -2 把条提进 gap（4→2），' +
+      '下 +2 补呼吸位（4→6），合计仍 36px；改成 0 就把「贴底边」又搬回来，改成正值行高会破 36');
+  // 反向守卫：行内边距与轨道几何不许被「顺手统一」回来
+  const row = ruleOf('.ss-dock-row');
+  assert.equal(declOf(row.body, 'padding'), '0 5px 4px 12px');
+  assert.equal(declOf(row.body, 'min-height'), '36px');
+});
+
 test('#225 折叠头 :disabled 游标回 default（宿主 .header:disabled 逐字同形）', () => {
   const disabled = ruleOf('.ss-dock-header:disabled');
   assert.equal(
