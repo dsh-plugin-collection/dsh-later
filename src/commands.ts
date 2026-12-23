@@ -36,6 +36,7 @@ import { localFieldsOf } from './smart-window.js';
 import { detectTimeZone, formatAbsolute, formatHhmm, formatRelative } from './time-utils.js';
 import type { TextLocale } from './time-utils.js';
 import { hostDictFor } from './strings.js';
+import { notifyScheduleChange } from './change-notice.js';
 import {
   activeLocale,
   currentCommandLocale,
@@ -347,6 +348,13 @@ export function userScheduleCommands(
         const result = await userScheduleCreate(value, invocation.agent, ctx, maxSchedules, undefined, limits);
         if (!result.ok) return failureOf(result);
         const armed = armScheduler(invocation.agent);
+        // 用户面创建 ⇒ 给模型补一条 change notice（模型工具路径不经过命令，天然不重复）。
+        await notifyScheduleChange(invocation.agent, ctx, {
+          kind: 'created',
+          id: result.id,
+          prompt: result.prompt,
+          scheduledAt: result.scheduled_at,
+        });
         return {
           kind: 'success',
           text: JSON.stringify(armed ? { ...result } : { ...result, warning: t.warnSchedulerNotArmed }),
@@ -389,7 +397,15 @@ export function userScheduleCommands(
       withPayload(invocation, async (value) => {
         const result = await userScheduleDelete(value['id'], invocation.agent, ctx);
         if (!result.ok) return failureOf(result);
-        if (result.deleted) notifyUserChange(invocation.agent);
+        if (result.deleted) {
+          notifyUserChange(invocation.agent);
+          await notifyScheduleChange(invocation.agent, ctx, {
+            kind: 'deleted',
+            id: result.schedule_id ?? result.id,
+            prompt: result.prompt,
+            scheduledAt: result.scheduled_at,
+          });
+        }
         return { kind: 'success', text: JSON.stringify({ id: result.id, deleted: result.deleted }) };
       })),
   };
@@ -433,6 +449,12 @@ export function userScheduleCommands(
       const result = await userScheduleEditPrompt(value['id'], value['prompt'], invocation.agent, ctx, limits);
       if (!result.ok) return failureOf(result);
       notifyUserChange(invocation.agent);
+      await notifyScheduleChange(invocation.agent, ctx, {
+        kind: 'updated',
+        id: result.id,
+        prompt: result.prompt,
+        scheduledAt: result.scheduled_at,
+      });
       return { kind: 'success', text: JSON.stringify(result) };
     })),
   };
@@ -450,6 +472,12 @@ export function userScheduleCommands(
         const result = await userSchedulePause(value['id'], invocation.agent, ctx);
         if (!result.ok) return failureOf(result);
         notifyUserChange(invocation.agent);
+        await notifyScheduleChange(invocation.agent, ctx, {
+          kind: 'paused',
+          id: result.schedule_id,
+          prompt: result.prompt,
+          scheduledAt: result.scheduled_at,
+        });
         return { kind: 'success', text: JSON.stringify(result) };
       })),
   };
@@ -469,6 +497,11 @@ export function userScheduleCommands(
         const result = await userScheduleResume(uid, invocation.agent, ctx, maxSchedules);
         if (!result.ok) return failureOf(result);
         notifyUserChange(invocation.agent);
+        await notifyScheduleChange(invocation.agent, ctx, {
+          kind: 'resumed',
+          id: result.schedule_id,
+          prompt: result.prompt,
+        });
         return { kind: 'success', text: JSON.stringify(result) };
       })),
   };
@@ -551,6 +584,13 @@ export function userScheduleCommands(
           break;
         }
         epochs.push(target.kind === 'after' ? now + target.afterSeconds * 1000 : target.epoch);
+        // 多次写法逐条通知：dock 上每行是独立任务，通知也按条对账。
+        await notifyScheduleChange(invocation.agent, ctx, {
+          kind: 'created',
+          id: result.id,
+          prompt: result.prompt,
+          scheduledAt: result.scheduled_at,
+        });
       }
       if (epochs.length === 0) return renderError(failure ?? tr().replyCreateFailed);
 

@@ -29,6 +29,9 @@ export type UserScheduleDeleteResult = UserScheduleResult<{
     readonly ok: true;
     readonly id: string;
     readonly deleted: true;
+    readonly schedule_id?: string;
+    readonly prompt?: string;
+    readonly scheduled_at?: string;
 } | {
     readonly ok: true;
     readonly id: string;
@@ -41,12 +44,14 @@ export type UserSchedulePauseResult = UserScheduleResult<{
     readonly schedule_id: string;
     readonly remaining_seconds: number;
     readonly scheduled_at: string;
+    readonly prompt?: string;
 }>;
 export type UserScheduleResumeResult = UserScheduleResult<{
     readonly ok: true;
     readonly uid: string;
     readonly schedule_id: string;
     readonly remaining_seconds: number;
+    readonly prompt?: string;
 }>;
 export declare const currentHostLocale: typeof currentLocale;
 export declare const enterHostLocale: typeof enterLocale;

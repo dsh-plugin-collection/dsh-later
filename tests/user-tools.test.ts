@@ -168,7 +168,15 @@ test('delete 删除成功 / 不存在返回 deleted:false', async () => {
   assert.ok(created.ok);
   if (!created.ok) return;
   const del = await userScheduleDelete(created.id, agent, fakeCtx);
-  assert.deepEqual({ ...del }, { ok: true, id: created.id, deleted: true });
+  assert.deepEqual({ ...del }, {
+    ok: true,
+    id: created.id,
+    deleted: true,
+    // 通知面需要的三件附加信息（schedule id / 内容 / 到期时刻），见 change-notice.ts。
+    schedule_id: created.id,
+    prompt: created.prompt,
+    scheduled_at: created.scheduled_at,
+  });
   // 确认 dsh-schedule fold 中已移除
   assert.equal(foldScheduleEvents(agent.session.events, 0).active.length, 0);
 

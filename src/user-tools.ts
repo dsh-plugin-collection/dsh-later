@@ -145,7 +145,15 @@ export type UserScheduleListResult = UserScheduleResult<{
 
 /** `user_schedule_delete` 成功响应。 */
 export type UserScheduleDeleteResult = UserScheduleResult<
-  | { readonly ok: true; readonly id: string; readonly deleted: true }
+  | {
+      readonly ok: true;
+      readonly id: string;
+      readonly deleted: true;
+      /** 日志里的 schedule id（暂停项的 wire id 即 uid）。通知面要用它，不是入参 id。 */
+      readonly schedule_id?: string;
+      readonly prompt?: string;
+      readonly scheduled_at?: string;
+    }
   | { readonly ok: true; readonly id: string; readonly deleted: false; readonly code: 'schedule_not_found' }
 >;
 
@@ -156,6 +164,7 @@ export type UserSchedulePauseResult = UserScheduleResult<{
   readonly schedule_id: string;
   readonly remaining_seconds: number;
   readonly scheduled_at: string;
+  readonly prompt?: string;
 }>;
 
 /** `user_schedule_resume` 成功响应：新 scheduleId + 原 uid。 */
@@ -164,6 +173,7 @@ export type UserScheduleResumeResult = UserScheduleResult<{
   readonly uid: string;
   readonly schedule_id: string;
   readonly remaining_seconds: number;
+  readonly prompt?: string;
 }>;
 
 /**
@@ -406,7 +416,8 @@ export async function userScheduleDelete(
       const folded = foldResult.state.folded;
       // 1) 活动任务：uid → scheduleId
       const activeId = resolveActiveScheduleId(sessionId, id);
-      if (folded.active.some((record) => record.id === activeId)) {
+      const activeRecord = folded.active.find((record) => record.id === activeId);
+      if (activeRecord !== undefined) {
         try {
           agent.session.append('schedule/change', {
             version: 1,
@@ -418,7 +429,14 @@ export async function userScheduleDelete(
         }
         if (!(await flushSession(ctx, agent.session))) return persistenceError(text);
         removeOwnership(sessionId, activeId);
-        return { ok: true, id, deleted: true };
+        return {
+          ok: true,
+          id,
+          deleted: true,
+          schedule_id: activeRecord.id,
+          prompt: activeRecord.prompt,
+          scheduled_at: activeRecord.scheduledAt,
+        };
       }
       // 2) 暂停项：wire id 即 uid，只清 sidecar。
       //
@@ -433,7 +451,7 @@ export async function userScheduleDelete(
       const paused = getPaused(sessionId, id);
       if (paused !== undefined) {
         removePaused(sessionId, id);
-        return { ok: true, id, deleted: true };
+        return { ok: true, id, deleted: true, schedule_id: id, prompt: paused.prompt };
       }
       return { ok: true, id, deleted: false, code: 'schedule_not_found' };
     });
@@ -773,6 +791,7 @@ export async function userSchedulePause(
         schedule_id: scheduleId,
         remaining_seconds: remainingSeconds,
         scheduled_at: existing.scheduledAt,
+        prompt: existing.prompt,
       };
     });
   });
@@ -858,6 +877,7 @@ export async function userScheduleResume(
         uid,
         schedule_id: record.id,
         remaining_seconds: Math.max(1, paused.remainingSeconds),
+        prompt: paused.prompt,
       };
     });
   });

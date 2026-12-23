@@ -499,10 +499,31 @@ sessionController`），插件整体消失，`/later` 与 `/schedule` 全体不�
 最长提醒时长（§1c 代价 1 就此关闭）。`stat` 抛错或服务缺席（老代次）按「存在」处理：
 宁可多留一份文件，不误删。
 
-### 余下四件（未落地，防漂移）
+### 14c. dock change notice：用户改提醒时，模型收到一条 `[SCHEDULE CHANGE]`（2026-12，已落地）
 
-审计还找到：dock 编辑的 change notice（借 `[SCHEDULE CHANGE]` framing，让模型知道会话内
-编辑）、历法式重复（直接用上游 `resolveDaily/Weekly/CronOccurrence`，仅 0.3.x 代次）、
+`schedule/change` 是事件不是消息：进日志供投影与 fold 读，但模型的上下文由消息装配——
+用户在 dock 上改提醒（改内容 / 暂停 / 恢复 / 删除）、经面板或 `/schedule` `/later` 新建时，
+模型在提醒真正到点之前是瞎的。原生 Schedule 用 change notice 解同一道题，本插件借形状、
+反方向：原生的收件人是改动者**之外**的会话，这里的改动发生在**本会话内、模型回合外**，
+收件人就是本会话的模型。
+
+三条口径（实现见 `src/change-notice.ts`，取舍写在其模块头）：
+
+1. **动词五个**：`created` / `updated` / `deleted` 借原生；`paused` / `resumed` 从原生的
+   `updated` 里单拆——对模型来说「被暂停」与「被改期」是两件事。
+2. **字段换核**：原生任务有 `title`，这里的提醒是 `prompt`，故 `schedule_prompt_json`
+   必备；`scheduled_at_json` 已知时附上（暂停 / 恢复之后时刻变了，模型要靠它答
+   「什么时候会响」）。
+3. **投递**：`agent.inject` 优先——排给下一个 pre-step、**不唤醒 driver**：running turn
+   在步边界读到，idle 会话挂到下次唤醒为止，正是原生通知的语义；没有 `inject` 的代次
+   退 `followup`（`typeof` 探测，不查版本表），多付一轮唤醒换通知必达。agent 非 running
+   时补一次 flush，把通知落进日志。全程尽力而为：失败只 warn，不改写命令结果。
+
+模型工具通道（`user_schedule_*`）**不发**通知——改动者自己就是模型，发了是重复。
+
+### 余下三件（未落地，防漂移）
+
+审计还找到：历法式重复（直接用上游 `resolveDaily/Weekly/CronOccurrence`，仅 0.3.x 代次）、
 常量去重（`MAX_TITLE_LENGTH` / `MIN_EVERY_INTERVAL_SECONDS`），以及北极星——0.3.x 代次
 把用户提醒的投递委托给原生 store（`target: {kind:'session'}`），届时 runtime /
 expiry-sweeper 在那条线上退役。前两者是小 PR，北极星是 0.4 线题材。动它们之前先读本节，

@@ -42,6 +42,7 @@ DSH Web Client
         ├─ sidecar 先写：所有权 / 到期时刻 / （/later）附件  → <DSH_HOME>/plugin-state/later/<sessionId>.json
         ├─ schedule/change {create}   （dsh-schedule 可解码，互不干扰）→ 会话事件日志
         └─ flush 会话；失败则回滚 sidecar（避免两边漂移）
+        └─ 用户面通道另发一条 [SCHEDULE CHANGE] 通知（change-notice.ts；模型工具通道不发）
   → 到期：runtime fold 出记录 → schedule/change {dispatch} 记账
           → followup()（默认）或 steer()（插话）注入 → 送达确认只读会话日志
   → 无人打开会话时：expiry-sweeper 扫 sidecar 的 scheduledAt → 叫醒该会话 → 回到上面那条链路
@@ -85,6 +86,7 @@ dsh-later/
 │   │   ├── src/expiry-sweeper.ts                   # 宿主级到期扫描器：零 live 会话时叫醒会话
 │   │   ├── src/due.ts                              # 到期判定与时刻收窄的唯一口径，外加时长上下界
 │   │   ├── src/delivery.ts                         # 投递原语（followup / steer）与送达确认
+│   │   ├── src/change-notice.ts                   # 用户面改动 → 给模型的一条 [SCHEDULE CHANGE] 通知（借原生口径）
 │   │   ├── src/attachment-blocks.ts                # 附件块按内核能力原样透传或降级成文本
 │   │   ├── src/commands.ts                         # slash 命令通道：载荷归一、回执拼装、9 条命令定义
 │   │   ├── src/schedule-parser.ts                  # /schedule 与 /later 的落定、上界与多次展开（纯函数，不碰 I/O）
