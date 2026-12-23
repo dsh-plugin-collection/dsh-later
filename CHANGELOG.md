@@ -4,6 +4,8 @@
 
 ## 未发布
 
+- **fix** **dock 进度条外边距 `-2/0/+2`**：条上提 2px 吃进文本↔条的 gap（4→2）、条下补 2px（4→6）；行高 36 与官方轨道 8 都不动，是 #270「只增加下边距」约束下的定稿形态（`docs/ui/42` 的 F 档；上两版 A–E 的对照仍在该页）。
+
 - **chore** **登记 `0.3.0-rc.4` 内核代次，确认代码零适配**。内核 `latest` 与 `next` 双通道都已指向 `0.3.0-rc.4`；对已装树逐包 diff：8 枚 kernel-scoped 包、主包 `dsh` 与客户端内联面（primitives / theme / settings / renderer / conversation / locale）除 `package.json` 版本号外零文件差异，其余差异只有内嵌版本串/构建串；有实质变更的只有 `dsh-tool-bash` / `dsh-client-ui-tool`（bash 工具描述运行时可选化，回移 #10715）与 `dsh-cua-windows` 原生二进制，都不在本插件面上（上游 `dsh-v0.3.0-rc.3...dsh-v0.3.0-rc.4` 仅 4 个提交）。`0.3.0-rc.4` 入 `KERNEL_GENERATIONS`（继承末代 tuple 的 `ceiling: '0.4.0-0'`），`devDependencies` 11 枚 kernel-scoped 包升到 `0.3.0-rc.4`，`VERIFIED_ON['1.20.0']` 扩到 19 代；四面 **绿 1 / 红 0**、UI 真 GUI **通过 1 / 不通过 0**（badge=1、错误=0）、`npm test` 137 个文件 1276/1276、双 tsconfig 通过。README 支持矩阵同步为 19 代、`0.3.0-rc.4`。详见 `docs/verification.md`。
 
 ### English

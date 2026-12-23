@@ -201,7 +201,13 @@ const COMPONENTS = [
 '  background: var(--dsw-alias-bg-base);',
 '}',
 /* boss 血条（保留）：单根长管 + 等比分隔线（每段 1h）。 */
-'.ss-dock-bars { display: block; }',
+/* 条外边距 -2/0/+2（#42 的定稿形态，docs/ui/42 的 F 档）：把条往上提 2px 吃进
+   「文本↔条」的 gap（4→2），条下面补 2px（4→6）。行高 36 与轨道 8 都不动——
+   0 + 20 + 2 + 8 + 6 = 36，预算闭合。负上边距不会叠到文本上：gap 还剩 2px。 */
+'.ss-dock-bars {',
+'  display: block;',
+'  margin: -2px 0 2px;',
+'}',
 '.ss-dock-bar {',
 '  position: relative; height: 6px; border-radius: 999px; corner-shape: round; overflow: hidden;',
 '  background: var(--dsw-alias-interactive-bg-hover);',
