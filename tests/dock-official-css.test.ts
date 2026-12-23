@@ -203,8 +203,9 @@ test('行高与 lead 图标对齐官方：两行内容收竖直内边距到总�
   // 就是 40px+，叠在官方队列行下面会明显高一截。改成 2px：32 + 2*2 = 36。
   const row = ruleOf('.ss-dock-row');
   assert.equal(declOf(row.body, 'min-height'), '36px', '行高下限仍与官方 .row 同为 36px');
-  assert.equal(declOf(row.body, 'padding'), '2px 5px 2px 12px',
-    '两行内容下竖直内边距收为 2px，总高才回到 36px；横向 12/5 与官方 .row 不变');
+  assert.equal(declOf(row.body, 'padding'), '0 5px 4px 12px',
+    '竖直内边距上 0 / 下 4：进度条是行的最后一个孩子，下方 2px 呼吸位看着贴底边（#42），' +
+      '在 36px 预算内重新分配（0 + 32 + 4），行高与轨道高都不动；横向 12/5 与官方 .row 不变');
   assert.equal(declOf(row.body, 'gap'), '10px', '行内 gap 与官方 .row 同为 10px');
 
   // 行首 glyph：官方 .lead 里的 IconQueueOutlineRegular 默认 14px（artwork size:14），

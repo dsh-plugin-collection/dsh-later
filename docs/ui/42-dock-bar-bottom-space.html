@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>dsh-later · dock 进度条的底部呼吸位（三档对照）</title>
+<style>
+  /* 这一页只回答一个问题：dock 行里那根进度条「贴底边」要不要松、怎么松。
+     现状（A）= src/client/styles.ts 的 `.ss-dock-row`：竖直内边距 2px，
+     行高 36px 与宿主单行 `.row` 齐平（20 + 4 + 8 + 2×2）；条是 `.ss-dock-preview`
+     柱状布局的最后一个孩子，所以**永远在行底**——位置没变过，变的是呼吸位：
+       · 7fe24f8 之前下内边距 4px，之后 2px（为了让两行内容塞进 36px）；
+       · 0d9708a 起轨道换成官方同步档（8px、描边、bg-base），贴边感更明显。
+     三档：
+       A 现状        条 8px · 下内边距 2px · 行高 36px
+       B 恢复呼吸位  条 8px · 下内边距 4px · 行高 38px（与宿主行差 2px，见参照）
+       C 36px 内松绑 条 6px · 下内边距 4px · 行高 36px（轨道变细换呼吸位）
+     颜色照 token 拆成常量（页面在 app 外拿不到宿主 CSS），值与 docs/ui/40 相同；
+     真装进插件时一律换回 var(--dsw-alias-*)。 */
+
+  body[data-theme="light"] {
+    --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
+      'Hiragino Sans GB', 'Microsoft YaHei', 'Helvetica Neue', Arial, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+    --page: rgb(245,247,250);
+    --surface: rgb(250,251,253);
+    --layer2: rgb(255,255,255);
+    --layer1: rgb(255,255,255);
+    --label1: rgb(15,17,21);
+    --label2: rgb(97,102,107);
+    --label3: rgb(129,133,140);
+    --dimmed: rgb(21,21,23);
+    --bg-base: rgb(255,255,255);
+    --l1: rgba(0,0,0,.04);
+    --l2: rgba(0,0,0,.10);
+    --l3: rgba(0,0,0,.12);
+    --dock: color-mix(in srgb, rgb(252,253,254) 70%, rgb(245,247,250));
+    --brand: rgb(15,17,21);
+    --business: rgb(65,118,230);
+    --divider: rgba(15,17,21,.35);
+  }
+  body[data-theme="dark"] {
+    --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
+      'Hiragino Sans GB', 'Microsoft YaHei', 'Helvetica Neue', Arial, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+    --page: rgb(21,21,23);
+    --surface: rgb(38,39,43);
+    --layer2: rgb(44,44,46);
+    --layer1: rgb(35,35,36);
+    --label1: rgb(249,250,251);
+    --label2: rgb(207,211,214);
+    --label3: rgb(173,178,184);
+    --dimmed: rgb(235,238,242);
+    --bg-base: rgb(21,21,23);
+    --l1: rgba(255,255,255,.06);
+    --l2: rgba(255,255,255,.12);
+    --l3: rgba(255,255,255,.16);
+    --dock: color-mix(in srgb, rgb(48,49,54) 64%, rgb(21,21,23));
+    --brand: rgb(249,250,251);
+    --business: rgb(122,170,255);
+    --divider: rgba(249,250,251,.35);
+  }
+
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 26px 24px 60px; background: var(--page); color: var(--label1);
+    font: 14px/1.6 var(--font); -webkit-font-smoothing: antialiased; }
+  .page { max-width: 1060px; margin: 0 auto; }
+  h1 { font-size: 24px; line-height: 1.3; margin: 0 0 8px; letter-spacing: -.01em; }
+  .lede { color: var(--label2); margin: 0 0 16px; font-size: 13px; }
+  code { font: 12px/1.5 var(--mono); background: var(--layer2); border: .5px solid var(--l2);
+    border-radius: 4px; padding: 1px 5px; }
+
+  .ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 9px 12px;
+    margin: 0 0 20px; background: var(--layer2); border-radius: 12px;
+    box-shadow: 0 0 0 .5px var(--l3); }
+  .btn { height: 28px; padding: 0 11px; border: 0; border-radius: 10px; background: var(--layer1);
+    color: var(--label2); font: 500 12.5px/20px var(--font); cursor: pointer; }
+  body[data-theme="light"] .btn { box-shadow: inset 0 0 0 .5px var(--l3); }
+  .btn[aria-pressed="true"] { background: var(--business); color: #fff; box-shadow: none; }
+  .btn:focus-visible { outline: 2px solid var(--business); outline-offset: 1px; }
+  .hint { color: var(--label3); font-size: 12px; }
+
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+  @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+  .variant h3 { display: flex; align-items: baseline; gap: 8px; font-size: 13px; margin: 0 0 6px; }
+  .variant h3 .n { font: 500 11px/18px var(--mono); color: var(--label3);
+    border: .5px solid var(--l2); border-radius: 99px; padding: 0 7px; }
+  .variant h3 .rec { font-weight: 500; font-size: 11px; color: var(--business); }
+  .spec { margin: 8px 0 0; font: 11.5px/1.7 var(--mono); color: var(--label3); }
+
+  /* ================= dock 面与行（照 styles.ts 的几何） ================= */
+  .stage { background: var(--dock); border-radius: 14px; padding: 8px;
+    box-shadow: 0 0 0 .5px var(--l2); }
+  .row { display: flex; align-items: center; gap: 10px; width: 100%;
+    min-height: 36px; padding: 2px 5px 2px 12px; border-radius: 12px; }
+  .row.pad4 { min-height: 38px; padding-bottom: 4px; }
+  .row + .row { box-shadow: inset 0 1px 0 var(--l1); }
+  .clock { flex: none; width: 14px; height: 14px; color: var(--label3); }
+  .preview { flex: auto; min-width: 0; display: flex; flex-direction: column; gap: 4px;
+    font: 12.5px/1.4 var(--font); }
+  .line { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .t { flex: none; color: var(--label3); font-variant-numeric: tabular-nums; }
+  .cd { flex: none; color: var(--label3); font-variant-numeric: tabular-nums; }
+  .prompt { flex: 1; min-width: 0; color: var(--dimmed); white-space: nowrap; overflow: hidden;
+    text-overflow: ellipsis; }
+  .track { position: relative; height: 8px; border-radius: 8px; overflow: hidden;
+    border: .5px solid var(--l1); background: var(--bg-base); }
+  .track.thin { height: 6px; border-radius: 6px; }
+  .fill { position: relative; height: 100%; min-width: 10px; border-radius: inherit;
+    background: var(--brand); }
+
+  /* B 档的齐平参照：宿主单行 36px 与 38px 行叠在一起看台阶 */
+  .parity { margin-top: 10px; border-top: 1px dashed var(--l2); padding-top: 8px; }
+  .parity .cap { font: 11px/1.6 var(--mono); color: var(--label3); margin: 0 0 6px; }
+  .step { position: relative; }
+  .step .gapmark { position: absolute; right: -6px; top: 36px; width: 6px; height: 2px;
+    background: rgb(242,90,90); }
+  .note { margin: 14px 0 0; font-size: 12.5px; color: var(--label2); }
+  .note b { color: var(--label1); }
+</style>
+</head>
+<body data-theme="dark">
+<div class="page">
+  <h1>dock 进度条的底部呼吸位（三档对照）</h1>
+  <p class="lede">
+    条一直在行底（<code>.ss-dock-preview</code> 柱状布局的最后一个孩子），这不是新问题；
+    问题是它下面的呼吸位从 4px 被收到 2px（<code>7fe24f8</code>，为对齐宿主 36px 行高），
+    加上 <code>0d9708a</code> 把轨道换成 8px 官方档后更显眼。下面三档按同一行内容渲染，
+    量值标注在每档下面；行高、轨道高、下呼吸位都可以直接读。
+  </p>
+  <div class="ctl">
+    <button class="btn" id="theme" type="button">切到浅色</button>
+    <span class="hint">深色 = 你截图里的环境；浅色用于核对描边与轨道底色。</span>
+  </div>
+
+  <div class="grid">
+    <!-- ================= A 现状 ================= -->
+    <section class="variant">
+      <h3><span class="n">A</span>现状<span class="rec">（在跑的那档）</span></h3>
+      <div class="stage">
+        <div class="row">
+          <svg class="clock" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor"/><path d="M8 4v4.5L11 10" fill="none" stroke="currentColor" stroke-linecap="round"/></svg>
+          <div class="preview">
+            <div class="line"><span class="t">20:05</span><span class="cd">剩 03:00</span><span class="prompt">1</span></div>
+            <div class="track"><div class="fill" style="width:6%"></div></div>
+          </div>
+        </div>
+      </div>
+      <p class="spec">行高 36px · 轨道 8px · 下呼吸位 2px<br />= 20 + 4 + 8 + 2×2</p>
+    </section>
+
+    <!-- ================= B 恢复呼吸位 ================= -->
+    <section class="variant">
+      <h3><span class="n">B</span>恢复 4px 呼吸位</h3>
+      <div class="stage">
+        <div class="row pad4">
+          <svg class="clock" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor"/><path d="M8 4v4.5L11 10" fill="none" stroke="currentColor" stroke-linecap="round"/></svg>
+          <div class="preview">
+            <div class="line"><span class="t">20:05</span><span class="cd">剩 03:00</span><span class="prompt">1</span></div>
+            <div class="track"><div class="fill" style="width:6%"></div></div>
+          </div>
+        </div>
+        <div class="parity step">
+          <p class="cap">↑ 38px 行 vs 宿主单行 36px：叠放时差 2px（红标）</p>
+          <div class="row" style="min-height:36px">
+            <svg class="clock" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor"/><path d="M8 4v4.5L11 10" fill="none" stroke="currentColor" stroke-linecap="round"/></svg>
+            <div class="preview"><div class="line"><span class="t" style="opacity:.55">宿主 QueueDock 单行</span></div></div>
+          </div>
+          <span class="gapmark"></span>
+        </div>
+      </div>
+      <p class="spec">行高 38px · 轨道 8px · 下呼吸位 4px<br />代价：与宿主行差 2px</p>
+    </section>
+
+    <!-- ================= C 36px 内松绑 ================= -->
+    <section class="variant">
+      <h3><span class="n">C</span>36px 内松绑<span class="rec">（条变细换呼吸位）</span></h3>
+      <div class="stage">
+        <div class="row pad4">
+          <svg class="clock" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor"/><path d="M8 4v4.5L11 10" fill="none" stroke="currentColor" stroke-linecap="round"/></svg>
+          <div class="preview">
+            <div class="line"><span class="t">20:05</span><span class="cd">剩 03:00</span><span class="prompt">1</span></div>
+            <div class="track thin"><div class="fill" style="width:6%"></div></div>
+          </div>
+        </div>
+      </div>
+      <p class="spec">行高 36px · 轨道 6px · 下呼吸位 4px<br />= 20 + 4 + 6 + 2 + 4；齐平不破</p>
+    </section>
+  </div>
+
+  <p class="note">
+    <b>怎么选</b>：在意与宿主原生队列行的逐像素齐平就留 A 或选 C（C 不破坏齐平，只把轨道从 8px 收到 6px，
+    呼吸位回到 4px）；不在意 2px 台阶就选 B。三档都不动「条在行底」这个结构——那是 dock 行的既有语义。
+  </p>
+
+  <h1 style="font-size:18px;margin:34px 0 8px">「只增加下边距」的两档：行高 36 与轨道 8 都不动</h1>
+  <p class="lede">
+    约束改成「行 36px、轨道 8px 都不动，只让条下面多 2px」之后，这 2px 必须从行内别处偷：
+    行内竖直方向只有三块预算——上内边距(2)、文本↔条的 gap(4)、下内边距(2)。
+    下面两档是两种偷法：D 从上内边距偷（条与文本的 4px 分组关系保持原样），E 从 gap 偷（文本位置原样）。
+  </p>
+  <div class="grid">
+    <!-- ================= D 偷上内边距 ================= -->
+    <section class="variant">
+      <h3><span class="n">D</span>上内边距 2→0<span class="rec">（推荐）</span></h3>
+      <div class="stage">
+        <div class="row" style="padding:0 5px 4px 12px">
+          <svg class="clock" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor"/><path d="M8 4v4.5L11 10" fill="none" stroke="currentColor" stroke-linecap="round"/></svg>
+          <div class="preview">
+            <div class="line"><span class="t">20:05</span><span class="cd">剩 03:00</span><span class="prompt">1</span></div>
+            <div class="track"><div class="fill" style="width:6%"></div></div>
+          </div>
+        </div>
+        <div class="parity">
+          <div class="row" style="padding:0 5px 4px 12px">
+            <svg class="clock" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor"/><path d="M8 4v4.5L11 10" fill="none" stroke="currentColor" stroke-linecap="round"/></svg>
+            <div class="preview">
+              <div class="line"><span class="t">20:05</span><span class="cd">剩 03:00</span><span class="prompt">1</span></div>
+              <div class="track"><div class="fill" style="width:6%"></div></div>
+            </div>
+          </div>
+          <p class="cap">↑ 两行叠放：条与下一行文本之间 4px，文本与上一行分隔线 0px</p>
+        </div>
+      </div>
+      <p class="spec">行高 36px · 轨道 8px · 下呼吸位 4px<br />= 0 + 20 + 4 + 8 + 4；代价：文本贴上分隔线</p>
+    </section>
+
+    <!-- ================= E 偷 gap ================= -->
+    <section class="variant">
+      <h3><span class="n">E</span>文本↔条 gap 4→2</h3>
+      <div class="stage">
+        <div class="row" style="padding:2px 5px 4px 12px">
+          <svg class="clock" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor"/><path d="M8 4v4.5L11 10" fill="none" stroke="currentColor" stroke-linecap="round"/></svg>
+          <div class="preview" style="gap:2px">
+            <div class="line"><span class="t">20:05</span><span class="cd">剩 03:00</span><span class="prompt">1</span></div>
+            <div class="track"><div class="fill" style="width:6%"></div></div>
+          </div>
+        </div>
+        <div class="parity">
+          <div class="row" style="padding:2px 5px 4px 12px">
+            <svg class="clock" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor"/><path d="M8 4v4.5L11 10" fill="none" stroke="currentColor" stroke-linecap="round"/></svg>
+            <div class="preview" style="gap:2px">
+              <div class="line"><span class="t">20:05</span><span class="cd">剩 03:00</span><span class="prompt">1</span></div>
+              <div class="track"><div class="fill" style="width:6%"></div></div>
+            </div>
+          </div>
+          <p class="cap">↑ 两行叠放：文本位置不变，条离文本更近、离行底更远</p>
+        </div>
+      </div>
+      <p class="spec">行高 36px · 轨道 8px · 下呼吸位 4px<br />= 2 + 20 + 2 + 8 + 4；代价：文本与条挤在一起</p>
+    </section>
+  </div>
+</div>
+<script>
+  const btn = document.getElementById('theme');
+  const apply = (theme) => {
+    document.body.dataset.theme = theme;
+    btn.textContent = theme === 'dark' ? '切到浅色' : '切到深色';
+  };
+  btn.addEventListener('click', () => apply(document.body.dataset.theme === 'dark' ? 'light' : 'dark'));
+  apply(document.body.dataset.theme);
+</script>
+</body>
+</html>
