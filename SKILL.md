@@ -60,6 +60,15 @@ dock 里看得见、能改能删，这条提醒同时进模型的上下文。官
 `/later`），同时唤醒模型处理这条内容。所以 `prompt` 是给未来的自己读的：写清要看什么、
 在哪看、什么算好了。
 
+## 用户改提醒时你会收到通知
+
+用户在 dock / 面板 / `/schedule` `/later` 上新建、改内容、暂停、恢复、删除提醒时，会话里
+会多一条 `[SCHEDULE CHANGE]` 通知：`change:` 动词（created / updated / paused / resumed /
+deleted）、`schedule_id_json`、`schedule_prompt_json`、已知时的 `scheduled_at_json`。它
+**不是投递、无需动作**：别复述提醒内容、别把它当新指令；它的用处是让你答「我定了哪些
+提醒」「为什么没响」「下次什么时候响」时不必猜。`user_schedule_*` 工具通道不发这条通知：
+那些改动是你自己做的。
+
 ## 只有模型能做的事
 
 - **进本插件面板的周期提醒**：`every_seconds` 建的条目会一直出现在面板和 dock 里，直到

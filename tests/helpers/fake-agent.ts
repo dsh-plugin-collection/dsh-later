@@ -48,6 +48,11 @@ export interface FakeAgentOptions {
   id?: string;
   session?: FakeSession;
   /**
+   * 是否带 `inject`（缺省带）。设 `false` 模拟没有 `agent.inject` 的老代次——
+   * change notice 的投递探测（`typeof agent.inject === 'function'`）据此走兜底分支。
+   */
+  injectSupport?: boolean;
+  /**
    * `followup`/`steer` 是否把 `user/message` 回写进会话。
    *
    * `later-attachments` 走的是「送达确认」路径（{@link FakeSession.append} 写进去的
@@ -136,6 +141,8 @@ export class FakeAgent {
   readonly messages: FakeMessage[];
   /** steer 入参台账（`steers` 是同一数组的历史别名）。 */
   readonly steered: FakeMessage[];
+  /** `inject` 入参台账（change notice 走这条）。 */
+  readonly injected: FakeMessage[];
   /** `messages` 的别名：`delivery` / `11b` 等历史文件按这个名字断言。 */
   readonly followups: FakeMessage[];
   /** `steered` 的别名：同上。 */
@@ -167,8 +174,11 @@ export class FakeAgent {
       options.ctx ?? (options.hostCtx ? makeHostAgentCtx(options.toolSink) : {});
     this.messages = [];
     this.steered = [];
+    this.injected = [];
     this.followups = this.messages;
     this.steers = this.steered;
+    // 实例属性遮蔽原型方法：老代次的 agent 身上没有 `inject`，兜底分支才量得到。
+    if (options.injectSupport === false) (this as { inject?: unknown }).inject = undefined;
   }
 
   /** 把消息回写成会话里的 `user/message`（仅供送达确认路径）。 */
@@ -204,6 +214,13 @@ export class FakeAgent {
 
   steer(message: FakeMessage): void {
     this.steered.push(message);
+    if (this.spliceIntoSession) this.#splice(message);
+    else if (this.echoIntoSession) this.#echo(message);
+  }
+
+  /** 内核投递原语：排给下一个 pre-step 的上下文（change notice），不唤醒 driver。 */
+  inject(message: FakeMessage): void {
+    this.injected.push(message);
     if (this.spliceIntoSession) this.#splice(message);
     else if (this.echoIntoSession) this.#echo(message);
   }
