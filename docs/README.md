@@ -44,7 +44,7 @@ CHANGELOG 与契约按编号引用它们（如 `docs/ui/38`、`docs/ui/41`）。
 - **时钟与状态图标**：[19 双版本](./ui/19-status-icons-dual-version.html) · [20 新旧对比](./ui/20-clock-icon-redesign.html) · [21 官方风格重设计](./ui/21-clock-icon-official-redesign.html) · [22 三态](./ui/22-clock-icon-three-states.html) · [23 三态还原动画](./ui/23-clock-icon-three-states-final.html) · [24 双版本预览](./ui/24-clock-icon-both-versions-preview.html) · [41 侧栏时钟官方重制](./ui/41-sidebar-clock-official-redesign.html)
 - **面板与延迟输入**：[25 改版对照](./ui/25-sched-panel-redesign.html) · [26 四条路线](./ui/26-sched-panel-alternatives.html) · [30 优化方案](./ui/30-sched-panel-optimize.html) · [31 延迟四种入口](./ui/31-delay-input.html) · [32 拖拽时间轴](./ui/32-drag-timeline.html) · [33 官方皮肤四方案](./ui/33-official-skin.html) · [34 拖拽官方皮肤](./ui/34-drag-official.html) · [35 窄面板翻页](./ui/35-narrow-paged.html) · [36 滑杆粗细](./ui/36-rail-thickness.html)
 - **/later 气泡、原生选项与 README 排版**：[27 气泡定时标记](./ui/27-later-bubble-clock.html) · [28 实现定稿](./ui/28-later-bubble-marker-implemented.html) · [29 原生样式选项](./ui/29-later-native-options.html) · [37 README 显著性](./ui/37-readme-later-prominence.html)
-- **设置卡与进度条**：[38 外观折叠分段](./ui/38-settings-section-grouping.html) · [39 进度条对齐](./ui/39-progress-bar-alignment.html) · [40 dock 进度条官方同步](./ui/40-dock-bar-official-sync.html)
+- **设置卡与进度条**：[38 外观折叠分段](./ui/38-settings-section-grouping.html) · [39 进度条对齐](./ui/39-progress-bar-alignment.html) · [40 dock 进度条官方同步](./ui/40-dock-bar-official-sync.html) · [42 进度条底部呼吸位](./ui/42-dock-bar-bottom-space.html)
 
 ## 设计阶段的存档（2026-09 定稿，实现已完成）
 
