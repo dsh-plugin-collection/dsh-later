@@ -572,8 +572,12 @@ let changeItems = items(sectionLines).filter((t) => /^-\s/.test(t));
 // （否则英文半会被当成条目压成 shortLine，然后挂进 `## other` 底下 —— 实测过）
 for (const side of [thanks, english]) {
   if (!side) continue;
+  // 指纹长度：18 字符太短 —— later 1.21.0 的中文条
+  // `- **fix** **`30分鐘後`…` 与英文条 `- **fix** **`30分鐘後`…` 前 18 字符
+  // 逐字相同，中文那条被当成「英文半里的条目」剔掉，正文少一条。
+  // 60 字符足够区分（同前缀 60 字符的中英两条在实际数据里没出现过）。
   changeItems = changeItems.filter(
-    (t) => !side.split('\n').some((l) => l.trim() && l.trim().startsWith(t.trim().slice(0, 18))),
+    (t) => !side.split('\n').some((l) => l.trim() && l.trim().startsWith(t.trim().slice(0, 60))),
   );
 }
 
