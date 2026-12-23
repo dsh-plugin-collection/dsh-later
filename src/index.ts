@@ -46,7 +46,7 @@ import { DEFAULT_SMART_WINDOW } from './smart-window.js';
 import { checkKernelIdentityAtStartup } from './kernel-identity.js';
 import { createRuntimeRegistry } from './runtime-registry.js';
 import { createExpirySweeper, resolveScheduledAtFromLog } from './expiry-sweeper.js';
-import { allOwnership, getOwnership, listOwnershipSnapshots } from './ownership-store.js';
+import { allOwnership, discardSidecar, getOwnership, listOwnershipSnapshots } from './ownership-store.js';
 import type { OwnedEntry } from './ownership-store.js';
 import { isDueIndex } from './due.js';
 import { isRootAgent, liveRootAgents, readDelegationDepth, readOwnEvents } from './upstream-compat.js';
@@ -628,7 +628,7 @@ function watchSessionLifecycle(ctx: Context, watch: UserWatch): () => void {
 /**
  * 判断一个会话是否**允许**被宿主级扫描器冷唤醒（决策 D3 的拒绝面）。
  *
- * 三条拒绝理由，每条都有实证/上下文：
+ * 四条拒绝理由，每条都有实证/上下文：
  *  1. **被委托子会话**（`delegationDepth > 0`）：上游对子会话的 reminder 投递一律拒绝
  *     （`session/agent-busy`，见 schedule 的 `reminderTargetRefusal`）。它的提醒本就不该由
  *     本插件投递；拉起来只会白跑一轮 turn 再失败。
@@ -636,7 +636,10 @@ function watchSessionLifecycle(ctx: Context, watch: UserWatch): () => void {
  *     这里看到的是「此刻没有对应 agent」，属于正常现象，不算拒绝。
  *     （0.2.2-rc.1 及更早由 `ctx.agents.roots()` 回答，rc.2 起宿主删了该方法，改由
  *     `isRootAgent` 的深度判据回答——见 upstream-compat。）
- *  3. **用户刚动过**（{@link COLD_WAKE_QUIET_MS} 内）：给"我刚关掉，你别又打开"留出静默期。
+ *  3. **已归档**（{@link isArchivedSession}）：借原生 Schedule 的归档闸——投递拒绝归档
+ *     中的目标会话，解档后才重新拾起。与第 4 条一样是**软**闸：被挡下的到期条目留痕为
+ *     `undelivered(archived)`，不丢。
+ *  4. **用户刚动过**（{@link COLD_WAKE_QUIET_MS} 内）：给"我刚关掉，你别又打开"留出静默期。
  *     注意这是**优先级最低**的一条：前两条（子会话 / 非 root）是「叫醒了也投不出去」，
  *     这一条只是「现在别打开」，但被它挡下的到期任务**必须留痕**——留痕落在扫描器侧：
  *     `refuseReason`（接线见 `expiry-sweeper` 的 `wakeable` 旁路）→ `noteRefused` →
@@ -648,6 +651,7 @@ function watchSessionLifecycle(ctx: Context, watch: UserWatch): () => void {
  */
 export function canWakeColdSession(ctx: Context, sessionId: string, watch?: UserWatch): boolean {
   if (coldWakeRefusal(ctx, sessionId) !== undefined) return false;
+  if (isArchivedSession(ctx, sessionId)) return false;
   return !isQuiet(sessionId, watch);
 }
 
@@ -671,6 +675,31 @@ export function coldWakeRefusal(ctx: Context, sessionId: string): 'subagent' | '
   // 两个拒绝理由对用户/诊断是不同的事实（子会话 vs 非顶层），不能压成一个。
   if (readDelegationDepth(live) > 0) return 'subagent';
   return isRootAgent(ctx.agents, live as Agent) ? undefined : 'not-root';
+}
+
+/**
+ * 这个会话是否处于**归档**态（内核 `workspaceRegistry` 的口径）。
+ *
+ * 借的是原生 Schedule 的归档策略：投递拒绝归档中的目标会话（`archiveAdmission()` 与
+ * runtime 的 archived 闸），任务要等会话解档才被重新拾起。扫描器在这里同口径处理——
+ * 归档会话不被冷唤醒；到期条目记 `undelivered(archived)`（留痕、不丢、下轮重试）。
+ * 与静默期一样是**软**闸：解档之后照常投递，不同于「子会话 / 非 root」那种硬拒绝。
+ *
+ * 退化面：`workspaceRegistry` 服务缺席（老代次、或不挂它的 profile）时恒 false——
+ * 那一档要么没有归档态、要么不在本面露出，行为退回到借用之前的「照旧唤醒」。
+ * @param ctx - 宿主上下文。
+ * @param sessionId - 候选会话。
+ */
+export function isArchivedSession(ctx: Context, sessionId: string): boolean {
+  try {
+    const registry = ctx.get('workspaceRegistry') as
+      | { readonly archivedSessionIds?: readonly string[] }
+      | undefined;
+    const ids = registry?.archivedSessionIds;
+    return ids !== undefined && ids.includes(sessionId);
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -802,6 +831,29 @@ async function wakeColdSession(
   registry: { mount(agent: Agent): unknown; drive(agent: Agent): boolean },
   watch?: UserWatch,
 ): Promise<void> {
+  /**
+   * 会话已删：顺手清掉 sidecar（借原生 Schedule 对「目标消失」的批删口径——
+   * `deleteInactive()` / `archiveAdmission()`）。不查这一道的话，已删会话的 sidecar
+   * 每轮扫描都进快照、两条唤醒路径都落空，烧完退避梯子后还刷一条假的「停止自动唤醒」告警；
+   * 清掉之后 `pruneUnseen` 连退避状态一起收走，这个会话才算真正退场。
+   *
+   * `stat` 是内核自己的存在性判据（header-only、不激活、不重放历史——原生 Schedule
+   * 校验会话目标用的同一手）。服务缺席（老代次）或 stat 抛错都按「存在」处理：
+   * 宁可多留一份文件，不误删。
+   */
+  const persistence = ctx.get('sessionPersistence') as { stat?(id: string): Promise<unknown> } | undefined;
+  if (typeof persistence?.stat === 'function') {
+    try {
+      if ((await persistence.stat(sessionId)) === undefined) {
+        if (discardSidecar(sessionId)) {
+          ctx.logger.warn(`later: 会话 ${sessionId} 已不存在，清掉了它的提醒 sidecar。`);
+        }
+        return;
+      }
+    } catch {
+      /* stat 失败 ⇒ 当作存在，不清理 */
+    }
+  }
   let agent: Agent | undefined;
   /**
    * 本次唤醒拿到的**能力型句柄**（issue #140）。只有路径二会给句柄；路径一交回的是控制器
@@ -1383,31 +1435,32 @@ export function apply(ctx: Context, config?: { maxSchedules?: number }): void {
           return coldWakeRefusal(ctx, snapshot.sessionId) === undefined;
         }),
       /**
-       * 能不能唤醒。静默期是**软**拒绝：返回 false，但原因随 `quiet-window` 旁路给扫描器，
-       * 让它在同一轮里把这几条记成 `undelivered`（留痕、下一轮再试），而不是无声滤掉。
-       */
-      /**
-       * 能不能唤醒。
+       * 能不能唤醒。两道**软**闸，被挡下的条目一律经 `refuseReason` 旁路留痕
+       * （`undelivered`，下一轮再试），而不是无声滤掉：
        *
-       * 静默期是**软**拒绝，而且只拦两种情况：
-       *  1. 扫描器**自己猜**着要打开一个用户刚关过的会话；
-       *  2. 该会话的到期条目**还没到点**（那当然不该现在叫醒）。
-       *
-       * 一旦 sidecar 里确实有一条**已过期**的条目，静默期就让路。理由：静默期的本意是
-       * 「别在用户刚关掉时主动去打开」，不是「到期任务可以不发」。runtime 那里拿不到这个
-       * 信号——真宿主里 `agent.dispose()` 之后会话日志已经被内核封口，`foldUserState` 折出
-       * 来的 `active` 是 0（实测），所以"到期"这件事只能由 sidecar 这个断点索引来回答。
-       * 被它挡下的条目一律记 `undelivered(quiet-window)`，绝不无声滤掉。
+       *  1. **归档**（{@link isArchivedSession}）：借原生 Schedule 的归档闸——投递拒绝
+       *     归档中的目标会话。到期与否都挡（原生口径：归档连 run 都拒），解档后由兜底
+       *     tick / 用户改动重新拾起。记 `undelivered(archived)`。
+       *  2. **静默期**：只拦两种情况——
+       *     a. 扫描器**自己猜**着要打开一个用户刚关过的会话；
+       *     b. 该会话的到期条目**还没到点**（那当然不该现在叫醒）。
+       *     一旦 sidecar 里确实有一条**已过期**的条目，静默期就让路。理由：静默期的本意是
+       *     「别在用户刚关掉时主动去打开」，不是「到期任务可以不发」。runtime 那里拿不到这个
+       *     信号——真宿主里 `agent.dispose()` 之后会话日志已经被内核封口，`foldUserState` 折出
+       *     来的 `active` 是 0（实测），所以"到期"这件事只能由 sidecar 这个断点索引来回答。
+       *     记 `undelivered(quiet-window)`。
        */
       wakeable: (sessionId, entries) =>
         coldWakeRefusal(ctx, sessionId) === undefined &&
+        !isArchivedSession(ctx, sessionId) &&
         (!isQuiet(sessionId, userWatch) || hasOverdueEntry(sessionId, entries)),
-      refuseReason: (sessionId, entries) =>
-        coldWakeRefusal(ctx, sessionId) === undefined &&
-        isQuiet(sessionId, userWatch) &&
-        !hasOverdueEntry(sessionId, entries)
+      refuseReason: (sessionId, entries) => {
+        if (coldWakeRefusal(ctx, sessionId) !== undefined) return undefined;
+        if (isArchivedSession(ctx, sessionId)) return 'archived';
+        return isQuiet(sessionId, userWatch) && !hasOverdueEntry(sessionId, entries)
           ? 'quiet-window'
-          : undefined,
+          : undefined;
+      },
       /**
        * 叫醒一个会话。两条路径都**不写进顶层 inject**：`sessionController` 只由
        * `dsh-web-app` 挂载，写进顶层 inject 会让整条 fiber 永久 pending

@@ -57,8 +57,10 @@ PRD 想在 `schedule/change` 荷载里加 `source: 'user-tool'` 区分创建来�
   fold（读兼容）。投影 state 新增 `sessionId`，`stateVersion` 2 → 3。
 
 **代价与边界**：
-1. 会话删除后 sidecar 文件残留（每会话 ≤100 条、每条 ~100B，可忽略；后续可在
-   会话清理钩子里顺手删除）。
+1. ~~会话删除后 sidecar 文件残留~~ **已解决（2026-12，§14）**：扫描器的唤醒路径先问
+   `sessionPersistence.stat`，查无此会话就顺手批删它的 sidecar（借原生 Schedule 对
+   「目标消失」的口径）。边界：只挂未来条目 / 全暂停的会话要等条目到期才会被清——
+   上界是最长提醒时长，不是永久残留。
 2. 跨进程写同一 sidecar 采用 last-writer-wins（用户工具操作按 agent 串行，
    实际无并发写）。
 3. 旧版伴生事件的注册（§1b）保留：读兼容旧日志；插件本身不再产生新伴生事件。
@@ -460,3 +462,48 @@ sessionController`），插件整体消失，`/later` 与 `/schedule` 全体不�
 
 时段词（`早上/上午/下午/晚上`）住在 `ZH_GRAMMAR`：与汉字时刻同侧、任何语言下都认；
 与 24 小时制冲突（`下午15点`）报「数值无效」而不猜。
+
+## 14. 借原生 Schedule 的两条投递政策：归档闸与目标消失批删（2026-12）
+
+背景：内核原生 Schedule（0.3.x）成熟后做了一次「自建件 vs 原生能力面」的逐项对照，
+找到六处可借用。先落地的两处都是**政策借用**——借口径，不借实现：
+
+### 14a. 归档闸：归档中的会话不被冷唤醒
+
+原生口径：投递拒绝归档中的目标会话（连 `run` 都拒），任务等会话解档才被重新拾起。
+扫描器同口径：`isArchivedSession()` 读 `workspaceRegistry.archivedSessionIds`，归档会话
+被 `wakeable` 挡下；到期条目记 `undelivered(archived)`（留痕、不丢、250ms 宽限后重试），
+解档后由兜底 tick / 用户改动重新拾起，无需任何用户动作。
+
+为什么是**软**闸而不是硬闸：硬拒绝（子会话 / 非 root）是「叫醒了也投不出去」，在枚举层
+摘掉；归档是「现在别打开」，与静默期同类——在枚举层摘掉就等于静默丢任务。留痕与重试
+路径因此与静默期共用（`refuseReason` → `noteRefused`）。
+
+为什么到期条目**不让路**（与静默期的差别）：静默期给到期条目让路，是因为「到期任务可以不
+发」是它的盲区；归档是会话的显式状态，原生口径到期也拒投，这里对齐。
+
+退化面：`workspaceRegistry` 服务缺席（老代次、不挂它的 profile）时恒 false——行为退回
+借用之前的「照旧唤醒」。`canWakeColdSession` 同步收下这一闸（第四条拒绝理由）。
+
+### 14b. 目标消失批删：已删会话顺手清 sidecar
+
+原生口径：目标消失的任务随域批删（`deleteInactive()` / `archiveAdmission()`）。本插件的
+唤醒路径同口径：`wakeColdSession` 先问 `sessionPersistence.stat`（header-only、不激活、
+不重放历史——原生校验会话目标的同一手），查无此会话就 `discardSidecar()` 删掉文件与缓存。
+
+修掉的不仅是残留文件：没有这道检查时，已删会话的 sidecar 每轮扫描都进快照、两条唤醒路径
+都落空、烧完退避梯子再刷一条假的「停止自动唤醒」告警；清掉之后 `pruneUnseen` 连退避状态
+一起收走，会话才算真正退场。
+
+边界：只挂未来条目 / 全暂停的会话走不到唤醒路径，sidecar 要等条目到期才被清——上界是
+最长提醒时长（§1c 代价 1 就此关闭）。`stat` 抛错或服务缺席（老代次）按「存在」处理：
+宁可多留一份文件，不误删。
+
+### 余下四件（未落地，防漂移）
+
+审计还找到：dock 编辑的 change notice（借 `[SCHEDULE CHANGE]` framing，让模型知道会话内
+编辑）、历法式重复（直接用上游 `resolveDaily/Weekly/CronOccurrence`，仅 0.3.x 代次）、
+常量去重（`MAX_TITLE_LENGTH` / `MIN_EVERY_INTERVAL_SECONDS`），以及北极星——0.3.x 代次
+把用户提醒的投递委托给原生 store（`target: {kind:'session'}`），届时 runtime /
+expiry-sweeper 在那条线上退役。前两者是小 PR，北极星是 0.4 线题材。动它们之前先读本节，
+别重新审计一遍。

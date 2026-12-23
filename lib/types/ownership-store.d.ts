@@ -35,6 +35,7 @@ export interface SidecarSnapshot {
     readonly entries: Readonly<Record<string, OwnedEntry>>;
 }
 export declare function listOwnershipSnapshots(warn?: (message: string) => void): readonly SidecarSnapshot[];
+export declare function discardSidecar(sessionId: string): boolean;
 export declare function removeOwnership(sessionId: string, id: string): void;
 export declare function mirrorDueIndex(sessionId: string, targets: ReadonlyMap<string, number | undefined>): number;
 export declare function findScheduleIdByUid(sessionId: string, uid: string): string | undefined;

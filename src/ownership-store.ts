@@ -563,6 +563,33 @@ export function listOwnershipSnapshots(warn?: (message: string) => void): readon
   return snapshots;
 }
 
+/**
+ * 删掉一个会话的整份 sidecar（文件 + 进程内缓存）。
+ *
+ * 唯一调用方是扫描器的唤醒路径：`sessionPersistence.stat` 查无此会话（日志已不在），
+ * sidecar 就是它留下的最后一件东西。借的是原生 Schedule 对「目标消失」的处理口径
+ * （`deleteInactive()` / `archiveAdmission()`：任务随目标会话一起批删），不给一个
+ * 再也不会被读到的文件留位置。
+ *
+ * 幂等：文件不存在返回 false。删除失败（权限等）保持原状——宁可多留一份，不虚报成功。
+ * @param sessionId - 会话 id。
+ * @returns 本次是否真的删掉了文件。
+ */
+export function discardSidecar(sessionId: string): boolean {
+  if (typeof sessionId !== 'string' || sessionId.length === 0) return false;
+  // 与 mirrorDueIndex 的空文件自删同口径：先摘缓存再 unlink，不拨 sidecarGeneration
+  // （文件马上要没了，那一代没有任何读者受益）。
+  cache.delete(sessionId);
+  const file = fileOf(sessionId);
+  if (!existsSync(file)) return false;
+  try {
+    unlinkSync(file);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** 撤销一条所有权；幂等（不存在时无操作）。 */
 export function removeOwnership(sessionId: string, id: string): void {
   if (typeof sessionId !== 'string' || sessionId.length === 0 || typeof id !== 'string' || id.length === 0) return;

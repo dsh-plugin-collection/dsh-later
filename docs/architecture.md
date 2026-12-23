@@ -55,7 +55,7 @@ dsh-schedule 的 runtime 只在三类时机重驱：agent 创建、**其自身�
 - 用户 create/delete 成功后 `requestDrive()`；agent 转 idle 也自愈重驱。
 - 复用 dsh-schedule 导出的领域函数（fold / `resolveEveryOccurrence` / `render*Framing`）与 `agent.followup()`，按同款「fold → 注入 → append dispatch → flush」语义派发。
 - **去重**：与 dsh-schedule 共用**同一份持久化日志**，`fold → append dispatch` 在同一 JS 线程内同步完成，先到者写入后另一方 fold 即见已派发 → 不会双触发（一次性与固定间隔均成立；E2E 与集成测试已验证）。
-- 会话从没被拉起（冷启动、agent 已 dispose）时上面这条链没有执行者：`expiry-sweeper.ts` 按 sidecar 里的 `scheduledAt` 判断到期并用 `runtimeRegistry.mount` + `requestDrive()` 叫醒会话，之后走的仍是同一条链路（见 design-decisions.md D1/D2）。
+- 会话从没被拉起（冷启动、agent 已 dispose）时上面这条链没有执行者：`expiry-sweeper.ts` 按 sidecar 里的 `scheduledAt` 判断到期并用 `runtimeRegistry.mount` + `requestDrive()` 叫醒会话，之后走的仍是同一条链路（见 design-decisions.md D1/D2）。唤醒面另借原生 Schedule 的两条政策：**归档会话不唤醒**（记 `undelivered(archived)`，解档后补投）、**已删会话的 sidecar 顺手批删**（`sessionPersistence.stat` 查无即清，见 design-decisions.md §14）。
 
 ## 目录结构
 
