@@ -134,6 +134,8 @@ const PKG = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { na
 const NAME = PKG.name;
 const KERNEL_ROOT = resolve(opt('kernel-root', join(homedir(), 'dsh-versions')));
 const HOLD = Number(opt('hold', '12'));
+/** `[SCHEDULE CHANGE]` 通知的标记：带它的是改动通知，不是提醒投递。 */
+const CHANGE_NOTICE = '[SCHEDULE CHANGE]';
 const OUT_DIR = resolve(opt('out', join(ROOT, '.verify')));
 const given = (opt('versions', '') || '').split(',').map((x: string) => x.trim()).filter(Boolean);
 const VERSIONS: string[] = given.length ? given : KERNEL_GENERATIONS.map((g) => g.id);
@@ -971,10 +973,22 @@ async function runOne(version: string): Promise<VersionRecord> {
     if (exec?.result?.kind !== 'success') record.notes.push(`投递用例没建起来：${String(exec?.result?.text ?? '').slice(0, 140)}`);
     await new Promise((r) => setTimeout(r, HOLD * 1000));
     const { events: evs, bySession } = readEvents(home);
-    const spliced = evs.filter((e) => e.type === 'agent/inbox/spliced' && e.raw.includes(nonce) && (e.data?.inserted?.length ?? 0) > 0).length;
+    /**
+     * 「真投递」的判据。**change notice 不算投递** —— 1.21.0 的
+     * `[SCHEDULE CHANGE]` 通知正文里带 `schedule_prompt_json: "<nonce>"`，
+     * 于是它的 spliced 事件也含本用例 nonce，被三处计数当成「投过了」：
+     * 子会话判据当场翻红（rc.2 起本不该投却「投了」），主/冷用例的计数
+     * 也各虚增 1（1.20.0 时代是 spliced=1，实测变成 2）。
+     *
+     * 通知正文自己写着 "This notice is not a delivery of the reminder"，
+     * 所以按它的标记排除，而不是改通知内容（prompt 字段是模型要的事实）。
+     */
+    const isDelivery = (e: { type: string; raw: string; data?: { inserted?: unknown[] } }) =>
+      e.type === 'agent/inbox/spliced' && (e.data?.inserted?.length ?? 0) > 0;
+    const spliced = evs.filter((e) => isDelivery(e) && e.raw.includes(nonce) && !e.raw.includes(CHANGE_NOTICE)).length;
     // 已关闭会话的投递证据单独取：同一个日志目录里两个会话混在一起，必须按 nonce 分开数，
     // 否则"热会话投递成功"会替"关闭的那条没投出去"打掩护（假绿）。
-    const coldSpliced = evs.filter((e) => e.type === 'agent/inbox/spliced' && e.raw.includes(coldNonce) && (e.data?.inserted?.length ?? 0) > 0).length;
+    const coldSpliced = evs.filter((e) => isDelivery(e) && e.raw.includes(coldNonce) && !e.raw.includes(CHANGE_NOTICE)).length;
     /**
      * dispatch 记账必须**按会话归因**，不能在全量事件里 `some()`。
      *
@@ -1000,7 +1014,7 @@ async function runOne(version: string): Promise<VersionRecord> {
      * 不该替它洗白。建会话就失败时这一维记 `null`（未判定），与"投过/没投"区分开。
      */
     const childSpliced = childCreated
-      ? (bySession.get(childSessionId) ?? []).filter((e) => e.type === 'agent/inbox/spliced' && e.raw.includes(childNonce)).length
+      ? (bySession.get(childSessionId) ?? []).filter((e) => isDelivery(e) && e.raw.includes(childNonce) && !e.raw.includes(CHANGE_NOTICE)).length
       : null;
     if (record.child !== undefined && childSpliced !== null) {
       const delivered = childSpliced > 0;
