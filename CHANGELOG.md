@@ -4,6 +4,8 @@
 
 ## 未发布
 
+## 1.21.0 — 2026-12-23
+
 - **feat** **繁体中文时间写法与时段词被认出来了**（[issue #16](https://github.com/dsh-plugin-collection/dsh-later/issues/16)）。`明天10點`、`後天9點`、`30分鐘後`、`兩小時後`、`一個鐘頭後`、`十點半` 与简体同解；`早上/上午/下午/晚上` 时段词新增支持（`明天下午3点` → 15:00），与 24 小时制冲突的 `下午15点` 报「数值无效」而不猜。根因是字形变体被复制进正则：匹配层重写为「词典（变体 = 同词条的拼法）→ 最长匹配扫描 → 语言无关语法」（`src/time-matcher.ts` + `src/time-words.ts` 重构），正文改从**原文**切（归一化只作用于匹配视图），`落後檢查` / `鐘聲響起` / 全角字母原样保留；`parseScheduleSpec` 走同一条路。既有 1276 条用例零回归，新增 10 条钉住 issue 里的每一行输入。
 
 - **feat** **借原生 Schedule 的两条投递政策：归档中的会话不再被冷唤醒，已删会话的 sidecar 顺手批删**。原生 Schedule（0.3.x）成熟后做了一次「自建件 vs 原生能力面」的逐项对照，先落地的是两处政策借用（借口径、不借实现，论证见 `docs/design-decisions.md` §14）：① **归档闸**——扫描器按原生 `archiveAdmission()` / 归档拒投的口径，不再冷唤醒归档中的会话；到期条目记 `undelivered(archived)`（留痕、不丢、250ms 宽限后重试），解档后自动补投，无需任何用户动作；到期条目**不**让路（原生口径：归档连 run 都拒），这点与静默期相反。② **目标消失批删**——唤醒前先问 `sessionPersistence.stat`（header-only、不激活，原生校验会话目标的同一手），查无此会话就清掉它的 sidecar（新增 `discardSidecar()`，与 #207 的空文件自删同口径），一并修掉「已删会话每轮扫描都走一遍叫不醒、烧完退避梯子再刷一条假的『停止自动唤醒』告警」的老毛病；design-decisions §1c 代价 1（sidecar 残留）就此关闭。两道闸都带退化面：`workspaceRegistry` / `sessionPersistence` 服务缺席（老代次）时恒放行，行为退回借用之前；`canWakeColdSession` 同步收下归档闸（第四条拒绝理由）。新增 `tests/archive-gate-cleanup.test.ts` 6 例；全量 1294 绿。
