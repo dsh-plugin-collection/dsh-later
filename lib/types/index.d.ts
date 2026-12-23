@@ -24,6 +24,7 @@ interface UserWatch {
 }
 export declare function canWakeColdSession(ctx: Context, sessionId: string, watch?: UserWatch): boolean;
 export declare function coldWakeRefusal(ctx: Context, sessionId: string): 'subagent' | 'not-root' | undefined;
+export declare function isArchivedSession(ctx: Context, sessionId: string): boolean;
 export declare function hasOverdueEntry(sessionId: string, entries?: Readonly<Record<string, OwnedEntry>>): boolean;
 export declare function apply(ctx: Context, config?: {
     maxSchedules?: number;

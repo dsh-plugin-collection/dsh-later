@@ -143,7 +143,7 @@ export interface ExpirySweeperOptions {
    */
   wakeable(sessionId: string, entries: Readonly<Record<string, OwnedEntry>>): boolean;
   /**
-   * 可选：`wakeable` 返回 false 时，给出**软拒绝**的原因（例如 `quiet-window`）。
+   * 可选：`wakeable` 返回 false 时，给出**软拒绝**的原因（例如 `quiet-window` / `archived`）。
    *
    * 返回原因 = 这条到期提醒被"有意暂缓"⇒ 扫描器把它记成 `undelivered`（留痕、下一轮再试），
    * 而不是当成一次失败去退避。返回 undefined = 硬拒绝（叫醒也没用），本轮静默跳过。
@@ -198,7 +198,7 @@ export interface ExpirySweeper {
    */
   wakesOf(sessionId: string): number;
   /**
-   * 诊断用：**本轮**被「有意暂缓」而未投递的条目数，按原因聚合（如 `quiet-window`）。
+   * 诊断用：**本轮**被「有意暂缓」而未投递的条目数，按原因聚合（如 `quiet-window` / `archived`）。
    * 会话从快照里消失后，它那份也会被清算。
    */
   undeliveredReasons(): ReadonlyMap<string, number>;
@@ -631,7 +631,7 @@ export function createExpirySweeper(options: ExpirySweeperOptions): ExpirySweepe
   /**
    * 到期的会话被 `wakeable` 挡下时的去向。
    *
-   * - `refuseReason` 给了原因（如 `quiet-window`）⇒ 记 `undelivered` 并告警**一次**，
+   * - `refuseReason` 给了原因（如 `quiet-window` / `archived`）⇒ 记 `undelivered` 并告警**一次**，
    *   下一轮（或兜底 tick）再试。这不是失败，不该进退避——它只是"现在别打开"。
    * - 没给原因 ⇒ 硬拒绝（子会话 / 非 root），静默跳过（枚举层通常已经摘掉了它们）。
    * @returns true 表示本轮已处理完（不要再 poll）。
