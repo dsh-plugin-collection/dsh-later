@@ -40,6 +40,15 @@ const DIGEST_HEADINGS = ['## 功能摘要', '## Feature digest'];
 
 /** 「欢迎外部贡献」的小节：内容原样搬进正文末尾的 `## 致谢`，不参与变更分类。 */
 const THANKS_HEADINGS = ['致谢', '感谢', 'Thanks', 'Acknowledgements', 'Acknowledgments'];
+
+/**
+ * 节日落款：月-日 → 正文末尾那一行。发版当天命中就自动带，不用手写。
+ * 加节日往表里加一行即可；落款取「小节标题里的日期 → --holiday-date → 今天」。
+ */
+const HOLIDAY_SIGNOFF = {
+  '01-01': '🎉 新年快乐 · Happy New Year',
+  '12-25': '🎄 圣诞快乐 · Merry Christmas',
+};
 const FEATURE_HEADINGS = [...DIGEST_HEADINGS, '## 功能', '## 特性一览', '## Features'];
 /** 分组顺序照 later：feat / fix 在前，表外的类型排最后并按名字排序。 */
 // breaking 放最前：它是用户最需要先看到的；其余照 later 的习惯 feat/fix 在前。
@@ -368,11 +377,28 @@ const pkgInfo = (pkg ?? {}) as {
 };
 
 let sectionLines: string[] | null = null;
+let sectionTitle = '';
 try {
   const hit = sections(fs.readFileSync('CHANGELOG.md', 'utf8')).find((s) => versionOf(s.title) === ver);
   sectionLines = hit ? hit.lines : null;
+  sectionTitle = hit ? hit.title : '';
 } catch {
   sectionLines = null;
+}
+
+/** 正文末尾的节日落款；当天不是节日就返回空串。 */
+function holidaySignoff(title) {
+  const flag = flags.find((f) => f.startsWith('--holiday-date='));
+  const src = flag ? flag.slice('--holiday-date='.length) : (title || '');
+  const m = /(\d{4})-(\d{2})-(\d{2})/.exec(src);
+  let mmdd;
+  if (m) mmdd = m[2] + '-' + m[3];
+  else if (flag) return ''; // 给了 --holiday-date 但格式不对：不猜，落款省掉
+  else {
+    const d = new Date();
+    mmdd = String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+  return HOLIDAY_SIGNOFF[mmdd] || '';
 }
 
 let missingSection = false;
@@ -893,6 +919,8 @@ if (MODE === 'dsh') {
   } else if (repoUrl) {
     block.push(`完整更新日志：${repoUrl}/blob/main/CHANGELOG.md`, '');
   }
+  const signoff = holidaySignoff(sectionTitle);
+  if (signoff) block.push(signoff, '');
 } else {
 block.push(
   '## 安装',
