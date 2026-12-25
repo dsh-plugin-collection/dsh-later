@@ -46,8 +46,13 @@ const THANKS_HEADINGS = ['致谢', '感谢', 'Thanks', 'Acknowledgements', 'Ackn
  * 加节日往表里加一行即可；落款取「小节标题里的日期 → --holiday-date → 今天」。
  */
 const HOLIDAY_SIGNOFF = {
-  '01-01': '🎉 新年快乐 · Happy New Year',
+  // 固定日（月-日）：每年重复
+  '01-01': '🎉 元旦快乐 · Happy New Year',
   '12-25': '🎄 圣诞快乐 · Merry Christmas',
+  // 农历日（整年-月-日）：春节在漂，逐年登记（出处：维基百科 Chinese New Year）
+  '2027-02-06': '🧧 春节快乐 · Happy Lunar New Year',
+  '2028-01-26': '🧧 春节快乐 · Happy Lunar New Year',
+  '2029-02-13': '🧧 春节快乐 · Happy Lunar New Year',
 };
 const FEATURE_HEADINGS = [...DIGEST_HEADINGS, '## 功能', '## 特性一览', '## Features'];
 /** 分组顺序照 later：feat / fix 在前，表外的类型排最后并按名字排序。 */
@@ -391,14 +396,16 @@ function holidaySignoff(title) {
   const flag = flags.find((f) => f.startsWith('--holiday-date='));
   const src = flag ? flag.slice('--holiday-date='.length) : (title || '');
   const m = /(\d{4})-(\d{2})-(\d{2})/.exec(src);
-  let mmdd;
-  if (m) mmdd = m[2] + '-' + m[3];
+  let full, mmdd;
+  if (m) { full = m[0]; mmdd = m[2] + '-' + m[3]; }
   else if (flag) return ''; // 给了 --holiday-date 但格式不对：不猜，落款省掉
   else {
     const d = new Date();
-    mmdd = String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    full = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    mmdd = full.slice(5);
   }
-  return HOLIDAY_SIGNOFF[mmdd] || '';
+  // 整日期键优先（春节这类会漂的），月-日键兜底（元旦 / 圣诞这类每年重复的）
+  return HOLIDAY_SIGNOFF[full] || HOLIDAY_SIGNOFF[mmdd] || '';
 }
 
 let missingSection = false;
