@@ -132,15 +132,15 @@ export const zh = {
   errNotAcceptedStashed: '命令未被受理，已暂存本地',
   /** 侧栏会话行「定时状态」badge（docs/ui/09） */
   presenceBadgeAria: '有 {n} 条定时提醒，下次 {time}',
-  presenceOverdueAria: '有 {n} 条定时提醒已到期，等待发送',
+  presenceOverdueAria: '有 {n} 条定时提醒待发送，正在等待当前长轮次或会话空闲',
   presenceTooltip: '下次 {time} · {n} 条任务',
-  presenceOverdueTooltip: '已到期 · {n} 条任务（等待会话空闲发送）',
+  presenceOverdueTooltip: '待发送 · {n} 条任务（等待当前长轮次或会话空闲）',
   /** 全部任务都处于暂停：没有排定的触发时刻，故不显示"下次"或"已到期"。 */
   presencePausedAria: '有 {n} 条定时提醒已暂停',
   presencePausedTooltip: '已暂停 · {n} 条任务',
   /** 悬浮卡片状态区追加行（与宿主 hoverStatus 同构，纯追加不改写既有状态） */
   hoverScheduleStatus: '有 {n} 条定时提醒，下次 {time}',
-  hoverScheduleOverdue: '有 {n} 条定时提醒已到期，等待发送',
+  hoverScheduleOverdue: '有 {n} 条定时提醒待发送，正在等待当前长轮次或会话空闲',
   hoverSchedulePaused: '有 {n} 条定时提醒已暂停',
   /**
    * 折叠分组徽标（facet）里「定时任务」这个词（issue #36）。
@@ -189,7 +189,7 @@ export const zh = {
   clockMd: '{m}月{d}日',
   clockYmd: '{y}年{m}月{d}日',
   /** 相对时间措辞：`formatRelative` 从这里取（client 侧独立于宿主字典）。 */
-  relPhraseOverdue: '已到期',
+  relPhraseOverdue: '待发送',
   relPhraseSoon: '即将发送',
   relPhraseMinutes: '约 {m} 分钟后',
   relPhraseHours: '约 {h} 小时后',
@@ -255,13 +255,13 @@ const en: { [K in keyof typeof zh]: string } = {
   errNoSession: 'No active session',
   errNotAcceptedStashed: 'Command was not accepted; saved locally',
   presenceBadgeAria: '{n} scheduled reminder(s), next at {time}',
-  presenceOverdueAria: '{n} scheduled reminder(s) due, waiting to send',
+  presenceOverdueAria: '{n} scheduled reminder(s) waiting to send while the current long turn is running or the session is idle',
   presenceTooltip: 'Next at {time} · {n} task(s)',
-  presenceOverdueTooltip: 'Due · {n} task(s) (sends when the session is idle)',
+  presenceOverdueTooltip: 'Waiting · {n} task(s) (waiting for the current long turn or an idle session)',
   presencePausedAria: '{n} paused reminder(s)',
   presencePausedTooltip: 'Paused · {n} task(s)',
   hoverScheduleStatus: '{n} scheduled reminder(s), next {time}',
-  hoverScheduleOverdue: '{n} scheduled reminder(s) due, waiting to send',
+  hoverScheduleOverdue: '{n} scheduled reminder(s) waiting to send while the current long turn is running or the session is idle',
   hoverSchedulePaused: '{n} paused reminder(s)',
   /** 与 zh 侧同键：措辞与 group-status 的 `status.scheduled` 逐字一致（见 zh 段注释）。 */
   facetScheduled: 'Scheduled',
@@ -299,7 +299,7 @@ const en: { [K in keyof typeof zh]: string } = {
   actionCopied: 'Copied',
   clockMd: '{m}/{d}',
   clockYmd: '{y}-{m}-{d}',
-  relPhraseOverdue: 'overdue',
+  relPhraseOverdue: 'waiting to send',
   relPhraseSoon: 'sending soon',
   relPhraseMinutes: 'in ~{m} min',
   relPhraseHours: 'in ~{h} h',

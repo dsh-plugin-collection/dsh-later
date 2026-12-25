@@ -490,3 +490,55 @@ test('本地批次 framing 的固定来源行与上游 dsh-schedule 一致', () 
   // payload 行仍为 JSON（防护语义：动态字段全部转义）
   assert.doesNotThrow(() => JSON.parse((/^reminders_json: (.+)$/.exec(localLines[2]!) as RegExpExecArray)[1] as string));
 });
+
+
+test('runtime：dispatch 写盘失败后不重复投递，并在下一次 drive 补写清投影', async () => {
+  const target = Date.now() + 120;
+  const record = S_AT('retry-1', new Date(target).toISOString());
+  const session = new FakeSession([
+    {
+      type: 'schedule/change',
+      seq: 0,
+      time: 0,
+      data: { version: 1, operation: 'create', schedule: record },
+    },
+    {
+      type: 'session-scheduler/user-schedule',
+      seq: 1,
+      time: 0,
+      data: { version: 1, operation: 'add', id: 'retry-1' },
+    },
+  ]);
+  const agent = new FakeAgent({ id: 'agent-retry', session, echo: true, maintenanceGuard: true });
+  const runtime = new UserScheduleRuntime(fakeCtx(agent), agent, settingsOf);
+  const originalAppend = session.append.bind(session);
+  let failDispatch = true;
+  session.append = ((type: string, data: any) => {
+    if (type === 'schedule/change' && data?.operation === 'dispatch' && failDispatch) {
+      failDispatch = false;
+      throw new Error('simulated append failure');
+    }
+    return originalAppend(type, data);
+  }) as typeof session.append;
+
+  runtime.requestDrive();
+  // 等首次到点投递（dispatch 写失败）并留下待补写项
+  await new Promise((r) => setTimeout(r, target - Date.now() + 400));
+  assert.equal(agent.messages.length, 1, '消息只投递一次');
+  assert.equal(
+    session.events.filter((e) => e.type === 'schedule/change' && e.data.operation === 'dispatch').length,
+    0,
+    '首次 dispatch 写入失败，日志里仍显示 active',
+  );
+  assert.equal(foldScheduleEvents(session.events, 0).active.length, 1);
+
+  // 自动重试（约 1s 后）补写 dispatch，不再次 followup
+  await new Promise((r) => setTimeout(r, 1400));
+  assert.equal(agent.messages.length, 1, '补写 dispatch 时不得重复投递');
+  assert.equal(
+    session.events.filter((e) => e.type === 'schedule/change' && e.data.operation === 'dispatch').length,
+    1,
+  );
+  assert.equal(foldScheduleEvents(session.events, 0).active.length, 0, '补写后投影不再 active');
+  await runtime.dispose();
+});

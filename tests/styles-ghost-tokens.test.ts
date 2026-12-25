@@ -206,7 +206,7 @@ function assertPlacements(cssText: string): void {
     ],
     [
       '.ss-hover-status[data-state="overdue"] .ss-hover-status-dot',
-      'color: var(--dsw-alias-state-error-primary, #f25a5a)',
+      'color: var(--dsw-alias-label-secondary, #adb2b8)',
     ],
   ];
   for (const [selector, declaration] of PLACEMENTS) {
@@ -294,15 +294,15 @@ test('变异自证：把任一处的 token 改回裸色值，#241 的判据必�
   const urgentBare = mutate('color: var(--dsw-alias-state-warn-primary, #f59e0b)', 'color: #f59e0b');
   assert.throws(() => assertNoBareColor(urgentBare), '#241 的判据抓不到「602 改回裸 #f59e0b」');
 
-  // 603：overdue 点改回裸红
-  const overdueBare = mutate('color: var(--dsw-alias-state-error-primary, #f25a5a)', 'color: #f25a5a');
-  assert.throws(() => assertNoBareColor(overdueBare), '#241 的判据抓不到「603 改回裸 #f25a5a」');
+  // overdue 点改回裸灰
+  const overdueBare = mutate('color: var(--dsw-alias-label-secondary, #adb2b8)', 'color: #adb2b8');
+  assert.throws(() => assertNoBareColor(overdueBare), '#241 的判据抓不到「overdue 点改回裸 #adb2b8」');
 
   // 兜底被删掉（只剩裸 token）：低代次宿主上整条声明失效 → 颜色继承正文色。
   // 这不是「又一处硬编码」，是 §2/§7「无裸 token」的反向面，一并钉住。
   const fallbackDropped = mutate(
-    'color: var(--dsw-alias-state-error-primary, #f25a5a)',
-    'color: var(--dsw-alias-state-error-primary)',
+    'color: var(--dsw-alias-label-secondary, #adb2b8)',
+    'color: var(--dsw-alias-label-secondary)',
   );
   assert.throws(
     () => assertPlacements(fallbackDropped),
@@ -436,8 +436,8 @@ function bareLiterals(cssText: string): string[] {
 /**
  * 已知的**合法兜底位**字面量（逐字形态）。这些不是豁免：它们本来就在兜底位，判据自动放行。
  *
- * 这里再正向钉一次，是为了防「兜底被连根删掉」——`var(--dsw-alias-state-error-primary)` 少了
- * `, #f25a5a` 时字面量规则反而更绿（没有字面量了），但低代次宿主上整条声明会失效。
+ * 这里再正向钉一次，是为了防「兜底被连根删掉」——`var(--dsw-alias-label-secondary)` 少了
+ * `, #adb2b8` 时字面量规则反而更绿（没有字面量了），但低代次宿主上整条声明会失效。
  */
 const KNOWN_FALLBACK_LITERALS = [
   // 三级兜底：0.1.7-rc.2 之前的宿主缺 menu-surface-fill，缺了会让面板整块透明。
@@ -451,7 +451,6 @@ const KNOWN_FALLBACK_LITERALS = [
   // #239：状态行与状态点。
   'var(--dsw-static-neutral-bluish-400, #adb2b8)',
   'var(--dsw-alias-state-warn-primary, #f59e0b)',
-  'var(--dsw-alias-state-error-primary, #f25a5a)',
 ] as const;
 
 test('全量：styles.ts 里任何颜色字面量只许出现在 var(--token, …) 的兜底位（#241）', () => {

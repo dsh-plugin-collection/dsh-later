@@ -186,6 +186,12 @@ export class UserScheduleRuntime {
   private failures = 0;
   private idleWait: Promise<void> | undefined;
   private disposal: Promise<void> | undefined;
+  /**
+   * 已经 followup 成功、但 `schedule/change {operation:'dispatch'}` 还没写进日志的 id。
+   * 消息已发出时 dispatch 写失败会让记录在日志/投影里保持 active（overdue 红点、下次
+   * drive 重复投递）；下一次 drive 先补写这些 dispatch，不再重复投递同一批记录。
+   */
+  private readonly pendingDispatch = new Set<string>();
 
   constructor(ctx: Context, agent: Agent, getSettings: () => SteerDeliverySettings) {
     this.ctx = ctx;
@@ -430,15 +436,23 @@ export class UserScheduleRuntime {
        * 另一个插件，它不认我们的内存，只认持久化事件。所以修法只能是把 dispatch 写进
        * 那个同步块本身。
        */
-      this.agent.session.append('schedule/change', { version: 1, operation: 'dispatch', id: scheduleId });
-      /**
-       * 索引面同步跟上这一次 dispatch（与 `driveOnce` 同一条纪律，#139）。
+      try {
+        this.agent.session.append('schedule/change', { version: 1, operation: 'dispatch', id: scheduleId });
+        /**
+         * 索引面同步跟上这一次 dispatch（与 `driveOnce` 同一条纪律，#139）。
        *
        * GUI「插话发送」也是一次投递：不镜像的话条目在扫描器眼里继续「到期且未消化」，
        * 于是每插话一次就给那个会话攒一次假失败，攒满 5 次整个会话从此不再被冷唤醒。
        * 位置在 `steerPausedById` 那条「出列紧跟 deliver」的纪律之内——这一步是同步的。
        */
-      this.reconcileDueIndex();
+        this.reconcileDueIndex();
+      } catch (error) {
+        // deliver 已经成功；登记待补写，由下一次 drive 对账清投影，避免重复投递或红点常驻。
+        this.pendingDispatch.add(scheduleId as string);
+        this.ctx.logger.warn(
+          `later: steer dispatch append 失败 agent "${this.agent.id}": ${renderThrown(error)}`,
+        );
+      }
       steeredRecord = reRecord as OneShotScheduleRecord;
       steeredDelivery = reState.delivery.get(scheduleId) ?? 'context';
     } catch (error) {
@@ -729,6 +743,40 @@ export class UserScheduleRuntime {
     }
   }
 
+  /**
+   * 补写已投递但 dispatch 落盘失败的记录；成功写出的从 pending 移除并刷新到期索引。
+   * 返回是否仍有待补写项（调用方据此安排短延迟重试并跳过重复投递）。
+   */
+  private retryPendingDispatches(): boolean {
+    if (this.pendingDispatch.size === 0) return false;
+    let changed = false;
+    for (const id of [...this.pendingDispatch]) {
+      try {
+        this.agent.session.append('schedule/change', {
+          version: 1,
+          operation: 'dispatch',
+          id: ScheduleId(id),
+        });
+        this.pendingDispatch.delete(id);
+        changed = true;
+      } catch (error) {
+        this.ctx.logger.warn(
+          `later: dispatch 补写失败 agent "${this.agent.id}": ${renderThrown(error)}`,
+        );
+      }
+    }
+    if (changed) {
+      try {
+        this.reconcileDueIndex();
+      } catch (error) {
+        this.ctx.logger.warn(
+          `later: dispatch 补写后到期索引对账失败 agent "${this.agent.id}": ${renderThrown(error)}`,
+        );
+      }
+    }
+    return this.pendingDispatch.size > 0;
+  }
+
   /** 执行一次用户提醒决策与派发。 */
   private async driveOnce(): Promise<void> {
     this.clearTimer();
@@ -741,10 +789,13 @@ export class UserScheduleRuntime {
     }
     if (!this.isLive()) return;
 
+    const stillPending = this.retryPendingDispatches();
     let active: readonly ScheduleRecord[];
     try {
       const state = foldUserState(this.agent.session);
-      active = state.folded.active.filter((record) => state.owned.has(record.id));
+      active = state.folded.active.filter(
+        (record) => state.owned.has(record.id) && !this.pendingDispatch.has(record.id as string),
+      );
     } catch (error) {
       this.ctx.logger.warn(
         `later: fold 失败 agent "${this.agent.id}": ${renderThrown(error)}`,
@@ -767,7 +818,11 @@ export class UserScheduleRuntime {
     );
 
     if (decision.kind === 'wait') {
-      if (decision.target !== undefined) this.arm(decision.target, now);
+      if (stillPending || this.pendingDispatch.size > 0) {
+        this.arm(Date.now() + 1000, Date.now());
+      } else if (decision.target !== undefined) {
+        this.arm(decision.target, now);
+      }
       return;
     }
 
@@ -793,25 +848,44 @@ export class UserScheduleRuntime {
           );
           return Promise.resolve(false);
         }
+        let dispatchFailed = false;
         try {
           if (decisionAtClaim.kind === 'one-shot') {
             // P1-5：整批同形态一次性提醒在同一维护事务内逐条写 dispatch，
             // 共享一条注入消息；fold 去重语义不变（写完即不再 active）。
             for (const record of decisionAtClaim.records) {
-              this.agent.session.append('schedule/change', {
-                version: 1,
-                operation: 'dispatch',
-                id: record.id,
-              });
+              try {
+                this.agent.session.append('schedule/change', {
+                  version: 1,
+                  operation: 'dispatch',
+                  id: record.id,
+                });
+                this.pendingDispatch.delete(record.id as string);
+              } catch (error) {
+                dispatchFailed = true;
+                this.pendingDispatch.add(record.id as string);
+                this.ctx.logger.warn(
+                  `later: dispatch append 失败 agent "${this.agent.id}": ${renderThrown(error)}`,
+                );
+              }
             }
           } else {
             for (const reminder of decisionAtClaim.reminders) {
-              this.agent.session.append('schedule/change', {
-                version: 1,
-                operation: 'dispatch',
-                id: reminder.record.id,
-                acceptedAt: decisionAtClaim.acceptedAt,
-              });
+              try {
+                this.agent.session.append('schedule/change', {
+                  version: 1,
+                  operation: 'dispatch',
+                  id: reminder.record.id,
+                  acceptedAt: decisionAtClaim.acceptedAt,
+                });
+                this.pendingDispatch.delete(reminder.record.id as string);
+              } catch (error) {
+                dispatchFailed = true;
+                this.pendingDispatch.add(reminder.record.id as string);
+                this.ctx.logger.warn(
+                  `later: dispatch append 失败 agent "${this.agent.id}": ${renderThrown(error)}`,
+                );
+              }
             }
           }
         } catch (error) {
@@ -820,6 +894,7 @@ export class UserScheduleRuntime {
           );
           return Promise.resolve(false);
         }
+        if (dispatchFailed) return Promise.resolve(false);
         /**
          * 投递已经落进日志，索引面必须**在同一同步块里**跟上（#139）。
          *
@@ -839,10 +914,17 @@ export class UserScheduleRuntime {
       this.waitForIdle();
       return;
     }
-    if (!(await maintenance)) return;
+    if (!(await maintenance)) {
+      if (this.pendingDispatch.size > 0) this.arm(Date.now() + 1000, Date.now());
+      return;
+    }
     try {
       if ((await this.ctx.sessions.flush(this.agent.session)) !== true) return;
     } catch {
+      return;
+    }
+    if (this.pendingDispatch.size > 0) {
+      this.arm(Date.now() + 1000, Date.now());
       return;
     }
     if (this.isLive()) this.requestDrive();
