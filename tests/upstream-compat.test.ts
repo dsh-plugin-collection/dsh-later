@@ -144,7 +144,11 @@ function caretCovers(range: any, version: any) {
  * （`ceiling` 字段）而不是推导逻辑，测试读同一份数据、重算其余部分——
  * 数据同源不算自证，折叠逻辑（`segFoldedPeerRanges`）才是被守卫的对象。
  */
-/** tuple → 台账显式声明的排他上界（现状末代 tuple `0.3.0-rc.1` 至 `rc.5` 逐代的 `0.5.0-0`）。 */
+/**
+ * tuple → 台账显式声明的排他上界。现状是 `0.3.0` 段（`rc.1` 至 `rc.5`）与 `0.4.0` 段
+ * 都声明 `0.5.0-0`：前者的推导值是 `0.4.0-0`（#257 要拆的那道门），后者的推导值是
+ * `0.4.1-0`（比前者更窄，不声明就会凭空多出一条被包含的条款）。
+ */
 const DECLARED_CEILINGS: ReadonlyMap<string, string> = (() => {
   const out = new Map<string, string>();
   for (const gen of KERNEL_GENERATIONS) {
@@ -174,17 +178,21 @@ function clauseSatisfied(clause: any, version: any) {
  *
  * 期望值由测试自己算（不调 `peerRangeFor`），实现把两段合并或漏掉空洞时这里会红。
  * 语义等价性本身在 `tests/peer-range-fold.test.mjs` 里按版本逐点核对。
+ *
+ * **按 tuple 分组，不是按上界分组**：`0.3.0` 与 `0.4.0` 两段的上界都是 `0.5.0-0`，
+ * 按上界分组会把它们并成一条，而实现不会——semver 默认不放行「tuple 与任何比较子都
+ * 不同」的预发布，合掉 `>=0.4.0-alpha.1` 就丢了 `0.4.0-rc.1` 的可安装面。
  */
 function segFoldedPeerRanges(ids: any) {
   const segments = new Map();
   for (const id of ids) {
-    const ceiling = expectedCeiling(id);
-    const floor = segments.get(ceiling);
-    if (floor === undefined || verGt(floor, id)) segments.set(ceiling, id);
+    const base = id.split('-')[0];
+    const floor = segments.get(base);
+    if (floor === undefined || verGt(floor, id)) segments.set(base, id);
   }
   return [...segments.entries()]
     .sort((a, b) => (verGt(a[0], b[0]) ? 1 : -1))
-    .map(([ceiling, floor]) => `>=${floor} <${ceiling}`)
+    .map(([base, floor]) => `>=${floor} <${expectedCeiling(floor)}`)
     .join(' || ');
 }
 
@@ -252,33 +260,43 @@ test('KERNEL_GENERATIONS 结构不变量（只登记能过类型面的代次，�
   assert.ok(!String(pkg.engines?.dsh ?? '').includes('0.1.1'), 'engines.dsh 不得再声称 0.1.1 起（该代无法自证）');
 });
 
-test('末段上界：显式 ceiling 只挂在末代 tuple 上，且严格宽于推导值（issue #257）', () => {
-  const last = KERNEL_GENERATIONS[KERNEL_GENERATIONS.length - 1];
-  assert.ok(last, '代次表不能为空');
-  const lastBase = last.id.split('-')[0];
+/**
+ * 每段的排他上界：有声明的必须**严格宽于**推导值，没声明的必须**等于**推导值，
+ * 且声明都要真的落到单代条款上（`genPeerRange` 与 engines 同走 `segmentCeiling`）。
+ *
+ * 为什么不再写「只挂在末代 tuple 上」：0.4.0-alpha.1 入表后末代变成了 `0.4.0` 段，
+ * 而带声明的是 `0.3.0` 段——两段的值恰好都是 `0.5.0-0`（前者是推导、后者是声明）。
+ * 按位置断言会随「又登记一代」而失效，按段断言才不会。
+ */
+test('每段的排他上界：声明严格宽于推导值，声明过的段是点名的（issue #257 / #17）', () => {
   for (const gen of KERNEL_GENERATIONS) {
-    const base = gen.id.split('-')[0];
+    const base = gen.id.split('-')[0] as string;
     const declared = 'ceiling' in gen ? gen.ceiling : undefined;
-    if (base !== lastBase) {
-      assert.equal(declared, undefined, `${gen.id} 不是末代，不该带 ceiling 声明`);
+    const [maj, min, pat] = base.split('.').map(Number);
+    const derived = `${maj}.${min}.${(pat ?? 0) + 1}-0`;
+    const clause = genPeerRange(gen.id);
+    if (declared === undefined) {
+      assert.ok(
+        clause.endsWith(` <${derived}`),
+        `${gen.id} 没有声明，上界就该是推导值 <${derived}>：${clause}`,
+      );
       continue;
     }
-    assert.equal(declared, '0.5.0-0', `末代 ${gen.id} 的 ceiling 应是 0.5.0-0（0.3.x 补丁线一次收掉，且放行 0.4 线）`);
-    // 严格宽于「下一 patch -0」的推导值：收紧方向（<0.3.1-0）就是 #257 要拆的那道门。
-    const [lmaj, lmin, lpat] = lastBase.split('.').map(Number);
-    const derivedCeiling = `${lmaj}.${lmin}.${(lpat ?? 0) + 1}-0`;
+    // 收紧方向（<0.3.1-0）就是 #257 要拆的那道门，声明必须比它宽。
     assert.ok(
-      (compareVersions(declared ?? '', derivedCeiling) ?? 0) > 0,
-      `末段上界 ${declared} 并不宽于 <${derivedCeiling}>`,
+      (compareVersions(declared, derived) ?? 0) > 0,
+      `${gen.id} 的声明上界 ${declared} 并不宽于 <${derived}>`,
     );
-    // 声明必须真的落到单代条款上（genPeerRange 与 engines 同走 segmentCeiling）。
     assert.ok(
-      genPeerRange(gen.id).endsWith(` <${declared}`),
-      `${gen.id} 的 peer 条款没带上声明的末段上界：${genPeerRange(gen.id)}`,
+      clause.endsWith(` <${declared}`),
+      `${gen.id} 的 peer 条款没带上声明的上界：${clause}`,
     );
   }
-  // 其余六段仍逐 tuple 收紧：声明不得外溢成「全表一个松上界」。
-  assert.equal(DECLARED_CEILINGS.size, 1, `显式 ceiling 声明应恰好一个 tuple，实际 ${DECLARED_CEILINGS.size} 个`);
+  // 声明过哪些段是**点名**的：`0.3.0` 段显式放宽到 `0.5.0-0`（#257 收 0.3.x 补丁线、
+  // #17 放行 0.4 线）。多一段少一段都得有人回来改这条断言——免得「上界悄悄变宽」，
+  // 也免得「末代换了却没人动声明」。其余段仍逐 tuple 收紧，声明不得外溢成全表一个松上界。
+  assert.deepEqual([...DECLARED_CEILINGS.keys()].sort(), ['0.3.0', '0.4.0']);
+  assert.equal(DECLARED_CEILINGS.get('0.3.0'), '0.5.0-0');
 });
 
 test('verGt / caretCovers 自身行为正确（防护栏本身失效）', () => {
@@ -309,10 +327,12 @@ test('peerRangeFor：commands 额外并上 0.0.1 线，其余仅内核代次（�
   for (const { packageName, range } of peerMatrixEntries()) {
     assert.ok(!range.includes('^'), `${packageName} 的 peer 串里仍有 caret`);
     // 同 tuple 的多代合成一条，所以条款数 = 该包覆盖的版本段数。
+    // 段的身份证是**下界的 tuple**：`0.3.0` 与 `0.4.0` 两段的上界同为 `0.5.0-0`，
+    // 拿上界当身份证会把两段误判成一段。
     const segments = new Set(
       peerRangeFor(packageName)
         .split('||')
-        .map((clause) => (clause.trim().split(' ')[1] ?? '').replace(/-0$/, '')),
+        .map((clause) => (clause.trim().split(' ')[0] ?? '').slice(2).split('-')[0]),
     );
     assert.equal(
       range.split('||').length,
@@ -404,7 +424,7 @@ test('dev 与运行时代次的对齐说明（防止再次悄悄脱节）', () =
   const dev = pkg.devDependencies['@deepseek-ai/dsh-agent'].replace(/^[\^~]/, '');
   // 这条断言记录「本地开发用的代次」；升级依赖时同步更新此常量，
   // 使代次变更在 diff 中显式可见，而不是被 install 悄悄改掉。
-  assert.equal(dev, '0.3.0-rc.5', 'devDependency 代次变更需同时更新本断言');
+  assert.equal(dev, '0.4.0-alpha.1', 'devDependency 代次变更需同时更新本断言');
 });
 
 /**

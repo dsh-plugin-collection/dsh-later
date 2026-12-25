@@ -36,9 +36,11 @@ import { compareVersions } from './kernel-version.js';
  * - peer 条款由 `genPeerRange(id)` 从 id 推导：`>=<id> <该段上界>`（逐代枚举 + 各带上界；
  *   上界默认是该段下一 patch 的 `-0`，**末代可用 `ceiling` 字段显式放宽**，见 issue #257）
  * - `ceiling`（可选）：该代所在 tuple 的显式排他上界，覆盖「下一 patch `-0`」的推导值。
- *   末代 tuple `0.3.0-rc.1/rc.2/rc.3/rc.4/rc.5` 逐代都带它（`0.5.0-0`）：0.3.x 的补丁线
- *   一次收掉，不必等内核出了 `0.3.1` 再重走一遍「登记 + 放开上界 + 重发」；`0.4.0-alpha.1`
- *   这类 0.4 线预发布也不再被 `<0.4.0-0` 挡在外面（issue #17）。
+ *   `0.3.0` 段的五代（`rc.1` 至 `rc.5`）逐代都带它（`0.5.0-0`）：0.3.x 的补丁线一次收掉，
+ *   不必等内核出了 `0.3.1` 再重走一遍「登记 + 放开上界 + 重发」；`0.4.0-alpha.1` 这类
+ *   0.4 线预发布也不再被 `<0.4.0-0` 挡在外面（issue #17）。**末代 tuple 已经是 `0.4.0`**，
+ *   它同样声明 `0.5.0-0`：不声明的话推导值是 `0.4.1-0`，比 0.3.0 段更窄，会凭空多出一条
+ *   被前者整个包含的条款。
  * - `sessionApi`：Session 读日志的形状（见 readOwnEvents / readInheritedEventCount）。
  *   现在表里**没有任何一代用 `legacy-events`**（0.1.1 已出表）；该取值与 read* 的兜底分支
  *   保留为防御——第三方伪造 Session、或未来某代悄悄改形状时，失败要可诊断而不是抛 undefined。
@@ -606,6 +608,47 @@ export const KERNEL_GENERATIONS = [
     /** 末代 tuple 的每一代都带同一声明（`tests/upstream-compat.test.ts` 逐代断言）。 */
     ceiling: '0.5.0-0',
   },
+  {
+   /**
+    * `0.4.0-alpha.1` 代次：**换线**——0.3.x 之后的第一条新线，npm `alpha` 通道指向它
+    * （`latest` 仍是 `0.3.0-rc.4`，`next` 是 `0.3.0-rc.5`）。
+    *
+    * 与 rc.4 → rc.5 那种补丁线不同，这一代**不是「零文件差异」**：rc.5 → 0.4.0-alpha.1
+    * 两棵树逐包 `diff -rq`，381 个共有包里 **326 个有实质文件差异**，只有 55 个是纯版本号；
+    * 包集合本身也变了——掉 8 个（`dsh-tool-ralph` / `dsh-workflow` / `dsh-tool-workflow` /
+    * `dsh-tool-exec-host` / `dsh-agent-tool-presentation` / `dsh-client-ui-workflow-run` /
+    * `dsh-experimental-ralph-bundle` / `dsh-workflow-ptc`），进 6 个
+    * （`dsh-auxiliary-model` / `dsh-client-ui-code-viewer` / `dsh-client-ui-worktree` /
+    * `dsh-exec-host-policy` / `dsh-progress-updates` / `dsh-session-environment`）。
+    *
+    * 但**插件用到的面没被改到**，逐项核过：
+    *
+    *  - 8 枚 kernel-scoped 包里 **7 枚的顶层符号集完全相同**（schedule / session / tools /
+    *    llm / commands / settings / session-projection）；唯一变的是 `dsh-agent`——
+    *    `CreateAgentFromDataOptions` 改名成 `AgentStartOptions` 并新增 `AgentStartRequest`，
+    *    而本插件一个都没引用（`src/` 与 `tests/` 零命中）。类型面换线后两个 tsconfig
+    *    零错，也从另一头证明没有引到消失的符号。
+    *  - 客户端内联面差异不小（primitives 80 处、conversation 58 处、theme 12 处），
+    *    但 UI 矩阵四项判据全过：定时按钮在、dock 出 1 行、面板能展开、侧栏 badge=1、
+    *    控制台错误 0。
+    *  - 掉的 8 个与进的 6 个包都不在插件的 peer / 依赖面上。
+    *
+    * 实证（`--versions 0.4.0-alpha.1 --steps mount,function,type,gate`）：四面全绿
+    * （同源=same、投递 `spliced=1 dispatch=Y`、已关闭会话 `spliced=2 dispatch=Y`、
+    * 子会话不该投=Y、`at` 形状 5/5、type 换线 19 处两个 tsconfig 通过、
+    * gate 本代=pass 最新=pass）；UI 面 `npm run verify:ui -- --versions 0.4.0-alpha.1`
+    * 通过。详见 `docs/verification.md`「0.4.0-alpha.1」一节。
+    *
+    *
+    * `ceiling: '0.5.0-0'`：**不是放宽，是对齐**。本段的推导值是 `0.4.1-0`，比 0.3.0 段
+    * 已声明的 `0.5.0-0` 更窄——不写的话 `engines.dsh` 会同时挂着 `>=0.3.0-rc.1 <0.5.0-0`
+    * 与 `>=0.4.0-alpha.1 <0.4.1-0` 两条，后者被前者整个包含，读起来像「0.4 段更严」。
+    * 写成同值后 peer 侧还会被 `foldSegmentClauses` 折成一条（同段同界、下界更高即吞掉）。
+    */
+   id: '0.4.0-alpha.1',
+   sessionApi: 'own-events' as const,
+   ceiling: '0.5.0-0',
+  },
 ] as const;
 
 /**
@@ -632,8 +675,8 @@ const EXTRA_PEER_GENERATIONS: Readonly<Record<string, readonly string[]>> = {
  * 某 tuple 里**显式声明**的排他上界（台账 `ceiling` 字段，issue #257）。
  *
  * 同一 tuple 可能有多代（如 0.2.1-rc.2/rc.3/rc.4），声明挂在任意一代上都算该 tuple 的；
- * 现状末代 tuple `0.3.0-rc.1` 至 `rc.5` 逐代都带 `ceiling: '0.5.0-0'`（守卫测试
- * 要求末代 tuple 的每一代都声明）。找不到声明时返回 undefined，
+ * 现状是 `0.3.0` 段的 `rc.1` 至 `rc.5`、以及末代 `0.4.0` 段，都带 `ceiling: '0.5.0-0'`
+ * ——后者的推导值是 `0.4.1-0`，不声明就会比 0.3.0 段更窄。找不到声明时返回 undefined，
  * 由 {@link segmentCeiling} 落回「下一 patch `-0`」的推导值。
  */
 function declaredSegmentCeiling(base: string): string | undefined {
@@ -647,8 +690,9 @@ function declaredSegmentCeiling(base: string): string | undefined {
 
 /**
  * 该版本段的**排他**上界。默认 `下一 patch-0`（semver §11 下 `-0` 低于该段任何正式版与
- * 预发布）；台账带 `ceiling` 声明的 tuple 用声明值（现状：末段 `0.3.0` → `0.5.0-0`，
- * issue #257 把 0.3.x 补丁线一次收掉，2026-12-25 再放行 0.4 线，见 issue #17）。
+ * 预发布）；台账带 `ceiling` 声明的 tuple 用声明值（现状：`0.3.0` 段 → `0.5.0-0`，
+ * issue #257 把 0.3.x 补丁线一次收掉，2026-12-25 再放行 0.4 线，见 issue #17；
+ * `0.4.0` 段同样声明 `0.5.0-0`，其推导值本是 `0.4.1-0`）。
  */
 function segmentCeiling(base: string): string {
   const declared = declaredSegmentCeiling(base);
@@ -683,6 +727,13 @@ export function genPeerRange(id: string): string {
  * 这里用 semver §11 的版本比较判断（`compareVersions(b, a) > 0` 且 `b < C`），
  * 不按字符串猜。段外、或下界不连续的两段之间留着空洞，不跨越合并。
  *
+ * **还要求两者同 tuple**（`major.minor.patch` 相同）。跨 tuple 时「落在区间之内」这个
+ * 数值判断会骗人：semver 默认不把预发布算进普通范围，除非某条比较子的 tuple 与目标
+ * 相同。`>=0.3.0-rc.1 <0.5.0-0` 数值上当然包含 `0.4.0-rc.1`，但默认语义下它**不放行**
+ * `0.4.0-rc.1`（没有 tuple 为 `0.4.0` 的比较子），而 `>=0.4.0-alpha.1 <0.5.0-0` 放行。
+ * 于是把后者折进前者会悄悄削掉预发布的可安装面——0.4.0-alpha.1 入表时正是这样被
+ * `tests/peer-range-fold.test.ts` 的逐点等价判据抓出来的。
+ *
  * 用它的原因：11 段条款表达的实际区间只有 6 段，同一段里几个 rc 各写一条是噪声，
  * 且每加一个同段 rc 都要重发一次插件才能改这一行。
  */
@@ -694,6 +745,7 @@ function foldSegmentClauses(clauses: ReadonlyArray<{ floor: string; ceiling: str
     const inside =
       parts !== null &&
       parts[2] === clause.ceiling &&
+      parts[1]!.split('-')[0] === clause.floor.split('-')[0] &&
       (compareVersions(clause.floor, parts[1]!) ?? -1) > 0;
     if (inside) continue;
     out.push(`>=${clause.floor} <${clause.ceiling}`);
