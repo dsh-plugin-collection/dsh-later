@@ -144,7 +144,7 @@ function caretCovers(range: any, version: any) {
  * （`ceiling` 字段）而不是推导逻辑，测试读同一份数据、重算其余部分——
  * 数据同源不算自证，折叠逻辑（`segFoldedPeerRanges`）才是被守卫的对象。
  */
-/** tuple → 台账显式声明的排他上界（现状末代 tuple `0.3.0-rc.1/rc.2/rc.3/rc.4` 逐代的 `0.4.0-0`）。 */
+/** tuple → 台账显式声明的排他上界（现状末代 tuple `0.3.0-rc.1` 至 `rc.5` 逐代的 `0.5.0-0`）。 */
 const DECLARED_CEILINGS: ReadonlyMap<string, string> = (() => {
   const out = new Map<string, string>();
   for (const gen of KERNEL_GENERATIONS) {
@@ -263,7 +263,7 @@ test('末段上界：显式 ceiling 只挂在末代 tuple 上，且严格宽于�
       assert.equal(declared, undefined, `${gen.id} 不是末代，不该带 ceiling 声明`);
       continue;
     }
-    assert.equal(declared, '0.4.0-0', `末代 ${gen.id} 的 ceiling 应是 0.4.0-0（0.3.x 补丁线一次收掉）`);
+    assert.equal(declared, '0.5.0-0', `末代 ${gen.id} 的 ceiling 应是 0.5.0-0（0.3.x 补丁线一次收掉，且放行 0.4 线）`);
     // 严格宽于「下一 patch -0」的推导值：收紧方向（<0.3.1-0）就是 #257 要拆的那道门。
     const [lmaj, lmin, lpat] = lastBase.split('.').map(Number);
     const derivedCeiling = `${lmaj}.${lmin}.${(lpat ?? 0) + 1}-0`;

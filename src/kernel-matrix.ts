@@ -36,8 +36,9 @@ import { compareVersions } from './kernel-version.js';
  * - peer 条款由 `genPeerRange(id)` 从 id 推导：`>=<id> <该段上界>`（逐代枚举 + 各带上界；
  *   上界默认是该段下一 patch 的 `-0`，**末代可用 `ceiling` 字段显式放宽**，见 issue #257）
  * - `ceiling`（可选）：该代所在 tuple 的显式排他上界，覆盖「下一 patch `-0`」的推导值。
- *   末代 tuple `0.3.0-rc.1/rc.2/rc.3/rc.4` 逐代都带它（`0.4.0-0`）：0.3.x 的补丁线一次收掉，
- *   不必等内核出了 `0.3.1` 再重走一遍「登记 + 放开上界 + 重发」。
+ *   末代 tuple `0.3.0-rc.1/rc.2/rc.3/rc.4/rc.5` 逐代都带它（`0.5.0-0`）：0.3.x 的补丁线
+ *   一次收掉，不必等内核出了 `0.3.1` 再重走一遍「登记 + 放开上界 + 重发」；`0.4.0-alpha.1`
+ *   这类 0.4 线预发布也不再被 `<0.4.0-0` 挡在外面（issue #17）。
  * - `sessionApi`：Session 读日志的形状（见 readOwnEvents / readInheritedEventCount）。
  *   现在表里**没有任何一代用 `legacy-events`**（0.1.1 已出表）；该取值与 read* 的兜底分支
  *   保留为防御——第三方伪造 Session、或未来某代悄悄改形状时，失败要可诊断而不是抛 undefined。
@@ -472,11 +473,17 @@ export const KERNEL_GENERATIONS = [
      * 也都已是 `>=0.3.0-rc.1 <0.4.0-0`；内核若先出 `0.3.1` / `0.3.2` 补丁线，旧的
      * `<0.3.1-0` 会直接挡掉（门禁 reject、插件整行消失）。同 tuple 内向后放行本来就是
      * engines 的既定政策（见 {@link enginesDshRange}），0.3.x 的未验证补丁本就在这个
-     * 政策的语义里；上界仍停在 0.4.0——跨线（0.4.x）的登记 + 重发成本只是推迟，没有消失。
+     * 政策的语义里。
+     *
+     * **2026-12-25 再放宽到 `<0.5.0-0`**：`<0.4.0-0` 恰好把 `0.4.0-alpha.1` 关在门外——
+     * semver 里 `0.4.0-alpha.1 > 0.4.0-0`，于是 issue #17 的用户在 0.4 上被整行 disable。
+     * 下载量前 25 的插件里 15 家已放行 0.4（宽上界 `<0.5.0-0` / `<0.4.0`，或显式钉
+     * `0.4.0-alpha.1`），停在 0.3 的只剩个别。跨线（0.4.x）的登记成本没有消失，只是从
+     * **声明面**推到了**验证面**：本台账此刻仍止于 `0.3.0-rc.5`，0.4 线尚未逐代实证。
      *
      * **验证面没变，变的只是声明宽度**：`VERIFIED_ON` 与本台账都不因此改动。
      */
-    ceiling: '0.4.0-0',
+    ceiling: '0.5.0-0',
   },
   {
    /**
@@ -500,7 +507,7 @@ export const KERNEL_GENERATIONS = [
     id: '0.3.0-rc.2',
     sessionApi: 'own-events' as const,
     /** 末代 tuple 的每一代都带同一声明（`tests/upstream-compat.test.ts` 逐代断言）。 */
-    ceiling: '0.4.0-0',
+    ceiling: '0.5.0-0',
   },
   {
    /**
@@ -533,7 +540,7 @@ export const KERNEL_GENERATIONS = [
     id: '0.3.0-rc.3',
     sessionApi: 'own-events' as const,
     /** 末代 tuple 的每一代都带同一声明（`tests/upstream-compat.test.ts` 逐代断言）。 */
-    ceiling: '0.4.0-0',
+    ceiling: '0.5.0-0',
   },
   {
    /**
@@ -562,7 +569,7 @@ export const KERNEL_GENERATIONS = [
     id: '0.3.0-rc.4',
     sessionApi: 'own-events' as const,
     /** 末代 tuple 的每一代都带同一声明（`tests/upstream-compat.test.ts` 逐代断言）。 */
-    ceiling: '0.4.0-0',
+    ceiling: '0.5.0-0',
   },
   {
     /**
@@ -597,7 +604,7 @@ export const KERNEL_GENERATIONS = [
     id: '0.3.0-rc.5',
     sessionApi: 'own-events' as const,
     /** 末代 tuple 的每一代都带同一声明（`tests/upstream-compat.test.ts` 逐代断言）。 */
-    ceiling: '0.4.0-0',
+    ceiling: '0.5.0-0',
   },
 ] as const;
 
@@ -625,7 +632,7 @@ const EXTRA_PEER_GENERATIONS: Readonly<Record<string, readonly string[]>> = {
  * 某 tuple 里**显式声明**的排他上界（台账 `ceiling` 字段，issue #257）。
  *
  * 同一 tuple 可能有多代（如 0.2.1-rc.2/rc.3/rc.4），声明挂在任意一代上都算该 tuple 的；
- * 现状末代 tuple `0.3.0-rc.1/rc.2/rc.3/rc.4` 逐代都带 `ceiling: '0.4.0-0'`（守卫测试
+ * 现状末代 tuple `0.3.0-rc.1` 至 `rc.5` 逐代都带 `ceiling: '0.5.0-0'`（守卫测试
  * 要求末代 tuple 的每一代都声明）。找不到声明时返回 undefined，
  * 由 {@link segmentCeiling} 落回「下一 patch `-0`」的推导值。
  */
@@ -640,8 +647,8 @@ function declaredSegmentCeiling(base: string): string | undefined {
 
 /**
  * 该版本段的**排他**上界。默认 `下一 patch-0`（semver §11 下 `-0` 低于该段任何正式版与
- * 预发布）；台账带 `ceiling` 声明的 tuple 用声明值（现状：末段 `0.3.0` → `0.4.0-0`，
- * issue #257——把 0.3.x 补丁线一次收掉，对齐 org 其余插件与市场主流）。
+ * 预发布）；台账带 `ceiling` 声明的 tuple 用声明值（现状：末段 `0.3.0` → `0.5.0-0`，
+ * issue #257 把 0.3.x 补丁线一次收掉，2026-12-25 再放行 0.4 线，见 issue #17）。
  */
 function segmentCeiling(base: string): string {
   const declared = declaredSegmentCeiling(base);
@@ -753,9 +760,10 @@ export function peerMatrixEntries(): ReadonlyArray<{ packageName: string; range:
  *
  * ## 末段例外（issue #257）
  *
- * 顶段 `0.3.0` 的上界是台账里**显式声明**的 `0.4.0-0`（`ceiling` 字段），不是
+ * 顶段 `0.3.0` 的上界是台账里**显式声明**的 `0.5.0-0`（`ceiling` 字段），不是
  * 「下一 patch `-0`」的推导值：内核若先出 `0.3.1` / `0.3.2` 补丁线，旧上界会把门禁
- * reject 掉、插件整行消失。低段仍逐 tuple 收紧不动——那几段拦的是真没跑过的 tuple。
+ * reject 掉、插件整行消失；`<0.4.0-0` 还会把 `0.4.0-alpha.1` 一起挡掉（#17）。
+ * 低段仍逐 tuple 收紧不动——那几段拦的是真没跑过的 tuple。
  */
 export function enginesDshRange(): string {
   /** tuple（`major.minor.patch`）→ 该 tuple 内最早已验证的代次 id。 */

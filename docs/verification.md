@@ -1774,3 +1774,47 @@ error），本轮没产生。**不是投递变少**——判据是 `> 0`，两�
   `engines.dsh` 不动；`pnpm-lock.yaml` 随之更新。
 - `scripts/lib/verified-on.ts`：`VERIFIED_ON['1.21.0']` 扩到 20 代。
 - README / README.en：支持矩阵补 `0.3.0-rc.5`、代次数 19 → 20。
+
+## 末段上界再放宽：`<0.4.0-0` → `<0.5.0-0`（issue #17，2026-12-25）
+
+### 结论
+
+- **改的仍然是声明宽度，验证面没变**：`engines.dsh` 与 8 枚 `dsh-*` peer 的尾条款从
+  `>=0.3.0-rc.1 <0.4.0-0` 放宽到 `>=0.3.0-rc.1 <0.5.0-0`。台账末代 tuple
+  （`0.3.0-rc.1` 至 `rc.5`）的 `ceiling` 改为 `'0.5.0-0'`，`enginesDshRange` 与
+  `genPeerRange` 同走 `segmentCeiling`；`VERIFIED_ON` 与代次表都不动。
+- **为什么是 `-0` 而不是 `0.4`**：semver 里 `0.4.0-alpha.1 > 0.4.0-0`，所以 `<0.4.0-0`
+  恰好把 0.4 线的第一个预发布关在门外——issue #17 的用户就是这样被整行 disable 的。
+  写成 `<0.4.0`（DSH-better-sidebar 的写法）反而放行；本仓选 `<0.5.0-0` 是把它再推一格，
+  让 0.4 的 rc 与正式版也落在声明面内。
+- **动机**（2026-12-25 市场普查，下载量前 25 实抓 registry manifest）：18/25 有某种声明，
+  其中 **15 家放行 `0.4.0-alpha.1`**——宽上界（`<0.5.0-0` / `<0.4.0`）、显式钉
+  `0.4.0-alpha.1`、或逐代 caret（`^0.4.0-alpha.1` 展开即 `>=0.4.0-alpha.1 <0.5.0-0`）。
+  停在 0.3 的只剩 dsh-remote / dsh-agent-compare / dsh-ops 三家，且都是「没验过就不写」
+  的白名单派。本仓从 `<0.4.0-0` 挪到 `<0.5.0-0` 是跟这个分布对齐，不是冒进。
+- **跨线的成本只是换了位置**：0.4 线此刻**进了声明面、没进台账**。要让 `alpha` 通道
+  不再「未判定」，还差「把 `0.4.0-alpha.1` 登记进 `KERNEL_GENERATIONS` + 发一版」
+  这两步；已发布的 1.21.0 带着 `<0.4.0-0`，在 0.4 上仍会被拒——**这一格要等下一次发版**。
+
+### 实测
+
+| 面 | 命令 / 取证 | 结论 |
+|---|---|---|
+| 四面（0.4.0-alpha.1） | `node scripts/verify-across-kernels.ts --versions 0.4.0-alpha.1 --steps mount,function,type,gate` | **绿 1 / 红 0 / 未判定 0**（`.verify/across-kernels-2026-12-25T01-29-25-576Z.json`）：同源=same（8）、投递 `spliced=1 dispatch=Y`、已关闭会话 `spliced=2 dispatch=Y`、子会话(depth=1) 不该投=Y、`at` 形状 5/5、type 换线 19 处两个 tsconfig 通过、gate 本代=pass 最新=pass |
+| 回归 | `npm test` + `npm run typecheck` | 140 个文件 **1301/1301** 全绿；两个 tsconfig 都通过 |
+
+⚠️ 第一轮跑 0.4.0-alpha.1 时 mount 判红（`1 required plugin did not activate`，31 个插件
+导入失败），原因是**内核树装坏了**：`~/dsh-versions/0.4.0-alpha.1` 有 10 个目录没有
+`package.json`（`dsh-subprocess` / `dsh-auxiliary-model` / `dsh-compaction` 等），是上一轮
+安装被中途打断留下的残树。`rm -rf` 重装后同一命令全绿。**判红先查树，再查代码。**
+
+### 护栏测试的翻面
+
+- `tests/support-surface.test.ts`：`0.4.0-0` / `0.4.0-rc.1` / `0.4.0` 从「拦」列移走，
+  换成 `0.5.0-0` / `0.5.0-rc.1` / `0.5.0` 接棒；末段条款的上下界逐字断言改钉 `0.5.0-0`
+  （engines 与 8 枚 peer 两侧）；新增 `0.4.0-alpha.1` 与 `0.4.1` 的放行断言——
+  **前者就是 #17 的现场**。
+- `tests/upstream-compat.test.ts`：末代 tuple 的 `ceiling` 常量断言改 `0.5.0-0`；
+  「严格宽于下一 patch `-0` 的推导值」那条照旧成立（推导值是 `0.4.0-0`）。
+- `tests/peer-range-fold.test.ts`：探针集补 `0.4.0-alpha.1` / `0.4.0-rc.1` / `0.4.1` /
+  `0.5.0-0` / `0.5.0-rc.1` / `0.5.0`，上界再动时这几条不会被静默吞掉。
