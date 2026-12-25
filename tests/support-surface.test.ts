@@ -166,13 +166,22 @@ test('同 tuple 向后放行是**契约**而非漏洞（range 写不出白名单
 });
 
 test('末段上界 <0.5.0-0：0.3.x 补丁线与 0.4 线都放行，0.5 线两侧都拦', () => {
-  // 声明侧的事实：末段条款的上界就是台账声明值，engines 与 peer 同走 segmentCeiling。
-  const enginesTail = clauses(pkg.engines.dsh).at(-1);
-  assert.equal(enginesTail?.floor, '0.3.0-rc.1');
-  assert.equal(enginesTail?.ceiling, '0.5.0-0', 'engines 末段上界应是声明的 0.5.0-0');
+  // 声明侧的事实：engines 逐 tuple 一条，**尾条是 0.4.0 段**（该代已入表），上界取推导值
+  // `0.5.0-0`；0.3.0 段那条的上界来自台账的显式 `ceiling` 声明（issue #257 / #17）。
+  const enginesClauses = clauses(pkg.engines.dsh);
+  const enginesTail = enginesClauses.at(-1);
+  assert.equal(enginesTail?.floor, '0.4.0-alpha.1');
+  assert.equal(enginesTail?.ceiling, '0.5.0-0', 'engines 尾条上界应是 0.5.0-0');
+  const threeClause = enginesClauses.find((clause) => clause.floor === '0.3.0-rc.1');
+  assert.ok(threeClause !== undefined, 'engines 应有 0.3.0 段那条');
+  assert.equal(threeClause?.ceiling, '0.5.0-0', '0.3.0 段的上界应是台账声明的 0.5.0-0');
+  // peer 侧同样按 tuple 分段：`0.4.0-alpha.1` 与 `0.3.0-rc.1` 上界虽同为 `0.5.0-0`，
+  // 但**不能**合并——semver 默认不放行「tuple 与任何比较子都不同」的预发布，折掉
+  // 0.4 那条就会丢 `0.4.0-rc.1` 的可安装面（`tests/peer-range-fold.test.ts` 逐点钉着）。
   for (const [packageName, rawRange] of Object.entries(pkg.peerDependencies ?? {})) {
     if (!packageName.startsWith('@deepseek-ai/dsh-')) continue;
     const tail = clauses(String(rawRange)).at(-1);
+    assert.equal(tail?.floor, '0.4.0-alpha.1', `${packageName} 的 peer 尾条下界应是 0.4.0-alpha.1`);
     assert.equal(tail?.ceiling, '0.5.0-0', `${packageName} 的 peer 末段上界应是 0.5.0-0`);
   }
   // 放行面：0.3.x 的补丁线与预发布（内核还没发，放行靠的正是区间语义）。
@@ -214,12 +223,15 @@ test('peer 侧按段收口且**每段都带上界**（peer 是老内核唯一有
       const trimmed = clause.trim();
       assert.match(trimmed, /^>=\S+ <\S+$/, `${packageName} 有条款缺排他上界：${trimmed}`);
     }
-    // 同一版本段只留一条：上下界相同的两条之间不存在空洞，合并后区间不变。
-    const ceilings = range.split('||').map((clause: string) => (clause.trim().split(' ')[1] ?? ''));
+    // 同一版本段只留一条。**段的身份证是下界的 tuple，不是上界**：`0.3.0` 与 `0.4.0`
+    // 两段的上界都是 `0.5.0-0`，拿上界判重会在 0.4 入表后误报。
+    const tuples = range
+      .split('||')
+      .map((clause: string) => (clause.trim().split(' ')[0] ?? '').slice(2).split('-')[0]);
     assert.equal(
-      new Set(ceilings).size,
-      ceilings.length,
-      `${packageName} 同一版本段写了多条条款（同段应合并成一条，见 src/upstream-compat.ts 的 foldSegmentClauses）`,
+      new Set(tuples).size,
+      tuples.length,
+      `${packageName} 同一版本段写了多条条款（同段应合并成一条，见 src/kernel-matrix.ts 的 foldSegmentClauses）`,
     );
   }
   // 合并不许把任何已入表代次收窄掉；同段更晚的 rc 由区间一并覆盖，不要求字面出现下界。

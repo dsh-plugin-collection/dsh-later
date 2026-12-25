@@ -86,19 +86,24 @@ function foldExpected(ids: readonly string[]): string {
     const base = gen.id.split('-')[0];
     if ('ceiling' in gen && typeof gen.ceiling === 'string') declared.set(base, gen.ceiling);
   }
+  /**
+   * **按 tuple 分组，不按上界分组**：`0.3.0` 与 `0.4.0` 两段的上界都是 `0.5.0-0`，
+   * 按上界分组会把它们并成一条，而实现不会——semver 默认不放行「tuple 与任何比较子
+   * 都不同」的预发布，合掉 `>=0.4.0-alpha.1` 就丢了 `0.4.0-rc.1` 的可安装面。
+   */
   const segments = new Map<string, string>();
   for (const id of ids) {
-    const parts = id.split('-')[0]?.split('.') ?? [];
     const base = id.split('-')[0];
-    const ceiling =
-      declared.get(base) ??
-      `${parts.map(Number).slice(0, 2).join('.')}.${Number(parts[2]) + 1}-0`;
-    const held = segments.get(ceiling);
-    if (held === undefined || compare(id, held) < 0) segments.set(ceiling, id);
+    const held = segments.get(base);
+    if (held === undefined || compare(id, held) < 0) segments.set(base, id);
   }
   return [...segments.entries()]
-    .sort((a: [string, string], b: [string, string]) => compare(`${a[0]}-0`, `${b[0]}-0`))
-    .map(([ceiling, floor]) => `>=${floor} <${ceiling}`)
+    .sort((a: [string, string], b: [string, string]) => compare(a[0], b[0]))
+    .map(([base, floor]) => {
+      const parts = base.split('.').map(Number);
+      const ceiling = declared.get(base) ?? `${parts[0]}.${parts[1]}.${parts[2] + 1}-0`;
+      return `>=${floor} <${ceiling}`;
+    })
     .join(' || ');
 }
 
@@ -162,11 +167,6 @@ const FIXED_PROBES = Object.freeze([
 
 const PRE_LABELS = Object.freeze(['0', 'alpha.1', 'alpha.2', 'alpha.3', 'beta.1', 'rc.0', 'rc.1', 'rc.2', 'rc.3', 'rc.4']);
 
-/** 一串 range 覆盖的版本段（上界）集合。 */
-function ceilingSet(range: string): string[] {
-  return clauses(range).map((clause) => clause.ceiling);
-}
-
 /** 每个段 [下界 patch, 上界 patch] 之间逐 patch × 逐标签的探针，外加段上界本身。 */
 function dynamicProbes(ranges: readonly string[]): string[] {
   const probes = new Set<string>();
@@ -197,8 +197,10 @@ function legacyPeerRange(packageName: string): string {
 test('merged peer range 的形状：每段一条，下界是该段最早的已验证代次', () => {
   for (const { packageName, range } of peerMatrixEntries()) {
     const list = clauses(range);
-    const ceilings = list.map((clause) => clause.ceiling);
-    assert.equal(new Set(ceilings).size, ceilings.length, `${packageName} 同段出现多条条款`);
+    // 「同段一条」的判据是**下界所在的 tuple 唯一**，不是上界唯一：`0.3.0` 与 `0.4.0`
+    // 两段的上界都是 `0.5.0-0`，拿上界当段的身份证会在 0.4 入表后误报。
+    const tuples = list.map((clause) => clause.floor.split('-')[0]);
+    assert.equal(new Set(tuples).size, tuples.length, `${packageName} 同段出现多条条款`);
 
     const ids = KERNEL_GENERATIONS.map((g) => g.id);
     if (packageName === '@deepseek-ai/dsh-commands') {
@@ -206,20 +208,24 @@ test('merged peer range 的形状：每段一条，下界是该段最早的已�
       assert.equal(list[0]?.ceiling, '0.0.2-0');
     }
     // 每个段的下界必须是落在该段的已入表代次里最早的一个（commands 的 0.0.1 段除外）。
-    for (const { floor, ceiling } of list) {
-      const inSegment = ids.filter((id) => genPeerRange(id).endsWith(` <${ceiling}`));
+    for (const { floor } of list) {
+      const tuple = floor.split('-')[0];
+      const inSegment = ids.filter((id) => id.split('-')[0] === tuple).sort();
       if (inSegment.length === 0) continue;
       assert.equal(
         floor,
         inSegment[0],
-        `${packageName} 的 ${ceiling} 段下界应是 ${inSegment[0]}，实际 ${floor}`,
+        `${packageName} 的 ${tuple} 段下界应是 ${inSegment[0]}，实际 ${floor}`,
       );
     }
     // 生成器给了"每代一条"，折叠器必须真的合掉同段冗余，否则条款数守恒。
     const legacy = legacyPeerRange(packageName);
+    const legacySegments = new Set(
+      legacy.split('||').map((clause) => clause.trim().split(' ')[0]!.slice(2).split('-')[0]),
+    );
     assert.equal(
       list.length,
-      new Set(ceilingSet(legacy)).size,
+      legacySegments.size,
       `${packageName} 的条款数应等于旧串覆盖的版本段数（折叠语义）`,
     );
     assert.ok(list.length <= clauses(legacy).length, `${packageName} 折叠后条款数反而变多`);
