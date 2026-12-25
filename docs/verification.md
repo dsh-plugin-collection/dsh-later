@@ -1818,3 +1818,50 @@ error），本轮没产生。**不是投递变少**——判据是 `> 0`，两�
   「严格宽于下一 patch `-0` 的推导值」那条照旧成立（推导值是 `0.4.0-0`）。
 - `tests/peer-range-fold.test.ts`：探针集补 `0.4.0-alpha.1` / `0.4.0-rc.1` / `0.4.1` /
   `0.5.0-0` / `0.5.0-rc.1` / `0.5.0`，上界再动时这几条不会被静默吞掉。
+
+## UI 面：账号面板的间歇性 console.error 进白名单（2026-12-25）
+
+### 现象
+
+`verify:ui --versions 0.4.0-alpha.1` 第一次跑判红，结构判据全过（按钮=Y、dock=1 行、
+面板=Y、badge=1、警告=0），只挂在 `errors` 里的这一条：
+
+```
+[deepseek-account] account read failed {field: profile}
+```
+
+它出自内核自己的账号面板 `@deepseek-ai/dsh-client-ui-settings-account`，不是本插件的
+渲染面。而 `rowVerdict` 的判据是「控制台错误数为 0」，一条就翻红。
+
+### 取证
+
+| 查了什么 | 结果 |
+|---|---|
+| 同机同脚本重跑 rc.5 对照 | `错误=0`、通过 1 —— 不是环境抖动，也不是 playwright 版本 |
+| 账号**服务**本体 `dsh-deepseek-account/src` | rc.5 与 0.4.0-alpha.1 **逐字节相同**，`getProfile` 一字未改 |
+| 账号**面板** `dsh-client-ui-settings-account` | 0.4 有变：新增 `HeroGreeting.tsx` / `config.ts`、多语种文案、`index.ts` 配置面重构 |
+| 内核关联服务键名 | 0.4 把 `remote.<ns>` 全改成 `remote:<ns>`（点号 45→0、冒号 0→46）；升级指南 `cordis-associate-colon` 记为兼容变更，运行时仍收旧写法 |
+| 同一助手的另一路 `balance` | **没报错** —— remote 通道是通的，只有 `getProfile` 返回了 `!ok` |
+| `getProfile` 的文档注释 | 「signed out 时返回 null」；测试实例是全新 `DSH_HOME`、未登录 |
+
+**但它复现不了。** 随后 0.4.0-alpha.1 与 rc.5 各跑 3 轮共 6 次，`errors` 全为 0；
+连同首次那条，累计 7 次里出现 1 次。所以准确的描述是**间歇性竞态**（未登录实例上
+`getProfile` 的 null 被当失败），不是「0.4 必现的回归」。机制没有坐实，只是最省事的解释。
+
+### 处置
+
+给 `scripts/ui-matrix/run.ts` 加一张 `KNOWN_CONSOLE_ERRORS` 表：命中的错误**不算红**，
+但照样进结论格（`控制台错误：0（另已知内核侧 1）`）与 matrix.json，并在结论里附一条依据。
+**没登记过的错误一律照红**——这张表是「以后不算我们的账」的登记处，加条目要能复核。
+
+打印口径与 `rowVerdict` 统一走 `splitConsoleErrors()`，避免「打印 0 条、判红 1 条」
+这种同一个结论算两遍的老毛病（badge 那次就是这么漏的）。
+
+`tests/ui-matrix-harness.test.mjs` 新增一条：已知错误判绿且结论格里看得见、已知+未知
+混合照红且只报未知条数、零错误时格式与从前逐字相同。17/17 通过。
+
+### 为什么不报上游
+
+`deepseek-ai/deepseek-harness` 的 issues 是关的（`has_issues: false`，只开 discussions），
+且 0.4 还在 alpha——一条 7 次里出现 1 次、机制未坐实的噪声，等它出 rc 再看比现在开
+一条 discussion 划算。
