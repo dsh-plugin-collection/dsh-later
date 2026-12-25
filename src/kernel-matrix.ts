@@ -504,8 +504,8 @@ export const KERNEL_GENERATIONS = [
   },
   {
    /**
-    * `0.3.0-rc.3` 代次：npm `latest` 与 `next` 双通道当前都指向它
-    * （`alpha` 仍停在 `0.3.0-alpha.1`），也是 live GUI（`127.0.0.1:3080`）跑的那代。
+    * `0.3.0-rc.3` 代次：登记时 npm `latest` 与 `next` 双通道都指向它
+    * （`alpha` 仍停在 `0.3.0-alpha.1`），当时也是 live GUI（`127.0.0.1:3080`）跑的那代。
     *
     * **代码零适配，逐项核过**（rc.2 → rc.3 两棵已装树逐包 `diff -rq`）：
     *
@@ -537,8 +537,9 @@ export const KERNEL_GENERATIONS = [
   },
   {
    /**
-    * `0.3.0-rc.4` 代次：npm `latest` 与 `next` 双通道当前都指向它
-    * （`alpha` 仍停在 `0.3.0-alpha.1`），也是 live GUI（`127.0.0.1:3080`）跑的那代。
+    * `0.3.0-rc.4` 代次：登记时 npm `latest` 与 `next` 双通道都指向它
+    * （`alpha` 仍停在 `0.3.0-alpha.1`）；`next` 自 rc.5 起已转向，`latest` 仍停在它，
+    * live GUI（`127.0.0.1:3080`）跑的也是它。
     *
     * **代码零适配，逐项核过**（rc.3 → rc.4 两棵已装树逐包 diff）：
     *
@@ -559,6 +560,41 @@ export const KERNEL_GENERATIONS = [
     * 「0.3.0-rc.4」一节。
     */
     id: '0.3.0-rc.4',
+    sessionApi: 'own-events' as const,
+    /** 末代 tuple 的每一代都带同一声明（`tests/upstream-compat.test.ts` 逐代断言）。 */
+    ceiling: '0.4.0-0',
+  },
+  {
+    /**
+    * `0.3.0-rc.5` 代次：npm `next` 通道当前指向它（`latest` 仍是 `0.3.0-rc.4`，
+    * `alpha` 仍是 `0.4.0-alpha.1`）；live GUI（`127.0.0.1:3080`）跑的仍是 rc.4。
+    *
+    * **代码零适配，逐项核过**（rc.4 → rc.5 两棵已装树逐包 `diff -rq`，各 389 个包）：
+    *
+    *  - 378 个包有差异，其中 **368 个只差 `package.json` 的版本号**；
+    *  - 8 枚 kernel-scoped 包（agent / commands / llm / schedule / session /
+    *    session-projection / settings / tools）、主包 `dsh` 与插件客户端内联面
+    *    （`dsh-client-ui-primitives` / `theme` / `renderer` / `conversation` /
+    *    `locale`）全落在前一类，**零文件差异**；
+    *  - 其余差异只有内嵌版本串/构建串（`dsh-timeline`、`dsh-exec-host`、
+    *    `dsh-client-ui-connectors`、`dsh-client-ui-sidebar`、
+    *    `dsh-client-ui-settings-account` / `-general`，以及 `dsh-client-modules`
+    *    的内嵌 commit `63fc956` → `2166715`）；
+    *  - 有实质变更的三处都不在本插件面上：`dsh-tool-pwsh`（`description` 改为
+    *    执行期可省、模型 schema 仍严格）、`dsh-client-ui-tool`（终端卡片识别
+    *    pwsh 转后台的 marker）、`dsh-cua-windows`（Windows 原生二进制）。
+    *    上游 tag 区间 `dsh-v0.3.0-rc.4...dsh-v0.3.0-rc.5` 共 7 个提交：上述两处
+    *    修复 + 两条测试/快照对齐 + 发布与合并。
+    *
+    * 实证（`--versions 0.3.0-rc.5 --steps mount,function,type,gate`）：四面全绿
+    * （同源=same、投递 `spliced=1 dispatch=Y`、已关闭会话 `spliced=2 dispatch=Y`、
+    * 子会话不该投=Y、`at` 形状 5/5、type 换线 19 处两个 tsconfig 通过、
+    * gate 本代=pass 最新=pass）；UI 面
+    * `npm run verify:ui -- --versions 0.3.0-rc.5` 通过（按钮=Y、dock=1 行、
+    * 面板=Y、badge=1、错误=0 警告=0）。详见 `docs/verification.md`
+    * 「0.3.0-rc.5」一节。
+    */
+    id: '0.3.0-rc.5',
     sessionApi: 'own-events' as const,
     /** 末代 tuple 的每一代都带同一声明（`tests/upstream-compat.test.ts` 逐代断言）。 */
     ceiling: '0.4.0-0',

@@ -1718,3 +1718,59 @@ Cannot read properties of undefined (reading 'parent')
   `engines.dsh` 不动；`pnpm-lock.yaml` 随之更新。
 - `scripts/lib/verified-on.ts`：`VERIFIED_ON['1.20.0']` 扩到 19 代。
 - README / README.en：支持矩阵补 `0.3.0-rc.4`、代次数 18 → 19。
+
+## `0.3.0-rc.5`：pwsh 描述可选化与终端卡片，插件零适配（2026-12-25）
+
+### 结论
+
+内核 `next` 通道指向 `0.3.0-rc.5`（`latest` 仍是 `0.3.0-rc.4`，`alpha` 仍是
+`0.4.0-alpha.1`），live GUI（`127.0.0.1:3080`）跑的还是 rc.4。插件**零代码适配**：
+`0.3.0-rc.5` 入台账（继承末代 tuple 的 `ceiling: '0.4.0-0'`），`devDependencies`
+11 枚 kernel-scoped 包升到 `0.3.0-rc.5`，`VERIFIED_ON['1.21.0']` 扩到 20 代。
+`engines.dsh` 尾条款与 8 枚 peer 一字未动——0.3.x 补丁线本就在 #257 的 `<0.4.0-0`
+语义里，`npm run sync:peers` 复核为 already in sync。
+
+这次登记同时把 `next` 通道从空转救回来：此前 `latest` / `next` / `alpha` 三个
+dist-tag 全塌在 `1.21.0`，装 kernel@next 的人拿到的插件与 latest 用户完全一样。
+
+### 内核侧事实（对已装树逐包 diff，再与上游 tag 对比）
+
+- **rc.4 → rc.5**：两棵树各 389 个 `@deepseek-ai/*` 包，378 个有差异，其中
+  **368 个只差 `package.json` 的版本号**。
+- 8 枚 kernel-scoped 包（agent / commands / llm / schedule / session /
+  session-projection / settings / tools）、主包 `dsh` 与插件客户端内联面
+  （`dsh-client-ui-primitives` / `theme` / `renderer` / `conversation` / `locale`）
+  全部落在「只差版本号」那一类，**零文件差异**。
+- 其余文件差异只有**内嵌版本串/构建串**：`dsh-timeline`、`dsh-exec-host`、
+  `dsh-client-ui-connectors`、`dsh-client-ui-sidebar`、
+  `dsh-client-ui-settings-account` / `-general`，以及 `dsh-client-modules` 的
+  内嵌 commit `63fc956` → `2166715`。
+- 有实质变更的三处都不在本插件面上：`dsh-tool-pwsh`（`description` 改为执行期
+  可省、模型 schema 仍严格）、`dsh-client-ui-tool`（终端卡片识别 pwsh 转后台的
+  marker）、`dsh-cua-windows`（Windows 原生二进制）。上游
+  `dsh-v0.3.0-rc.4...dsh-v0.3.0-rc.5` 共 7 个提交：上述两处修复 + 两条
+  测试/快照对齐 + 发布与两个 PR merge。
+
+### 四面实测
+
+| 面 | 命令 / 取证 | 结论 |
+|---|---|---|
+| mount / function / type / gate | `node scripts/verify-across-kernels.ts --versions 0.3.0-rc.5 --steps mount,function,type,gate` | **绿 1 / 红 0 / 未判定 0**（`.verify/across-kernels-2026-12-25T01-02-23-390Z.json`）：内核树现场安装（pin 11 个关键包）、同源=same、投递 `spliced=1 dispatch=Y`、已关闭会话 `spliced=2 dispatch=Y`、子会话(depth=1) 不该投=Y、`at` 形状 5/5、type 换线 19 处两个 tsconfig 通过、gate 本代=pass 最新=pass |
+| UI | `PLAYWRIGHT_MODULE=… PLAYWRIGHT_CHROMIUM_PATH=… npm run verify:ui -- --versions 0.3.0-rc.5 --out .verify/ui-rc5` | **通过 1 / 不通过 0**：按钮=Y、dock=1 行、面板=Y、badge=1（matched 16 / badgeable 1）、错误=0 警告=0（`.verify/ui-rc5/matrix.html`）。日志里的 `HTTP 401` 与历次一样是端口探活状态 |
+| 回归 | `npm test` + `npm run typecheck` | 见下节常量 |
+
+⚠️ 本轮主用例报 `spliced=1`，而 rc.1–rc.4 报的是 `spliced=2`：多出来的那条来自
+`dsh-agent-loop` 的 `returnClaims()`（回归探针没有 provider/model，回合开步前
+error），本轮没产生。**不是投递变少**——判据是 `> 0`，两种形状都绿。
+
+### 声明面同步
+
+- `src/kernel-matrix.ts`：追加 `0.3.0-rc.5`；末代 tuple 的五代逐代带
+  `ceiling: '0.4.0-0'`（`tests/upstream-compat.test.ts` 逐代断言不变）。顺手把
+  rc.3 / rc.4 两条注释里「`latest` 与 `next` 双通道**当前**都指向它」改成登记时
+  的时态——`next` 已经转到 rc.5，留着「当前」会误导下一个人。
+- `package.json`：`devDependencies` 的 11 枚 kernel-scoped 包 `0.3.0-rc.4` →
+  `0.3.0-rc.5`（`tests/upstream-compat.test.ts` 的常量断言同步更新）；peer 与
+  `engines.dsh` 不动；`pnpm-lock.yaml` 随之更新。
+- `scripts/lib/verified-on.ts`：`VERIFIED_ON['1.21.0']` 扩到 20 代。
+- README / README.en：支持矩阵补 `0.3.0-rc.5`、代次数 19 → 20。

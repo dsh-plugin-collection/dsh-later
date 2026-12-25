@@ -4,6 +4,12 @@
 
 ## 未发布
 
+- **chore** **登记 `0.3.0-rc.5` 内核代次，确认代码零适配**。内核 `next` 通道已指向 `0.3.0-rc.5`（`latest` 仍是 `0.3.0-rc.4`，`alpha` 仍是 `0.4.0-alpha.1`）；对已装树逐包 diff：389 个包中 378 个有差异、其中 **368 个只差 `package.json` 的版本号**，8 枚 kernel-scoped 包、主包 `dsh` 与客户端内联面（primitives / theme / renderer / conversation / locale）零文件差异，其余差异只有内嵌版本串/构建串；有实质变更的只有 `dsh-tool-pwsh`（`description` 执行期可省、模型 schema 仍严格）、`dsh-client-ui-tool`（终端卡片识别 pwsh 转后台的 marker）与 `dsh-cua-windows` 原生二进制，都不在本插件面上（上游 `dsh-v0.3.0-rc.4...dsh-v0.3.0-rc.5` 共 7 个提交）。`0.3.0-rc.5` 入 `KERNEL_GENERATIONS`（继承末代 tuple 的 `ceiling: '0.4.0-0'`），`devDependencies` 11 枚 kernel-scoped 包升到 `0.3.0-rc.5`，`VERIFIED_ON['1.21.0']` 扩到 20 代；四面 **绿 1 / 红 0**、UI 真 GUI **通过 1 / 不通过 0**（badge=1、错误=0）、`npm test` 140 个文件 1301/1301、双 tsconfig 通过、发布面自检通过。顺带把 `next` 通道从空转救回来：此前 `latest` / `next` / `alpha` 三个 dist-tag 全塌在 `1.21.0`。详见 `docs/verification.md`。
+
+### English
+
+- **chore** **Registers kernel generation `0.3.0-rc.5` and confirms zero code adaptation.** `next` now points at `0.3.0-rc.5` (`latest` is still `0.3.0-rc.4`). Of 389 installed packages, 378 differ and 368 of those differ only in the `package.json` version string; the eight kernel-scoped packages, the `dsh` main package and the client-inline surface are byte-identical. The only substantive changes — `dsh-tool-pwsh` (optional `description` at execution), `dsh-client-ui-tool` (terminal card recognises the pwsh background-promotion marker) and `dsh-cua-windows` native binaries — are all off this plugin's surface. Four faces green, real-GUI matrix passing, 1301/1301 tests, both tsconfigs clean. This also ends the empty `next` channel: all three dist-tags had collapsed onto `1.21.0`.
+
 ## 1.21.0 — 2026-12-23
 
 - **feat** **繁体中文时间写法与时段词被认出来了**（[issue #16](https://github.com/dsh-plugin-collection/dsh-later/issues/16)）。`明天10點`、`後天9點`、`30分鐘後`、`兩小時後`、`一個鐘頭後`、`十點半` 与简体同解；`早上/上午/下午/晚上` 时段词新增支持（`明天下午3点` → 15:00），与 24 小时制冲突的 `下午15点` 报「数值无效」而不猜。根因是字形变体被复制进正则：匹配层重写为「词典（变体 = 同词条的拼法）→ 最长匹配扫描 → 语言无关语法」（`src/time-matcher.ts` + `src/time-words.ts` 重构），正文改从**原文**切（归一化只作用于匹配视图），`落後檢查` / `鐘聲響起` / 全角字母原样保留；`parseScheduleSpec` 走同一条路。既有 1276 条用例零回归，新增 10 条钉住 issue 里的每一行输入。
