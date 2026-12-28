@@ -4,6 +4,8 @@
 
 ## 未发布
 
+## 1.23.0 — 2026-12-28
+
 - **chore** **登记 `0.4.0-alpha.3` / `0.4.0-rc.1` 内核代次（当前 `alpha` 与 `latest`/`next` 通道），并把 GitHub `main` 的 PR #18 与 issue #19 修复合流到同一条 main**。两代逐包源码对照关键面未变（抽样 28 个包；`alpha.3 → rc.1` 源码零差异，仅 cordis/schemastery 依赖范围升级；chat 侧仅移除本插件未使用的 `batchStart`）。四面 `mount,function,type,gate` **绿 2 / 红 0 / 未判定 0**、`verify:ui` 两代全过、`verify:interop`（+ `dsh-rewind-plugin@0.30.0-alpha.4`）两代全过；`devDependencies` 11 枚 kernel-scoped 包升到 `0.4.0-rc.1`，`VERIFIED_ON['1.23.0']` 覆盖 23 代（1.23.0 尚未发布）。
 
 - **fix** **长轮次等待期间的到期提醒不再标红为错误，dispatch 写盘失败会自动补写**：到期提醒通过 `followup` + 等待会话空闲投递；会话处于常驻长轮次（turn 保持打开）时，提醒会正常停留在「到点待发送」。旧样式把这种 overdue 状态标成 error 红色且 tooltip 写「已到期」，把正常等待误报成故障；现改为中性 secondary 色，文案改为「待发送 · 等待当前长轮次或会话空闲」，分组状态徽标的 overdue 档也从 error 降为 info。另修复：消息已 `followup` 成功但 `schedule/change {operation:'dispatch'}` 写盘失败时，记录会留在 active 状态并在下次 drive 重复投递；现在会登记待补写 dispatch，约 1 秒后重试补写并刷新到期索引，期间跳过该记录不再重复投递（周期提醒补写保留 `acceptedAt`，手动插话路径同样覆盖并排 1 秒重试）。新增 `tests/overdue-neutral.test.ts` 与 runtime 回归用例。
