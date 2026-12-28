@@ -18,11 +18,16 @@
 
 - **chore** **Registers kernel generations `0.4.0-alpha.3` / `0.4.0-rc.1` and merges the PR #18 / issue #19 fixes onto one main.** A 28-package source diff finds nothing on the plugin surface; mount / function / type / gate are green on both generations and `VERIFIED_ON['1.23.0']` now covers 23 generations.
 
+
 - **fix** **Overdue reminders during a long-turn wait no longer render as errors, and a failed dispatch write is retried.** Overdue rows take a neutral waiting copy; a `dispatch` that fails after a successful followup/steer is remembered and reconciled on the next drive without re-delivering.
 
 - **fix** **The scheduled-message marker no longer hides dsh-rewind's ↶ and other inline actions** ([issue #19](https://github.com/dsh-plugin-collection/dsh-later/issues/19)). It wraps the official priority-0 entries instead of shadowing them with a `-10` row, so the `user-actions` outlet survives.
 
 - **fix** **`/schedule` reminders render as "Scheduled reminder · HH:MM · content", not a collapsed "Automation task"** ([issue #19](https://github.com/dsh-plugin-collection/dsh-later/issues/19)). A `laterReminder` marker lets the client wrap the official `turn-trigger` so only dsh-later rows change.
+
+### 致谢
+
+- **[@HeHeHe-Gu](https://github.com/HeHeHe-Gu)**：本版 #19 由其报出（定时消息标记覆盖整行使 ↶ 消失、`/schedule` 提醒折叠成「自动化任务」），两处修复落在本版。
 
 ## 1.22.0 — 2026-12-25
 
