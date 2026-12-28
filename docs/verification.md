@@ -1942,3 +1942,17 @@ error），本轮没产生。**不是投递变少**——判据是 `> 0`，两�
 | 真 GUI A/B（0.4.0-alpha.1 + rewind 0.30.0-alpha.4，无模型 key） | 隔离实例经 composer 执行 `/later +4s` 与 `/schedule +4s`；修复前 HEAD lib vs 修复后 lib | 修复前：`/later` 行 `rewind=0 mark=1`，`/schedule` 行无提醒行、官方 `自动化任务`；修复后：`/later` 行 `rewind=1 mark=1`、`/schedule` 行 `.ss-later-reminder-text` = `定时提醒 · 10:43 · REMIND-EXP-2`，console 错误 0、警告 0 |
 | 真 GUI 普通消息 + meta/hover 档 | 同隔离实例，`bubbleMarker` 置 `meta` / `hover`：发普通消息与 `/later +4s` | 普通消息行：`[复制, 回退到此消息]`、无标记；`/later` 行：`meta` 文案「定时发送 · 10:46」且 rewind=1；`hover` 标记带 `data-ss-hover=1` 且 rewind=1；console 错误 0 |
 | 说明 | `verify:ui` 的明文口径是「不烧模型」，所以**不**在矩阵里跑 `/schedule +4s` 投递（有真实凭据时会触发模型请求）；提醒行与跨插件互操作由 `verify:interop` 用无模型凭据覆盖。合成 session 日志的尝试未采用（侧栏刷新依赖 workspace 登记） | 证据脚本与截图：`verify:interop` 可随时重跑；规则见 `AGENTS.md`「宿主插槽与消息 source 的接入规则」 |
+
+## `0.4.0-alpha.3` / `0.4.0-rc.1`：补登记新内核代次（2026-12-28）
+
+npm `@deepseek-ai/dsh` 的通道已前进到 `latest`/`next` = `0.4.0-rc.1`、`alpha` = `0.4.0-alpha.3`（2026-12-26 发布）。本轮把两代登记进 `KERNEL_GENERATIONS`，并同步合流了两条 main（Gitea `#280` 的 issue #19 修复 + GitHub `#18` 的 overdue/dispatch 修复）：
+
+| 面 | 命令 / 取证 | 结论 |
+|---|---|---|
+| 静态源码对照（28 个包 `npm pack`） | alpha.1 → alpha.3 → rc.1 | 关键面未变：`dsh-client-ui-slots` 与 renderer 逐字节相同；chat 的 `user/steering/context/turn-trigger`、`user-actions`、`user.content`、`renderFactorySlot` 仍在；`TurnTriggerNodeView`/`turn-trigger.ts`/`message.ts` 零 diff；`alpha.3 → rc.1` 源码零差异（仅 cordis/schemastery 范围与版本号；chat 仅移除未使用的 `batchStart`）；sidebar `role=tree/treeitem`、`data-chat-flow-kind`、`sidebar.session.row.leading` 仍在 |
+| 跨内核（两代） | `node scripts/verify-across-kernels.mjs --versions 0.4.0-rc.1,0.4.0-alpha.3 --steps mount,function,type,gate` | **绿 2 / 红 0 / 未判定 0**：同源=same、投递 spliced=1 dispatch=Y、已关闭会话 spliced=2 dispatch=Y、子会话不该投=Y、at 形状 5/5、type 换线 19 处两个 tsconfig 通过、gate 本代=pass 最新=pass |
+| UI 矩阵（两代） | `PLAYWRIGHT_MODULE=… npm run verify:ui -- --versions 0.4.0-rc.1,0.4.0-alpha.3 --port-base 3670 --out /tmp/ui-matrix-reg`（先以 alpha.1 devDeps 跑过 `/tmp/ui-matrix-new` 也全过；本行是 devDeps 升到 rc.1、lib 重建后的最终复跑） | **通过 2 / 不通过 0**：两代均 按钮=Y、dock=1、面板=Y、badge=1、错误=0、警告=0；矩阵 `/tmp/ui-matrix-reg/matrix.html` |
+| 跨插件 / 提醒行真 GUI（两代） | `PLAYWRIGHT_MODULE=… npm run verify:interop -- --version 0.4.0-rc.1 --port 3732` 与 `--version 0.4.0-alpha.3 --port 3733`（无模型凭据 + `dsh-rewind-plugin@0.30.0-alpha.4`） | 两代全过：normalRow/normalOfficialCopy/normalNoMarker/normalRewind、laterRow/laterMarker/laterOfficialCopy/laterRewind、reminderRow/reminderText、consoleErrors 全 true；最终复跑（rc.1 devDeps 重建后）reminderText 分别为 `定时提醒 · 15:58 · REMIND-INTEROP-6ZJJ08`、`定时提醒 · 15:59 · REMIND-INTEROP-6ZKBUH`；consoleWarns=0（首轮 `--port 3732/3733` 也全过） |
+| 登记面 | `src/kernel-matrix.ts`、`package.json`、`scripts/lib/verified-on.ts`、README | 追加 `0.4.0-alpha.3` / `0.4.0-rc.1`（两代均带 `ceiling:'0.5.0-0'`，`alpha.2` 不入表：当时不是任何 dist-tag，源码与 alpha.3/rc.1 一致）；版本 1.22.0 → **1.23.0**（尚未发布）；11 枚 kernel-scoped devDependencies 升到 `0.4.0-rc.1`；`VERIFIED_ON['1.23.0']` 覆盖 23 代；README/README.en 支持矩阵与代次数 21 → 23，并修正上界说明（0.3.x/0.4.x 声明上界均为 `<0.5.0-0`） |
+
+发版前仍需：`npm publish`（1.23.0）、`node scripts/sync-generation-tags.ts --apply`、给 GitHub #19 回复并关闭；`alpha.2` 若以后有外部需要再补登记。
