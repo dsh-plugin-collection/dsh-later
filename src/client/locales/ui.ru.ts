@@ -18,6 +18,7 @@ import type { zh } from './ui.js';
 const dict: { [K in keyof typeof zh]: string } = {
   buttonSchedule: 'Отложенная отправка',
   panelTitle: 'Запланированные напоминания',
+  reminderRowTitle: 'Запланированное напоминание',
   close: 'Закрыть',
   quickGroupLabel: 'Быстрый выбор времени',
   quick10m: 'Через 10 минут',

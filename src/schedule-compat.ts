@@ -28,6 +28,7 @@ import {
   versionAtLeast,
   type KernelVersion,
 } from './upstream-compat.js';
+import { withLaterReminderMarker } from './later-message-source.js';
 
 const { ScheduleId } = sched;
 
@@ -266,11 +267,19 @@ export function messageSourceDecision(options: MessageSourceProbeOptions = {}): 
  *
  * `form:'notice'` + `summary` 两代都在（`ContextFormed` 未变），保留。
  *
+ * `reminder: true` 时再挂 `laterReminder` 标记（issue #19）：客户端据此把自己的
+ * 到点提醒与官方 `dsh-schedule` 的提醒分开，给前者一行可读的「定时提醒 · …」。
+ * 改动通知（`[SCHEDULE CHANGE]`）与暂停留档的通知不传这个选项——它们不是投递。
+ *
  * 不能用具名类型断言跨代：source 的字面量 union 在两代不同，断言只会把
  * 编译错误推迟到运行期。
  */
-export function scheduleMessageSource(boundedSummary: string): Record<string, unknown> {
-  const base = { form: 'notice', summary: boundedSummary };
+export function scheduleMessageSource(
+  boundedSummary: string,
+  options?: { readonly reminder?: boolean },
+): Record<string, unknown> {
+  const plain = { form: 'notice', summary: boundedSummary };
+  const base = options?.reminder === true ? withLaterReminderMarker(plain) : plain;
   const { kind } = messageSourceDecision();
   return kind === 'schedule'
     ? { kind, ...base }
@@ -511,4 +520,3 @@ export function decodeScheduleChangeCompat(data: unknown): ScheduleChange {
 export function toChangePayload(record: ScheduleRecord): never {
   return record as never;
 }
-

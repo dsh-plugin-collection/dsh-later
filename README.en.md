@@ -291,7 +291,7 @@ Works out of the box. Adjust in **DSH Settings → Plugins → Session Scheduler
 | Interjection delivery | Which queue "Send interjection" uses: own turn (default, safe) / current turn (faster, can drop in an edge case) | Own turn |
 | Delivery confirmation / on unconfirmed | Whether to verify a reminder really landed, and what to do when it isn't confirmed | On / keep |
 | Clock icon style | `auto` (by kernel version: official on 0.3.0+ / modern on 0.2.x / classic on 0.1.x) / `official` / `modern` / `classic` | auto |
-| Scheduled message marker | Clock marker on bubbles delivered by `/later`: `left` always beside the bubble / `meta` a small line above / `hover` only on hover / `off` leaves rendering to the host. **Only effective on kernel 0.2.1+** | left |
+| Scheduled message marker | Clock marker on bubbles delivered by `/later`: `left` always beside the bubble / `meta` a small line above / `hover` only on hover / `off` adds no marker (the official row renders as shipped). It only layers the marker and never hides the official action row or other plugins' buttons (e.g. dsh-rewind's ↶). **Only effective on kernel 0.2.1+** | left |
 | **Advanced syntax** (Beta) | Master switch for multi-shot forms: `+1h*3`, `+1h+1h+0.5h`, `15:32+16:32`, `9:00+1d`. When off, those forms are rejected with a pointer back to settings | **On** |
 
 > Advanced syntax is marked Beta because **the resulting presentation still needs watching**.

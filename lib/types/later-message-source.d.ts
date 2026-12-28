@@ -14,3 +14,11 @@ export declare function laterUserSource(input: {
     readonly count: number;
 }): LaterUserSource;
 export declare function readLaterMarker(source: unknown): LaterUserMessageMarker | undefined;
+export declare const LATER_REMINDER_VERSION = 1;
+export interface LaterReminderMarker {
+    readonly v: number;
+}
+export declare function withLaterReminderMarker<T extends Record<string, unknown>>(base: T): T & {
+    readonly laterReminder: LaterReminderMarker;
+};
+export declare function readLaterReminderMarker(source: unknown): LaterReminderMarker | undefined;

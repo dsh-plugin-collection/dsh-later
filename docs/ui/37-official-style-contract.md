@@ -49,9 +49,9 @@ border-radius: var(--dsw-radius-md, 12px);
 
 为什么不能省：`border-radius: var(--dsw-radius-md)` 在 token 未定义时是**无效声明**，回退值是 `0`（Chromium 实测：`borderRadius === '0px'`），不是"用默认圆角"。
 
-**现状（2026-12，issue #227 已修）：17 处 radius 引用全部带兜底**，兜底值照上表（xs=4px / sm=8px / md=12px / lg=16px / xl=20px）。这份契约原先记的是「12 处、一处都没修」——两处都过时了：
+**现状（2026-12，issue #227 已修）：16 处 radius 引用全部带兜底**，兜底值照上表（xs=4px / sm=8px / md=12px / lg=16px / xl=20px）。这份契约原先记的是「12 处、一处都没修」——两处都过时了：
 
-- 计数起初少了一处。后来时钟风格图标下拉又加了 2 处（`.ss-select-menu` 的 `md` 与 `.ss-select-option` 的 `sm`），外观折叠卡面又加了 2 处（`.ss-sectionCollapsible` 的 `md` 与 `.ss-section-toggle` 的 `sm`），现为 **17 处**，所以**这条计数本身也要跟着查**，别把「文档写 12」当成「代码只有 12」。
+- 计数起初少了一处。后来时钟风格图标下拉又加了 2 处（`.ss-select-menu` 的 `md` 与 `.ss-select-option` 的 `sm`），外观折叠卡面又加了 2 处（`.ss-sectionCollapsible` 的 `md` 与 `.ss-section-toggle` 的 `sm`）；issue #19 把自绘操作行（`.ss-later-copy`）与兜底气泡（`.ss-later-fallback`）两处删掉、给提醒行（`.ss-later-reminder`）加了 1 处，现为 **16 处**，所以**这条计数本身也要跟着查**，别把「文档写 12」当成「代码只有 12」。
 - 修的时候有一处是**复合简写**：`.ss-dock-body` 的 `border-radius: var(--dsw-radius-lg, 16px) var(--dsw-radius-lg, 16px) 0 0`。**每个分量都要带兜底** —— 只给第一个分量是常见的半修法，后两个分量缺失时同样让整条声明失效。
 
 断言（`tests/dock-official-css.test.ts`，两条，且带内存变异自证）：
@@ -396,7 +396,7 @@ corner-shape: round;          /* 块外：匹配不到 .ss-dot，零作用 */
 
 | 断言 | 查什么 | 落地 |
 |---|---|---|
-| 无裸 token | `styles.ts` 里每个 `var(--dsw-…` 必须要么带 `,` 兜底，要么对应 token 在**最老代次**也定义 | ✅ 部分落地：`tests/dock-official-css.test.ts` 已覆盖 `--dsw-radius-*`（17 处，§2）与 `--dsw-focus-ring-width`（§4）两类 |
+| 无裸 token | `styles.ts` 里每个 `var(--dsw-…` 必须要么带 `,` 兜底，要么对应 token 在**最老代次**也定义 | ✅ 部分落地：`tests/dock-official-css.test.ts` 已覆盖 `--dsw-radius-*`（16 处，§2）与 `--dsw-focus-ring-width`（§4）两类 |
 | 无幽灵 token | `--dsw-alias-line-secondary` / `--dsw-alias-label-error` 出现即失败 | ✅ 已落地：`tests/styles-ghost-tokens.test.ts`（#229 修掉两处引用，4 条判据 + 精确到单行的变异自证） |
 | 无色值硬编码 | **全量**：`styles.ts` 里任何颜色字面量（`#hex` / `rgba()` / `rgb()` / `hsl()`）只许出现在 `var(--token, …)` 的兜底位，或落在 §6 逐条登记的豁免里 | ✅ 已落地：`tests/styles-ghost-tokens.test.ts`（#239 换上 4 处官方 token；#241 把判据从「点名三个色值」扩到全量 + 「值 + 选择器」粒度的豁免清单 + 判据自检 9 条 + 两态 thumb/轨道/顺序的正向断言 + 兜底形态逐字钉住 + 5 个内存变异自证） |
 | 胶囊成对 | 每块含 `border-radius: 999px` / `50%` / `100%` 的规则必须**同块**含 `corner-shape: round`（含伪元素规则块） | ✅ 已落地：`tests/styles-pill-corner-shape.test.ts`（13 条胶囊逐块核对 + 5 个内存变异自证，含「声明挪出块外」） |

@@ -2,6 +2,18 @@
 
 本文件记录面向使用者的重要变更。细粒度提交历史见 git log。
 
+## 未发布
+
+- **fix** **开启「定时消息标记」后，dsh-rewind 的 ↶ 等行内按钮不再消失**（[issue #19](https://github.com/dsh-plugin-collection/dsh-later/issues/19) 问题一）。旧实现在 `conversation.chat.node` 上以 priority `-10` 注册自己的 `user` / `steering` 行，把官方 priority `0` 的 `UserMessageNodeView` 整行挤掉；官方行里声明的 `conversation.chat.user-actions` 随之失去出口，注册在其中的按钮（dsh-rewind 的 ↶）静默消失。现在改为包住官方 priority-0 条目：官方行、官方操作区与 `user-actions` 子槽仍是唯一渲染者，本插件只在官方内容工厂的输出外叠标记（`left` / `hover` 在气泡左侧加钟，`meta` 在气泡上方加一行），没有 `source.later` 的消息一个 DOM 都不动；`bubbleMarker: off` 时整层包装还原。
+
+- **fix** **`/schedule` 到点提醒显示为「定时提醒 · HH:MM · 内容」，不再折叠成「自动化任务」**（[issue #19](https://github.com/dsh-plugin-collection/dsh-later/issues/19) 问题二）。DSH 把唤醒一轮的 context 消息渲染成 `turn-trigger` 节点，官方只看 `source.kind === 'schedule'` 就标成「自动化任务」并默认折叠，`summary`（`HH:MM · 内容`）在标题里看不到；dsh-later 的提醒到点也会开 Turn，于是落到同一行。现在提醒消息的 `source` 多挂一个 `laterReminder: { v: 1 }` 标记（改动通知不挂），客户端包住官方的 `turn-trigger` 与 `context` 条目：带标记的本插件提醒渲染成一行可读文字，其它唤醒来源（官方提醒、goal、webhook、subagent…）原样交回官方渲染。
+
+### English
+
+- **fix** **Enabling the scheduled-message marker no longer makes dsh-rewind's ↶ (and other inline actions) disappear** ([issue #19](https://github.com/dsh-plugin-collection/dsh-later/issues/19), problem 1). The old implementation registered its own `user` / `steering` rows at priority `-10` on `conversation.chat.node`, shadowing the official priority-0 `UserMessageNodeView`; that dropped the `conversation.chat.user-actions` outlet, so buttons registered there vanished silently. The marker now wraps the official priority-0 entries instead: the official row, actions, and `user-actions` slot stay the only renderers, and the plugin only layers its marker around the official content factory output. Rows without `source.later` are untouched; `bubbleMarker: off` restores the official components.
+
+- **fix** **`/schedule` reminders now render as "Scheduled reminder · HH:MM · content" instead of a collapsed "Automation task"** ([issue #19](https://github.com/dsh-plugin-collection/dsh-later/issues/19), problem 2). DSH renders turn-waking context messages through `turn-trigger`, whose official renderer labels every `source.kind === 'schedule'` as "Automation task" and hides `summary` by default. Reminder messages now carry a `laterReminder: { v: 1 }` source marker (change notices do not); the client wraps the official `turn-trigger` and `context` entries so only dsh-later reminders get the readable row, while every other trigger source stays on the official renderer.
+
 ## 1.22.0 — 2026-12-25
 
 - **fix** **定时标记 tooltip 箭尾改 8px 菱形、沉进胶囊**（对应提交 [`cafd68e`](https://github.com/dsh-plugin-collection/dsh-later/commit/cafd68e)）。旧箭尾 6px 菱形对角线 8.5px，跨不过胶囊缘到图标之间 11px 的缝：+4px 时尾根埋进圆角、尖差 4.8px，+1px 时尾根反露 0.76px，两头不沾。改 8px 菱形 + `right:100%` 后尾根沉进胶囊缘 0.66px（融合无缝）、尖离图标描边 0.34px。

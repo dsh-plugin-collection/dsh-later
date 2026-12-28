@@ -1,28 +1,38 @@
 /**
- * 定时消息（`/later` 代发）的气泡标记渲染器（issue #112）。
+ * 定时消息（`/later` 代发）的气泡标记渲染器（issue #112；issue #19 改为只叠加标记）。
  *
- * 这个组件替换的是官方 `conversation.chat.node` 的 `user` / `steering` 两个 key，
- * 所以**所有**用户消息都从这里出去，不只是定时消息。因此：
+ * ## 不再整行替换，只包一层
  *
- *  - 气泡内容不自己画：调官方 factory `conversation.chat.user.content`，气泡、图片、
- *    引用摘要、附件全部沿用官方实现；工厂缺席时退到一条纯文本气泡（宁可难看，不可消失）。
- *  - 操作行（时间 + 复制）必须复刻：官方 `MessageIconActions` 在替换后不再渲染。
- *  - 没有 `source.later` 的消息只多一层等价的行容器，不加任何装饰。
+ * 0.4 的 `conversation.chat.node` 是 keyed 槽：同 key 只有最低 priority 的条目渲染。
+ * 旧实现以 -10 注册自己的行组件，把官方 `user` / `steering` 整行挤掉——官方行里
+ * 声明的 `conversation.chat.user-actions` 因此没了出口，dsh-rewind 的 ↶ 按钮
+ * 静默消失（issue #19 问题一）。
  *
- * 三档标记由 `bubbleMarker` 设置决定（`left` / `meta` / `hover`），`off` 根本不会注册。
- * 有附件时按附件行高度补偿，标记仍对齐气泡首行，不落在图片顶边。
+ * 现在这个工厂不注册条目，而是由 `marker-controller` 包住官方 priority-0 条目：
+ * 拿到官方组件返回的 `<UserStyleBubble>` 元素，只替换它的 `renderFactorySlot`
+ * 席位，在官方用户内容工厂的输出外面套一层：
+ *  - `left` / `hover`：一条 `ss-later-main` 横排，标记 + 官方气泡栈；
+ *  - `meta`：`ss-later-meta-col` 纵排，标记文案 + 官方气泡栈；
+ *  - 没有 `source.later` 的消息、或设置是 `off`：原样返回官方元素，一个 DOM 都不动。
+ *
+ * 官方组件（官方行、内容工厂、时间 + 复制 / 其它插件注册到 `user-actions` 的按钮）
+ * 因此原封不动继续渲染；官方自己的操作行、禁用规则、i18n 都由官方维护。
+ *
+ * 仍复用官方内容工厂 `conversation.chat.user.content`（不自己画气泡）；有附件时
+ * 仍按附件行高度把标记下移，对齐气泡首行。
  * @module dsh-later/client/components/LaterUserMessageView
  */
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { JSX, ReactNode } from 'react';
-import { Tooltip } from '@deepseek-ai/dsh-client-ui-primitives';
 import {
-  IconCheck,
-  IconClock,
-  IconCopy,
-  tooltipPortalProps,
-  writeClipboardCompat,
-} from '../primitives-compat.js';
+  cloneElement,
+  isValidElement,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
+import type { ComponentType, ReactElement, ReactNode } from 'react';
+import { IconClock } from '../primitives-compat.js';
 import { useSchedT, type LocaleFaceLike, type SchedTranslate } from '../useSchedT.js';
 import { readLaterMarker, type LaterUserMessageMarker } from '../../later-message-source.js';
 // `pad2` 与 `time-utils.ts` 共用一份（host/client 共享模块，只有纯函数）：
@@ -34,67 +44,49 @@ import {
   type SchedulerSettingsScopeLike,
 } from '../hooks/useSchedulerSettings.js';
 
+/** 官方用户内容工厂的槽名：标记必须与官方气泡栈同层嵌套，不能另起炉灶。 */
+const USER_CONTENT_FACTORY = 'conversation.chat.user.content';
+
 /** 官方 user/steering 节点 data 里本组件用到的子集（客户端不引 dsh-llm 运行时）。 */
 interface UserNodeData {
   readonly time?: number;
   readonly content?: readonly unknown[];
   readonly source?: unknown;
-  readonly referenceLabels?: readonly string[];
-  readonly skillNames?: readonly string[];
 }
 
-/** 工厂席位（宿主按条目注入；旧代次可能没有，故可选）。 */
-type FactorySeat = (
-  name: string,
-  props: Record<string, unknown>,
-  options?: { fallback?: ReactNode },
-) => ReactNode;
-
-/** 插槽条目的 props：owner 提供 node/loadImage，标准件提供 renderFactorySlot，inject 提供设置 scope 与 locale。 */
-export interface LaterUserMessageProps {
+/** 官方行组件（`UserMessageNodeView`）收到的 props 里我们读的部分。 */
+interface RowProps {
   readonly node?: { readonly data?: UserNodeData };
-  readonly loadImage?: unknown;
-  readonly renderFactorySlot?: FactorySeat;
-  readonly schedulerScope?: SchedulerSettingsScopeLike;
+}
+
+/** 官方行组件返回的 `<UserStyleBubble>` 元素上、我们要替换的那个席位。 */
+interface RowRenderProps {
+  readonly renderFactorySlot?: unknown;
+}
+
+type RowComponent = (props: Record<string, unknown>) => ReactNode;
+
+/** `bubbleMarker` 里「真的会画标记」的三档（去掉 `off`）。 */
+type MarkerStyle = Exclude<BubbleMarkerStyle, 'off'>;
+
+/** 包一层时需要的宿主面。 */
+export interface LaterRowMarkerOptions {
+  /** 插件设置 scope（`bubbleMarker` 四档）。 */
+  readonly scope: SchedulerSettingsScopeLike | undefined;
+  /** 宿主 locale 服务（缺失时回退中文）。 */
   readonly locale?: LocaleFaceLike;
+  /** 这层包装是否还生效（disable/别的插件又包了一层时置 false，本层直通）。 */
+  readonly isActive?: () => boolean;
 }
 
-/** 准备后的用户内容（与官方 `contentParts` / `UserStyleBubble` 的入参同形）。 */
-interface PreparedContent {
-  readonly text: string;
-  readonly attachments: readonly unknown[];
-  readonly extraBlocks: readonly unknown[];
-  readonly referenceLabels?: readonly string[];
-}
-
-/** 与官方 `contentParts` 同口径：文本拼接、带 attachment 的 image/file 进附件、其余进 extraBlocks。 */
-function prepareContent(data: UserNodeData): PreparedContent {
-  const texts: string[] = [];
-  const attachments: unknown[] = [];
-  const rest: unknown[] = [];
-  for (const block of data.content ?? []) {
-    if (block === null || typeof block !== 'object') {
-      rest.push(block);
-      continue;
-    }
-    const record = block as Record<string, unknown>;
-    if (record['type'] === 'text' && typeof record['text'] === 'string') {
-      texts.push(record['text']);
-    } else if (record['type'] === 'image' && record['attachment'] !== undefined) {
-      attachments.push({ type: 'image', image: { attachment: record['attachment'] } });
-    } else if (record['type'] === 'file' && record['attachment'] !== undefined) {
-      attachments.push({ type: 'file', file: record['attachment'] });
-    } else {
-      rest.push(block);
-    }
+/** 从条目 `component` 值解出可直接调用的函数组件（宿主官方值是 `memo(fn)`）。 */
+function resolveRowComponent(component: unknown): RowComponent | undefined {
+  if (typeof component === 'function') return component as RowComponent;
+  if (component !== null && typeof component === 'object') {
+    const type = (component as { readonly type?: unknown }).type;
+    if (typeof type === 'function') return type as RowComponent;
   }
-  const text = texts.join('');
-  return {
-    text,
-    attachments,
-    extraBlocks: rest,
-    ...(data.referenceLabels === undefined ? {} : { referenceLabels: data.referenceLabels }),
-  };
+  return undefined;
 }
 
 /** 本地零点（毫秒）。 */
@@ -139,40 +131,6 @@ function useLocalDay(): number {
   return day;
 }
 
-/** 复刻的操作行：时间 + 复制（官方 `MessageIconActions` 在替换后不再渲染）。 */
-function LaterMessageActions(props: { readonly text: string; readonly time: number; readonly locale?: LocaleFaceLike }): JSX.Element {
-  const { tr } = useSchedT(props.locale);
-  const day = useLocalDay();
-  const [copied, setCopied] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(
-    () => () => {
-      if (timer.current !== undefined) clearTimeout(timer.current);
-    },
-    [],
-  );
-  const onCopy = useCallback(() => {
-    void writeClipboardCompat(props.text).then((ok) => {
-      if (!ok) return;
-      setCopied(true);
-      if (timer.current !== undefined) clearTimeout(timer.current);
-      timer.current = setTimeout(() => setCopied(false), 1000);
-    });
-  }, [props.text]);
-  const clock = formatClock(props.time, day, tr);
-  const label = copied ? tr('actionCopied') : tr('actionCopy');
-  return (
-    <div className="ss-later-actions">
-      <span className="ss-later-time">{clock}</span>
-      <Tooltip label={label} side="bottom" delayMs={500} {...tooltipPortalProps}>
-        <button type="button" className="ss-later-copy" aria-label={label} onClick={onCopy}>
-          {copied ? <IconCheck size={15} /> : <IconCopy size={15} />}
-        </button>
-      </Tooltip>
-    </div>
-  );
-}
-
 /** 标记的 aria / tooltip 文案。 */
 function markerText(
   marker: LaterUserMessageMarker | undefined,
@@ -189,131 +147,141 @@ function markerText(
 }
 
 /**
- * 一个用户消息行：官方内容工厂 + 可选的定时标记 + 复刻的操作行。
- * @param props - 节点、工厂/图片席位、设置 scope 与 locale。
- * @returns 与会话流兼容的一行。
+ * 把官方 user/steering 行组件包成带定时标记的版本。
+ *
+ * 返回的组件**必须**由宿主插槽渲染（hooks 依赖 React 渲染上下文）：它先跑自己的
+ * hooks，再直接调用官方组件函数拿回元素；官方组件因此仍渲染完整官方行（含所有
+ * 子槽出口），我们只在有 `source.later` 且设置非 `off` 时替换 `renderFactorySlot`。
+ * @param original - 官方条目的 `component`（函数或 `memo(fn)`）。
+ * @param options - 设置 scope / locale / 生效开关。
+ * @returns 包装组件；`original` 无法解成函数组件时返回 undefined（调用方保持原样）。
  */
-export function LaterUserMessageView(props: LaterUserMessageProps): JSX.Element {
-  const { node, renderFactorySlot, loadImage, schedulerScope, locale } = props;
-  const settings = useSchedulerSettings(schedulerScope);
-  const { tr } = useSchedT(locale);
-  const day = useLocalDay();
-  const data = node?.data ?? {};
-  const marker = readLaterMarker(data.source);
-  const style: BubbleMarkerStyle = settings.bubbleMarker;
-  const decorated = marker !== undefined && style !== 'off';
-  const prepared = prepareContent(data);
-  const stackRef = useRef<HTMLDivElement | null>(null);
-  const [markOffset, setMarkOffset] = useState(13);
+export function createLaterRowMarker(
+  original: unknown,
+  options: LaterRowMarkerOptions,
+): ComponentType<Record<string, unknown>> | undefined {
+  const resolved = resolveRowComponent(original);
+  if (resolved === undefined) return undefined;
+  const renderOriginal: RowComponent = resolved;
 
   /**
-   * 有附件时把标记下移到气泡首行：附件行高度 + 栈内 8px 间距 + 气泡 13px 基准。
-   * 读不到附件行（`data-message-attachments` 缺失）就保持 13px，只影响观感。
+   * 只给带 `source.later` 的消息挂的标记层（普通消息不会创建它，也就没有计时器 /
+   * 设置订阅 / DOM 测量的开销）。官方内容工厂的输出作为 children 原样夹在里面。
    */
-  const measure = useCallback(() => {
-    const wrap = stackRef.current;
-    const stack = wrap?.firstElementChild;
-    const first = stack?.firstElementChild as HTMLElement | null | undefined;
-    if (first !== undefined && first !== null && first.hasAttribute('data-message-attachments')) {
-      setMarkOffset(first.offsetHeight + 8 + 13);
-      return;
-    }
-    setMarkOffset(13);
-  }, []);
+  function MarkerCover({
+    marker, style, time, content, children,
+  }: {
+    readonly marker: LaterUserMessageMarker;
+    readonly style: MarkerStyle;
+    readonly time: number | undefined;
+    readonly content: readonly unknown[] | undefined;
+    readonly children: ReactNode;
+  }): ReactNode {
+    const { tr } = useSchedT(options.locale);
+    const day = useLocalDay();
+    const [markOffset, setMarkOffset] = useState(13);
+    const mainRef = useRef<HTMLDivElement | null>(null);
+    const clock = formatClock(time ?? Date.now(), day, tr);
+    const text = markerText(marker, clock, tr);
 
-  useLayoutEffect(() => {
-    measure();
-  }, [measure, data.content, style]);
+    /**
+     * 有附件时把标记下移到气泡首行：附件行高度 + 栈内 8px 间距 + 气泡 13px 基准。
+     * 读不到附件行就保持 13px，只影响观感。
+     */
+    const measure = useCallback(() => {
+      const main = mainRef.current;
+      const attachments = main === null ? null : main.querySelector<HTMLElement>('[data-message-attachments]');
+      setMarkOffset(attachments === null ? 13 : attachments.offsetHeight + 8 + 13);
+    }, []);
 
-  useEffect(() => {
-    if (style !== 'left' && style !== 'hover') return undefined;
-    if (typeof ResizeObserver === 'undefined') return undefined;
-    const first = stackRef.current?.firstElementChild?.firstElementChild;
-    if (first === undefined || first === null) return undefined;
-    const observer = new ResizeObserver(() => {
+    useLayoutEffect(() => {
       measure();
-    });
-    observer.observe(first);
-    return () => {
-      observer.disconnect();
-    };
-  }, [measure, style, data.content]);
+    }, [measure, content, style]);
 
-  const facts = useMemo(
-    () => ({
-      ...(data.referenceLabels === undefined ? {} : { sessionLabels: data.referenceLabels }),
-      ...(data.skillNames === undefined ? {} : { skillNames: data.skillNames }),
-    }),
-    [data.referenceLabels, data.skillNames],
-  );
+    useEffect(() => {
+      if (style !== 'left' && style !== 'hover') return undefined;
+      if (typeof ResizeObserver === 'undefined') return undefined;
+      const main = mainRef.current;
+      const attachments = main === null ? null : main.querySelector<HTMLElement>('[data-message-attachments]');
+      if (attachments === null) return undefined;
+      const observer = new ResizeObserver(() => {
+        measure();
+      });
+      observer.observe(attachments);
+      return () => {
+        observer.disconnect();
+      };
+    }, [measure, style, content]);
 
-  /**
-   * 官方内容工厂。`fallback` 是旧代次/异常时的兜底：宁可画一条朴素气泡，
-   * 也不能让用户消息凭空消失。
-   */
-  const content = useMemo(() => {
-    if (renderFactorySlot === undefined) {
-      return <div className="ss-later-fallback">{prepared.text}</div>;
-    }
-    return renderFactorySlot(
-      'conversation.chat.user.content',
-      { content: prepared, loadImage, facts, interactive: true },
-      { fallback: <div className="ss-later-fallback">{prepared.text}</div> },
-    );
-  }, [facts, loadImage, prepared, renderFactorySlot]);
-
-  const clock = formatClock(data.time ?? Date.now(), day, tr);
-  const text = markerText(marker, clock, tr);
-  const mark = (
-    <span
-      className="ss-later-mark"
-      role="img"
-      aria-label={text.aria}
-      data-tip={text.tip}
-      data-ss-later-mark=""
-      style={{ marginTop: `${markOffset}px` }}
-    >
-      <IconClock size={16} />
-    </span>
-  );
-
-  const stack = (
-    <div className="ss-later-stackwrap" ref={stackRef}>
-      {content}
-    </div>
-  );
-
-  const actions = <LaterMessageActions text={prepared.text} time={data.time ?? Date.now()} locale={locale} />;
-
-  if (!decorated) {
-    return (
-      <div className="ss-later-row" data-ss-later-row="">
-        {stack}
-        {actions}
-      </div>
-    );
-  }
-
-  if (style === 'meta') {
-    return (
-      <div className="ss-later-row" data-ss-later-row="" data-ss-marker="meta">
-        <div className="ss-later-meta">
-          <IconClock size={13} />
-          {tr('laterMarkerMeta', { time: clock })}
+    if (style === 'meta') {
+      return (
+        <div className="ss-later-meta-col">
+          <div className="ss-later-meta">
+            <IconClock size={13} />
+            {tr('laterMarkerMeta', { time: clock })}
+          </div>
+          {children}
         </div>
-        {stack}
-        {actions}
+      );
+    }
+
+    return (
+      <div className="ss-later-main" ref={mainRef}>
+        <span
+          className="ss-later-mark"
+          role="img"
+          aria-label={text.aria}
+          data-tip={text.tip}
+          data-ss-later-mark=""
+          data-ss-hover={style === 'hover' ? '1' : undefined}
+          style={{ marginTop: `${markOffset}px` }}
+        >
+          <IconClock size={16} />
+        </span>
+        {children}
       </div>
     );
   }
 
-  return (
-    <div className="ss-later-row" data-ss-later-row="" data-ss-marker={style}>
-      <div className="ss-later-main">
-        {mark}
-        {stack}
-      </div>
-      {actions}
-    </div>
-  );
+  /** 叠加了定时标记的官方行。 */
+  function LaterRowMarker(props: Record<string, unknown>): ReactNode {
+    // hooks 必须先于官方组件调用，且每次渲染序列一致：官方组件的 hooks 在
+    // `renderOriginal(props)` 里接着跑（与 dsh-rewind 的 rowWithAction 同姿势）。
+    const settings = useSchedulerSettings(options.scope);
+
+    const data = (props as RowProps).node?.data ?? {};
+    const marker = readLaterMarker(data.source);
+    const style: BubbleMarkerStyle = settings.bubbleMarker;
+    const markerStyle: MarkerStyle | undefined = style === 'off' ? undefined : style;
+    const active = options.isActive === undefined ? true : options.isActive();
+    const decorated = active && marker !== undefined && markerStyle !== undefined;
+
+    // 官方行：照常渲染（官方组件内部的 hooks 在这里执行）。
+    const row = renderOriginal(props);
+    if (!decorated || marker === undefined || markerStyle === undefined || !isValidElement(row)) return row;
+
+    const rowElement = row as ReactElement<RowRenderProps>;
+    const baseRenderFactory = rowElement.props.renderFactorySlot;
+    if (typeof baseRenderFactory !== 'function') return row;
+    const renderFactory = baseRenderFactory as (
+      name: string,
+      input: unknown,
+      opts?: unknown,
+    ) => ReactNode;
+
+    /** 只替换官方内容工厂这一处：其它 factory 调用原样转发。 */
+    const wrapFactory = (name: string, input: unknown, opts?: unknown): ReactNode => {
+      const out = renderFactory(name, input, opts);
+      if (name !== USER_CONTENT_FACTORY) return out;
+      return (
+        <MarkerCover marker={marker} style={markerStyle} time={data.time} content={data.content}>
+          {out}
+        </MarkerCover>
+      );
+    };
+
+    return cloneElement(rowElement, { renderFactorySlot: wrapFactory });
+  }
+
+  return LaterRowMarker as ComponentType<Record<string, unknown>>;
 }

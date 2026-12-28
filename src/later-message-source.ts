@@ -87,3 +87,59 @@ export function readLaterMarker(source: unknown): LaterUserMessageMarker | undef
     count: normalizeCount(record['count']),
   };
 }
+
+/**
+ * 到点提醒（context 注入）的 source 标记（issue #19 问题二）。
+ *
+ * 提醒消息的 `source.kind` 在 0.1.7-rc.1 之后必须是 `'schedule'`
+ * （`kind:'plugin'` 被宿主 v4 准入拒绝），而官方 `dsh-schedule` 的提醒用的是
+ * 光秃秃的 `{ kind: 'schedule' }`。仅凭 kind 分不清「官方提醒」与「dsh-later
+ * 的提醒」；客户端要给自己的提醒换一行可读标题，就需要一个稳定的写读标记。
+ *
+ * 形状（只加一个附加字段，不动 kind / form / summary）：
+ *
+ * ```ts
+ * { kind: 'schedule', form: 'notice', summary: '05:50 · 你好', laterReminder: { v: 1 } }
+ * ```
+ *
+ * 与 `source.later` 分开一个字段：后者语义是「/later 代发」（`kind:'user'`），
+ * 混用会让 `readLaterMarker` 把提醒当成代发消息。读侧口径同 `readLaterMarker`：
+ * 只要 `v` 是 >= 1 的数字就认，坏值一律当没有标记。
+ * @module dsh-later/later-message-source
+ */
+
+/** 提醒 source 的标记字段名（写读两处只此一处字面量）。 */
+const LATER_REMINDER_FIELD = 'laterReminder';
+
+/** 提醒标记版本。语义变化时才进位（加字段不加）。 */
+export const LATER_REMINDER_VERSION = 1;
+
+/** `source.laterReminder` 的 v1 形状。 */
+export interface LaterReminderMarker {
+  readonly v: number;
+}
+
+/**
+ * 给提醒 source 挂上 dsh-later 标记；只增字段，不改调用方给的 base。
+ * @param base - 已有的 `{form:'notice', summary}`（以及调用方随后叠的 `kind` 等）。
+ * @returns 带 `laterReminder` 字段的新对象。
+ */
+export function withLaterReminderMarker<T extends Record<string, unknown>>(
+  base: T,
+): T & { readonly laterReminder: LaterReminderMarker } {
+  return { ...base, [LATER_REMINDER_FIELD]: { v: LATER_REMINDER_VERSION } };
+}
+
+/**
+ * 读侧：这条消息是不是 dsh-later 发出的到点提醒。
+ * @param source - 日志里的 `UserMessage.source`（不可信输入）。
+ * @returns 标记；不是本插件的提醒或数据坏掉时为 undefined。
+ */
+export function readLaterReminderMarker(source: unknown): LaterReminderMarker | undefined {
+  if (source === null || typeof source !== 'object') return undefined;
+  const raw = (source as Record<string, unknown>)[LATER_REMINDER_FIELD];
+  if (raw === null || typeof raw !== 'object') return undefined;
+  const version = (raw as Record<string, unknown>)['v'];
+  if (typeof version !== 'number' || !Number.isFinite(version) || version < 1) return undefined;
+  return { v: version };
+}

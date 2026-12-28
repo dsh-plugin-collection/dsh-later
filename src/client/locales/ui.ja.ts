@@ -18,6 +18,7 @@ import type { zh } from './ui.js';
 const dict: { [K in keyof typeof zh]: string } = {
   buttonSchedule: '予約送信',
   panelTitle: '予約リマインダー',
+  reminderRowTitle: '予約リマインダー',
   close: '閉じる',
   quickGroupLabel: 'クイック時刻オプション',
   quick10m: '10 分後',

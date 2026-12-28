@@ -7,14 +7,15 @@
  *  1. host `Config` 的 `bubbleMarker` 字段（0.2.x 设置页由它生成表单）；
  *  2. 设置卡的 enum 字段（旧轨道的手写卡片）；
  *  3. zh / en 两本字典的四档选项文案；
- *  4. 控制器里的影子 priority（负值才盖得住官方 0）；
- *  5. 被接管的两个 key（`user`、`steering`）；
+ *  4. 控制器只包官方 priority-0 条目，不再用影子 priority 注册（issue #19）；
+ *  5. 被包的两个 key（`user`、`steering`）；
  *  6. 客户端入口在两条设置轨道上各挂一次；
- *  7. 渲染器真的走官方内容工厂（不自己画气泡）。
+ *  7. 渲染器真的走官方内容工厂与官方行（不自己画气泡 / 操作区）。
  *
  * 漏了 1/2：设置页没有这一项，用户改不了；漏了 3：下拉框里显示 key 名；
- * 漏了 4：注册直接抛错（同 priority 冲突）；漏了 5：steer 投递的定时消息没有钟；
- * 漏了 6：新老 harness 只有一边生效；漏了 7：气泡变成兜底样式。
+ * 漏了 4：影子注册挤掉官方行，别的插件的操作按钮（dsh-rewind 的 ↶）没有出口；
+ * 漏了 5：steer 投递的定时消息没有钟；漏了 6：新老 harness 只有一边生效；
+ * 漏了 7：气泡 / 操作行变成自己复刻的样子，官方与第三方按钮都丢了。
  * @module tests/bubble-marker-wiring
  */
 import { test } from 'node:test';
@@ -72,10 +73,13 @@ test('字典：四档选项与 tooltip 在 zh/en 都存在', () => {
   }
 });
 
-test('控制器：影子 priority 是 -10，接管 user 与 steering', () => {
+test('控制器：包官方 priority-0 条目，不再影子注册（issue #19）', () => {
   const src = read('src/client/marker-controller.ts');
-  assert.match(src, /const SHADOW_PRIORITY = -10;/);
+  assert.doesNotMatch(src, /SHADOW_PRIORITY/, '不能再有影子 priority');
+  assert.doesNotMatch(src, /priority:\s*-10/, '不能再往 conversation.chat.node 注册 -10 条目');
   assert.match(src, /const NODE_KEYS = \['user', 'steering'\] as const;/);
+  assert.match(src, /const OFFICIAL_PRIORITY = 0;/);
+  assert.match(src, /installEntryOverlay\(/);
   assert.match(src, /planBubbleMarker\(/);
   // 能力探针：用户内容工厂的子槽
   assert.match(src, /CONTENT_PROBE_SLOT = 'conversation\.chat\.user\.images'/);
@@ -98,18 +102,19 @@ test('入口：两条设置轨道各挂一次 mountMarker', () => {
   assert.match(src, /mountBubbleMarker\(/);
 });
 
-test('渲染器：走官方内容工厂，且带兜底', () => {
+test('渲染器：官方行与内容工厂原样保留，只叠标记（issue #19）', () => {
   const src = read('src/client/components/LaterUserMessageView.tsx');
   assert.match(src, /'conversation\.chat\.user\.content'/);
-  assert.match(src, /fallback:/);
-  assert.match(src, /ss-later-actions/);
-  // 没有标记时也要有一条等价行（普通消息全走这里）
-  assert.match(src, /data-ss-later-row/);
+  assert.match(src, /renderFactorySlot/);
+  assert.match(src, /data-ss-later-mark/);
+  assert.match(src, /!decorated[^\n]*\|\| !isValidElement\(row\)\) return row;/, '无标记时原样返回官方行');
+  // 不再自己复刻操作行、不再有兜底气泡：官方组件与官方内容工厂永远是唯一渲染者
+  assert.doesNotMatch(src, /LaterMessageActions|ss-later-actions|ss-later-copy|ss-later-fallback/);
 });
 
 test('样式：标记类都在 styles.ts 里定义（配合 client-class-guard）', () => {
   const src = read('src/client/styles.ts');
-  for (const cls of ['ss-later-row', 'ss-later-mark', 'ss-later-meta', 'ss-later-actions', 'ss-later-copy', 'ss-later-time', 'ss-later-fallback']) {
+  for (const cls of ['ss-later-main', 'ss-later-meta-col', 'ss-later-mark', 'ss-later-meta', 'ss-later-reminder', 'ss-later-reminder-icon', 'ss-later-reminder-text']) {
     assert.ok(src.includes(`.${cls}`), `缺少 .${cls}`);
   }
 });

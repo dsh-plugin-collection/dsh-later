@@ -32,7 +32,8 @@ export interface ClientSlotDeclaration {
   readonly order?: number;
   /**
    * 影子优先级：同一 cell 的条目按 priority 升序，**最低者渲染**；同 key 同 priority
-   * 的第二条注册会抛错。官方 `user` / `steering` 都在默认 0，本插件用 -10。
+   * 的第二条注册会抛错。官方 `user` / `steering` 都在默认 0；本插件不再往这两个
+   * cell 注册影子条目，而是包一层官方条目（见 `entry-overlay.ts`）。
    */
   readonly priority?: number;
   readonly locale?: string;
@@ -42,6 +43,20 @@ export interface ClientSlotDeclaration {
 /** slot 注入字段的最小契约（每个字段会被宿主转成 prop / hook）。 */
 export interface ClientSlotInjectFace {
   [field: string]: unknown;
+}
+
+/** 已注册条目的最小视图（宿主 `slots.entries()` 的返回项）。
+ *
+ * `component` 是宿主渲染的组件值（多为 `memo(fn)` 或函数）；dsh-rewind 等插件
+ * 也通过就地替换它来包一层。字段可写是照宿主实现声明，不是本插件发明的契约。
+ */
+export interface ClientSlotEntry {
+  component: unknown;
+  readonly options?: {
+    readonly key?: string;
+    readonly id?: string;
+    readonly priority?: number;
+  };
 }
 
 /** 客户端 SlotRegistry 的最小视图（slot 注册 + 生命周期）。 */
@@ -56,6 +71,10 @@ export interface ClientSlotRegistry {
   ): () => void;
   /** 读某个插槽的声明（未声明/宿主无该服务时 undefined）。能力门禁用。 */
   spec?(key: string): { readonly kind: string } | undefined;
+  /** 读某个插槽已注册的全部条目（0.2.1 起的宿主都有；缺失时调用方退化为不动）。 */
+  entries?(key: string): readonly ClientSlotEntry[] | undefined;
+  /** 订阅某个插槽的注册变化（变更在微任务里通知）。 */
+  subscribe?(key: string, listener: () => void): () => void;
 }
 
 /** 客户端会话面：足够 callCommand 链路使用；不暴露全部 ISessions。 */
@@ -221,4 +240,3 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
     'settings.plugins.later': SchedUIKey;
   }
 }
-
