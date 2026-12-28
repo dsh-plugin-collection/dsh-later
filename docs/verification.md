@@ -1933,10 +1933,12 @@ error），本轮没产生。**不是投递变少**——判据是 `> 0`，两�
 
 | 面 | 命令 / 取证 | 结论 |
 |---|---|---|
-| 单测 | `npm test` | 142 个文件 **1311/1311**（新增 `tests/entry-overlay.test.ts` 5 例、`tests/reminder-source-marker.test.ts` 4 例） |
+| 单测 | `npm test` | 143 个文件 **1314/1314**（新增 `tests/entry-overlay.test.ts` 5 例、`tests/reminder-source-marker.test.ts` 4 例、`tests/host-slot-guard.test.ts` 3 例） |
 | 类型 / 构建 | `npm run typecheck`、`npm run build`、`npm run check:lib-reach`、`npm run check:release` | 两个 tsconfig 通过；host+client 构建通过；lib 可达 43/43；发布面自检通过 |
+| 静态规则门禁 | `tests/host-slot-guard.test.ts`（扫 `src/client/**`） | 无负 priority 影子注册；`.component =` 只出现在 `entry-overlay.ts`；气泡标记 / 提醒行控制器不自己 `slots.register` |
 | 跨内核（0.4.0-alpha.1） | `node scripts/verify-across-kernels.mjs --versions 0.4.0-alpha.1 --steps mount,function,type,gate --no-install` | 绿 1 / 红 0 / 未判定 0；真实投递（source 带 `laterReminder`）通过 v4 准入 |
 | UI 矩阵（0.4.0-alpha.1） | `PLAYWRIGHT_MODULE=… npm run verify:ui -- --versions 0.4.0-alpha.1 --port-base 3600` | 通过 1 / 不通过 0：按钮=Y、dock=1、面板=Y、badge=1、错误=0、警告=0 |
+| 跨插件 / 提醒行真 GUI（可重跑门禁） | `PLAYWRIGHT_MODULE=… npm run verify:interop -- --version 0.4.0-alpha.1`（隔离实例 + **无模型凭据** + `dsh-rewind-plugin@0.30.0-alpha.4`；走真实 composer 命令 `/later +4s` / `/schedule +4s`） | 通过：普通消息行 `[复制, 回退到此消息]`、无标记；`/later` 行 `mark=1 rewind=1 复制=有`；`/schedule` 行 `.ss-later-reminder-text` = `定时提醒 · HH:MM · REMIND-INTEROP-…`；console 错误 0、警告 0；产物 `.verify/interop/result.json` + 3 张截图 |
 | 真 GUI A/B（0.4.0-alpha.1 + rewind 0.30.0-alpha.4，无模型 key） | 隔离实例经 composer 执行 `/later +4s` 与 `/schedule +4s`；修复前 HEAD lib vs 修复后 lib | 修复前：`/later` 行 `rewind=0 mark=1`，`/schedule` 行无提醒行、官方 `自动化任务`；修复后：`/later` 行 `rewind=1 mark=1`、`/schedule` 行 `.ss-later-reminder-text` = `定时提醒 · 10:43 · REMIND-EXP-2`，console 错误 0、警告 0 |
 | 真 GUI 普通消息 + meta/hover 档 | 同隔离实例，`bubbleMarker` 置 `meta` / `hover`：发普通消息与 `/later +4s` | 普通消息行：`[复制, 回退到此消息]`、无标记；`/later` 行：`meta` 文案「定时发送 · 10:46」且 rewind=1；`hover` 标记带 `data-ss-hover=1` 且 rewind=1；console 错误 0 |
-| 说明 | 合成 session 日志的尝试未采用（侧栏刷新依赖 workspace 登记）；上面走真实命令通道（`/later`、`/schedule` 本地处理，不调模型） | 证据脚本与截图：见会话制品（一次性，不进仓） |
+| 说明 | `verify:ui` 的明文口径是「不烧模型」，所以**不**在矩阵里跑 `/schedule +4s` 投递（有真实凭据时会触发模型请求）；提醒行与跨插件互操作由 `verify:interop` 用无模型凭据覆盖。合成 session 日志的尝试未采用（侧栏刷新依赖 workspace 登记） | 证据脚本与截图：`verify:interop` 可随时重跑；规则见 `AGENTS.md`「宿主插槽与消息 source 的接入规则」 |
