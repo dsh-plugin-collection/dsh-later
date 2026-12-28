@@ -4,11 +4,15 @@
 
 ## 未发布
 
+- **fix** **长轮次等待期间的到期提醒不再标红为错误，dispatch 写盘失败会自动补写**：到期提醒通过 `followup` + 等待会话空闲投递；会话处于常驻长轮次（turn 保持打开）时，提醒会正常停留在「到点待发送」。旧样式把这种 overdue 状态标成 error 红色且 tooltip 写「已到期」，把正常等待误报成故障；现改为中性 secondary 色，文案改为「待发送 · 等待当前长轮次或会话空闲」，分组状态徽标的 overdue 档也从 error 降为 info。另修复：消息已 `followup` 成功但 `schedule/change {operation:'dispatch'}` 写盘失败时，记录会留在 active 状态并在下次 drive 重复投递；现在会登记待补写 dispatch，约 1 秒后重试补写并刷新到期索引，期间跳过该记录不再重复投递（周期提醒补写保留 `acceptedAt`，手动插话路径同样覆盖并排 1 秒重试）。新增 `tests/overdue-neutral.test.ts` 与 runtime 回归用例。
+
 - **fix** **开启「定时消息标记」后，dsh-rewind 的 ↶ 等行内按钮不再消失**（[issue #19](https://github.com/dsh-plugin-collection/dsh-later/issues/19) 问题一）。旧实现在 `conversation.chat.node` 上以 priority `-10` 注册自己的 `user` / `steering` 行，把官方 priority `0` 的 `UserMessageNodeView` 整行挤掉；官方行里声明的 `conversation.chat.user-actions` 随之失去出口，注册在其中的按钮（dsh-rewind 的 ↶）静默消失。现在改为包住官方 priority-0 条目：官方行、官方操作区与 `user-actions` 子槽仍是唯一渲染者，本插件只在官方内容工厂的输出外叠标记（`left` / `hover` 在气泡左侧加钟，`meta` 在气泡上方加一行），没有 `source.later` 的消息一个 DOM 都不动；`bubbleMarker: off` 时整层包装还原。
 
 - **fix** **`/schedule` 到点提醒显示为「定时提醒 · HH:MM · 内容」，不再折叠成「自动化任务」**（[issue #19](https://github.com/dsh-plugin-collection/dsh-later/issues/19) 问题二）。DSH 把唤醒一轮的 context 消息渲染成 `turn-trigger` 节点，官方只看 `source.kind === 'schedule'` 就标成「自动化任务」并默认折叠，`summary`（`HH:MM · 内容`）在标题里看不到；dsh-later 的提醒到点也会开 Turn，于是落到同一行。现在提醒消息的 `source` 多挂一个 `laterReminder: { v: 1 }` 标记（改动通知不挂），客户端包住官方的 `turn-trigger` 与 `context` 条目：带标记的本插件提醒渲染成一行可读文字，其它唤醒来源（官方提醒、goal、webhook、subagent…）原样交回官方渲染。
 
 ### English
+
+- **fix** **Overdue reminders during a long-turn wait no longer render as errors, and a failed dispatch write is retried automatically.** The overdue state now uses the neutral secondary color with waiting copy (`Waiting · waiting for the current long turn or an idle session`), and the group badge drops overdue from error to info. A `schedule/change {operation:'dispatch'}` that fails after a successful `followup`/`steer` is remembered, retried and reconciled on the next drive without re-delivering the message (recurring reminders keep their `acceptedAt`; the manual steer path also arms a 1s retry).
 
 - **fix** **Enabling the scheduled-message marker no longer makes dsh-rewind's ↶ (and other inline actions) disappear** ([issue #19](https://github.com/dsh-plugin-collection/dsh-later/issues/19), problem 1). The old implementation registered its own `user` / `steering` rows at priority `-10` on `conversation.chat.node`, shadowing the official priority-0 `UserMessageNodeView`; that dropped the `conversation.chat.user-actions` outlet, so buttons registered there vanished silently. The marker now wraps the official priority-0 entries instead: the official row, actions, and `user-actions` slot stay the only renderers, and the plugin only layers its marker around the official content factory output. Rows without `source.later` are untouched; `bubbleMarker: off` restores the official components.
 

@@ -602,7 +602,7 @@ const COMPONENTS = [
 '.ss-task:hover { background: var(--dsw-alias-interactive-bg-hover); }',
 '.ss-dot { width: 6px; height: 6px; border-radius: 999px; corner-shape: round; flex: none; }',
 '.ss-dot.scheduled { background: var(--dsw-alias-brand-primary); }',
-'.ss-dot.overdue { background: var(--dsw-alias-state-warn-secondary); }',
+'.ss-dot.overdue { background: var(--dsw-alias-label-secondary); }',
 '.ss-dot.delivered { background: var(--dsw-alias-state-success-primary); }',
 '.ss-dot.cancelled { background: var(--dsw-alias-label-dimmed); }',
 '.ss-task-main { flex: 1; min-width: 0; }',
@@ -699,7 +699,7 @@ const COMPONENTS = [
 '',
 /* ── 三态颜色 ── */
 '.ss-presence[data-state="urgent"] { color: var(--dsw-alias-state-warn-secondary); }',
-'.ss-presence[data-state="overdue"] { color: var(--dsw-alias-state-error-primary); }',
+'.ss-presence[data-state="overdue"] { color: var(--dsw-alias-label-secondary); }',
 '',
 /* ── 动画关键帧 ── */
 '@keyframes ss-presence-breathe { 0%, 100% { opacity: 0.65; } 50% { opacity: 1; } }',
@@ -724,9 +724,9 @@ const COMPONENTS = [
    颜色一律引宿主 token（issue #241 已把此前的硬编码色值全部换掉）：
      - 行文字与状态点基础色 → --dsw-static-neutral-bluish-400（两主题都 = #adb2b8）；
      - urgent → --dsw-alias-state-warn-primary（两主题都 = amber-500 = #f59e0b）；
-     - overdue → --dsw-alias-state-error-primary。**这条与原来不等价**：深色主题
-       解析到 red-400 = #f25a5a（与原硬编码相同），浅色主题解析到 red-600 = #ec1313
-       （比原值深一档）。这是"与官方 error 语义对齐"的预期变化，不是回归。
+     - overdue → --dsw-alias-label-secondary（中性灰）：到点只表示「等待当前长轮次或
+       会话空闲后发送」，不是失败，不再用 error 红色（长轮次运行中提醒 overdue 数小时
+       会把正常等待误报成错误）。
 
    ⚠️ 四处都写了 `var(--token, #原值)` 的**兜底值**：这些 alias token 在最早几代宿主
    里可能不存在，缺兜底时整条声明会被丢弃、颜色回落到继承正文色（那比色差严重得多）。
@@ -754,7 +754,7 @@ const COMPONENTS = [
    urgent    → warning 琥珀（≤5min 即将触发）
    overdue   → error 红（已到期，等待会话空闲发送） */
 '.ss-hover-status[data-state="urgent"] .ss-hover-status-dot { color: var(--dsw-alias-state-warn-primary, #f59e0b); }',
-'.ss-hover-status[data-state="overdue"] .ss-hover-status-dot { color: var(--dsw-alias-state-error-primary, #f25a5a); }',
+'.ss-hover-status[data-state="overdue"] .ss-hover-status-dot { color: var(--dsw-alias-label-secondary, #adb2b8); }',
 '',
 /* ==================== 设置页（定时提醒表单） ==================== */
 /* 视觉对齐官方 SettingsForm（dsh-client-ui-primitives）：裸表单，无卡片容器，

@@ -38,6 +38,7 @@ export declare class UserScheduleRuntime {
     private failures;
     private idleWait;
     private disposal;
+    private readonly pendingDispatch;
     constructor(ctx: Context, agent: Agent, getSettings: () => SteerDeliverySettings);
     private dict;
     private isLive;
@@ -61,6 +62,7 @@ export declare class UserScheduleRuntime {
     private verifyDelivery;
     private noteUnconfirmed;
     private reconcileDueIndex;
+    private retryPendingDispatches;
     private driveOnce;
     private steerPausedById;
     private buildMessage;

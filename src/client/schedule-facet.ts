@@ -76,7 +76,7 @@ export type FacetTone = 'info' | 'warn' | 'error';
  * 语义色档 → 宿主色令牌。
  *
  * 三个值与本仓 `client/styles.ts` 的 `.ss-presence` 色档同源（紫为定时专属，浅深底
- * 对比均 ≥3:1；urgent / overdue 走宿主 warn / error 别名），也与过渡适配器画的一致，
+ * 对比均 ≥3:1；urgent / overdue 走宿主 warn 别名），也与过渡适配器画的一致，
  * 所以行内 badge 与折叠徽标不会出现「同一件事两种颜色」。
  */
 export const FACET_TONE_COLOR: Readonly<Record<FacetTone, string>> = {
@@ -117,12 +117,12 @@ export interface LaterFacetFold {
 const NO_SCHEDULES: ScheduleSummaryMap = new Map();
 
 /**
- * 状态 → 色档：overdue 红、urgent 橙、其余（含无任务）紫。与过渡适配器逐档一致。
+ * 状态 → 色档：urgent 橙、其余（含 overdue 等待中与无任务）紫。overdue 只表示"到点但等待当前长轮次/会话空闲"，不是失败，用中性色。
  * @param state - 组内最高优先级状态；无任务时 undefined。
  * @returns 徽标色档。
  */
 export function toneOfState(state: PresenceBadgeState | undefined): FacetTone {
-  return state === 'overdue' ? 'error' : state === 'urgent' ? 'warn' : 'info';
+  return state === 'urgent' ? 'warn' : 'info';
 }
 
 /**
