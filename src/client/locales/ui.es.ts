@@ -18,6 +18,7 @@ import type { zh } from './ui.js';
 const dict: { [K in keyof typeof zh]: string } = {
   buttonSchedule: 'Programar envío',
   panelTitle: 'Recordatorios programados',
+  reminderRowTitle: 'Recordatorio programado',
   close: 'Cerrar',
   quickGroupLabel: 'Opciones rápidas de hora',
   quick10m: 'En 10 minutos',

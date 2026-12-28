@@ -891,7 +891,10 @@ export class UserScheduleRuntime {
             afterSeconds: paused.originalAfterSeconds ?? paused.remainingSeconds,
             scheduledAt: paused.originalScheduledAt,
           } as never) }],
-          source: scheduleMessageSource(boundContextSummary(paused.prompt)) as never,
+          source: scheduleMessageSource(
+            boundContextSummary(`${formatHhmm(Date.now(), detectTimeZone())} · ${paused.prompt}`),
+            { reminder: true },
+          ) as never,
         });
 
     try {
@@ -958,7 +961,10 @@ export class UserScheduleRuntime {
           : renderOneShotBatchFraming(records);
       return createUserMessage({
         content: [{ type: 'text', text }],
-        source: scheduleMessageSource(boundContextSummary(noticeSummary(records))) as never,
+        source: scheduleMessageSource(
+          boundContextSummary(noticeSummary(records)),
+          { reminder: true },
+        ) as never,
       });
     }
     const records = decision.reminders.map((reminder) => reminder.record);
@@ -975,7 +981,10 @@ export class UserScheduleRuntime {
     }
     return createUserMessage({
       content: [{ type: 'text', text: renderEveryReminderBatchFraming(decision.reminders) }],
-      source: scheduleMessageSource(boundContextSummary(noticeSummary(records))) as never,
+      source: scheduleMessageSource(
+        boundContextSummary(noticeSummary(records)),
+        { reminder: true },
+      ) as never,
     });
   }
 

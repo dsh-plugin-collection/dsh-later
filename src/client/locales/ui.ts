@@ -50,6 +50,8 @@ export const zh = {
   buttonSchedule: '定时发送',
   /** 面板标题 */
   panelTitle: '定时提醒',
+  /** 到点提醒唤醒行的标题（issue #19 问题二：`定时提醒 · HH:MM · 内容`） */
+  reminderRowTitle: '定时提醒',
   /** 关闭面板 */
   close: '关闭',
   /** 快捷选项组的无障碍名（不是面板标题：dialog 已有名字，组再叫同一个会读出回声） */
@@ -207,6 +209,7 @@ export const zh = {
 const en: { [K in keyof typeof zh]: string } = {
   buttonSchedule: 'Schedule send',
   panelTitle: 'Scheduled reminders',
+  reminderRowTitle: 'Scheduled reminder',
   close: 'Close',
   quickGroupLabel: 'Quick time options',
   quick10m: 'In 10 minutes',

@@ -49,6 +49,7 @@ import type { ClientAttachment } from './types.js';
 import { mountSessionPresence, type ClockIconStyle, type PresenceLocaleLike, type PresenceMode } from './session-presence.js';
 import { clockIconStyleForVersion, isClockIconStyle, readBootReleaseVersion, type ResolvedClockIconStyle } from './clock-icon-style.js';
 import { mountBubbleMarker } from './marker-controller.js';
+import { mountReminderRow } from './reminder-row-controller.js';
 import { BUTTON_PLACEMENT_SLOTS, resolveButtonPlacement } from './button-placement.js';
 import type { SchedulerSettingsScopeLike } from './hooks/useSchedulerSettings.js';
 import type { LocaleFaceLike } from './useSchedT.js';
@@ -111,6 +112,16 @@ function apply(ctx: Context): void {
 
   // 样式注入（卸载清理）。
   ctx.effect(() => injectStyles(), 'dsh-later: styles');
+
+  // 到点提醒的唤醒行（issue #19 问题二）：独立于任何设置，包住官方 turn-trigger 条目即可。
+  ctx.effect(
+    () =>
+      mountReminderRow({
+        slots,
+        ...(locale === undefined ? {} : { locale: locale as unknown as LocaleFaceLike }),
+      }),
+    'dsh-later: reminder row',
+  );
 
   // 设置服务两代双轨：获取 clockIconStyle 设置
   // auto 模式根据 DSH 版本自动选择：0.3.0+ 用官方 16 体系描边，0.2.x 用现代 24 体系描边，

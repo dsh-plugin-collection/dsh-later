@@ -18,6 +18,7 @@ import type { zh } from './ui.js';
 const dict: { [K in keyof typeof zh]: string } = {
   buttonSchedule: 'Programmer l’envoi',
   panelTitle: 'Rappels programmés',
+  reminderRowTitle: 'Rappel programmé',
   close: 'Fermer',
   quickGroupLabel: 'Options rapides d’heure',
   quick10m: 'Dans 10 minutes',

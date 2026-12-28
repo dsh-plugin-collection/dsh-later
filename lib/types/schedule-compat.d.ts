@@ -23,7 +23,9 @@ export interface MessageSourceProbeOptions {
 }
 export declare function resetMessageSourceDecision(): void;
 export declare function messageSourceDecision(options?: MessageSourceProbeOptions): MessageSourceDecision;
-export declare function scheduleMessageSource(boundedSummary: string): Record<string, unknown>;
+export declare function scheduleMessageSource(boundedSummary: string, options?: {
+    readonly reminder?: boolean;
+}): Record<string, unknown>;
 export declare function asLegacySchedules(folded: unknown): {
     readonly active: readonly ScheduleRecord[];
     readonly seenIds: ReadonlySet<string>;

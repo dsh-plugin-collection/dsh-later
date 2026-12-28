@@ -24,8 +24,9 @@ DSH Web Client
 ├── conversation.input.right / .left 插槽（id: later, order 50；按 buttonPlacement 二选一）
 │   ├── SchedButton   输入框工具行的时钟按钮，打开面板（默认右侧，可选左侧）
 │   └── SchedPanel    智能时段 / 自定义时间 / 预览 / 任务列表（TaskList）
-├── conversation.chat.node（keyed：user / steering）
-│   └── LaterUserMessageView  定时消息的气泡标记（设置关掉时不注册）
+├── conversation.chat.node（keyed：user / steering / turn-trigger）
+│   ├── LaterUserMessageView  定时消息气泡标记（包官方行，只叠标记；设置 off 时不包）
+│   └── ReminderRowView       /schedule 到点提醒的可读行（只换本插件提醒的唤醒通知）
 └── settings.section / plugins.bundle.config
     └── SchedulerSettingsCard  智能时段、长文本、时钟风格等设置项
 ```
@@ -137,10 +138,13 @@ dsh-later/
 │   │   │   ├── src/client/useCountdown.ts                 # 间隔重渲染 hook（倒计时与紧急度共用）
 │   │   │   ├── src/client/rel-phrases.ts                  # 客户端字典 → formatRelative 所需措辞面的映射
 │   │   │   └── src/client/attachment-failure.ts           # 附件读取失败分类（宿主拒绝 ≠ 真损坏）
-│   │   ├── conversation.chat.node（气泡标记）
-│   │   │   ├── src/client/components/LaterUserMessageView.tsx # 用户/插话气泡的渲染器，复刻官方操作行
-│   │   │   ├── src/client/bubble-marker.ts                # 标记设置解析与注册决策（纯逻辑）
-│   │   │   └── src/client/marker-controller.ts            # 渲染器注册生命期与能力门禁
+│   │   ├── conversation.chat.node（气泡标记 / 提醒唤醒行）
+│   │   │   ├── src/client/components/LaterUserMessageView.tsx # 官方 user/steering 行的标记叠加器（不接管整行）
+│   │   │   ├── src/client/components/ReminderRowView.tsx  # 官方 turn-trigger 行的提醒换皮（只拦本插件标记）
+│   │   │   ├── src/client/entry-overlay.ts                # 包官方 priority-0 条目的通用层（不抢渲染位）
+│   │   │   ├── src/client/bubble-marker.ts                # 标记设置解析与挂载决策（纯逻辑）
+│   │   │   ├── src/client/marker-controller.ts            # 气泡标记的挂载生命期与能力门禁
+│   │   │   └── src/client/reminder-row-controller.ts      # 提醒唤醒行的挂载生命期
 │   │   ├── 侧栏 presence（session 行 / 悬浮卡片）
 │   │   │   ├── src/client/session-presence.ts             # presence 入口：装配下面四模块，签名与 dispose 不变
 │   │   │   ├── src/client/presence.ts                     # badge 档位、进度与相对时刻措辞的纯逻辑（无 DOM）
