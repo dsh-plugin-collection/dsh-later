@@ -138,11 +138,12 @@ test('别的 tuple 上的预发布必须被拦住（这次收紧的实际内容�
     // 它入表后移到下面那条「同 tuple 放行」的用例里，这里补上**同 tuple 更早的预发布**——
     // 入表的是 rc.1，alpha.1 低于它，照样拦。拦的不是 tuple，是"没验过的那一代"。
     '0.3.0-alpha.1',
-    // 末段放宽（issue #257）只吃到 0.3.x：0.4 线照旧拦在 `<0.4.0-0` 之外。
-    // 换线（0.4.x）的登记 + 重发成本没有消失，只是推迟。
-    '0.4.0-0',
-    '0.4.0-rc.1',
-    '0.4.0',
+    // `0.4.0-0` / `0.4.0-rc.1` / `0.4.0` 曾在这一列里：`<0.4.0-0` 时代整条 0.4 线被挡在
+    // 门外（issue #17 的现场）。2026-12-25 上界抬到 `<0.5.0-0` 后它们移进下面的放行用例，
+    // 这里换成 0.5 线——换线成本没有消失，只是推到了下一段。
+    '0.5.0-0',
+    '0.5.0-rc.1',
+    '0.5.0',
   ];
   for (const version of rejected) {
     assert.equal(admitted(version, pkg.engines.dsh), false, `${version} 不该被判「支持」`);
@@ -164,15 +165,24 @@ test('同 tuple 向后放行是**契约**而非漏洞（range 写不出白名单
   assert.equal(admitted('0.1.7', pkg.engines.dsh), true);
 });
 
-test('末段上界放宽到 <0.4.0-0（issue #257）：0.3.x 补丁线两侧都放行，0.4 线两侧都拦', () => {
-  // 声明侧的事实：末段条款的上界就是台账声明值，engines 与 peer 同走 segmentCeiling。
-  const enginesTail = clauses(pkg.engines.dsh).at(-1);
-  assert.equal(enginesTail?.floor, '0.3.0-rc.1');
-  assert.equal(enginesTail?.ceiling, '0.4.0-0', 'engines 末段上界应是声明的 0.4.0-0');
+test('末段上界 <0.5.0-0：0.3.x 补丁线与 0.4 线都放行，0.5 线两侧都拦', () => {
+  // 声明侧的事实：engines 逐 tuple 一条，**尾条是 0.4.0 段**（该代已入表），上界取推导值
+  // `0.5.0-0`；0.3.0 段那条的上界来自台账的显式 `ceiling` 声明（issue #257 / #17）。
+  const enginesClauses = clauses(pkg.engines.dsh);
+  const enginesTail = enginesClauses.at(-1);
+  assert.equal(enginesTail?.floor, '0.4.0-alpha.1');
+  assert.equal(enginesTail?.ceiling, '0.5.0-0', 'engines 尾条上界应是 0.5.0-0');
+  const threeClause = enginesClauses.find((clause) => clause.floor === '0.3.0-rc.1');
+  assert.ok(threeClause !== undefined, 'engines 应有 0.3.0 段那条');
+  assert.equal(threeClause?.ceiling, '0.5.0-0', '0.3.0 段的上界应是台账声明的 0.5.0-0');
+  // peer 侧同样按 tuple 分段：`0.4.0-alpha.1` 与 `0.3.0-rc.1` 上界虽同为 `0.5.0-0`，
+  // 但**不能**合并——semver 默认不放行「tuple 与任何比较子都不同」的预发布，折掉
+  // 0.4 那条就会丢 `0.4.0-rc.1` 的可安装面（`tests/peer-range-fold.test.ts` 逐点钉着）。
   for (const [packageName, rawRange] of Object.entries(pkg.peerDependencies ?? {})) {
     if (!packageName.startsWith('@deepseek-ai/dsh-')) continue;
     const tail = clauses(String(rawRange)).at(-1);
-    assert.equal(tail?.ceiling, '0.4.0-0', `${packageName} 的 peer 末段上界应是 0.4.0-0`);
+    assert.equal(tail?.floor, '0.4.0-alpha.1', `${packageName} 的 peer 尾条下界应是 0.4.0-alpha.1`);
+    assert.equal(tail?.ceiling, '0.5.0-0', `${packageName} 的 peer 末段上界应是 0.5.0-0`);
   }
   // 放行面：0.3.x 的补丁线与预发布（内核还没发，放行靠的正是区间语义）。
   for (const version of ['0.3.0-rc.2', '0.3.0', '0.3.1', '0.3.1-rc.1', '0.3.2-rc.1', '0.3.9']) {
@@ -180,8 +190,15 @@ test('末段上界放宽到 <0.4.0-0（issue #257）：0.3.x 补丁线两侧都�
     const peer = pkg.peerDependencies['@deepseek-ai/dsh-session'];
     assert.equal(admitted(version, String(peer)), true, `peer 应放行 0.3.x 补丁线 ${version}`);
   }
-  // 拦洗面：0.4 线在两侧都照旧拦——上界仍停在 0.4.0，跨线要登记 + 重发。
-  for (const version of ['0.4.0-0', '0.4.0-rc.1', '0.4.0', '1.0.0']) {
+  // 0.4 线整段放行。`0.4.0-alpha.1` 是 issue #17 的现场：semver 里它**大于** `0.4.0-0`，
+  // 旧上界 `<0.4.0-0` 恰好把它关在门外，于是 0.4.0-alpha.1 上插件整行被 disable。
+  for (const version of ['0.4.0-0', '0.4.0-alpha.1', '0.4.0-rc.1', '0.4.0', '0.4.1']) {
+    assert.equal(admitted(version, pkg.engines.dsh), true, `engines 应放行 0.4 线 ${version}`);
+    const peer = pkg.peerDependencies['@deepseek-ai/dsh-session'];
+    assert.equal(admitted(version, String(peer)), true, `peer 应放行 0.4 线 ${version}`);
+  }
+  // 拦洗面：0.5 线在两侧都照旧拦——上界停在那儿，再跨一线要登记 + 重发。
+  for (const version of ['0.5.0-0', '0.5.0-rc.1', '0.5.0', '1.0.0']) {
     assert.equal(admitted(version, pkg.engines.dsh), false, `engines 不该放行 ${version}`);
     const peer = pkg.peerDependencies['@deepseek-ai/dsh-session'];
     assert.equal(admitted(version, String(peer)), false, `peer 不该放行 ${version}`);
@@ -206,12 +223,15 @@ test('peer 侧按段收口且**每段都带上界**（peer 是老内核唯一有
       const trimmed = clause.trim();
       assert.match(trimmed, /^>=\S+ <\S+$/, `${packageName} 有条款缺排他上界：${trimmed}`);
     }
-    // 同一版本段只留一条：上下界相同的两条之间不存在空洞，合并后区间不变。
-    const ceilings = range.split('||').map((clause: string) => (clause.trim().split(' ')[1] ?? ''));
+    // 同一版本段只留一条。**段的身份证是下界的 tuple，不是上界**：`0.3.0` 与 `0.4.0`
+    // 两段的上界都是 `0.5.0-0`，拿上界判重会在 0.4 入表后误报。
+    const tuples = range
+      .split('||')
+      .map((clause: string) => (clause.trim().split(' ')[0] ?? '').slice(2).split('-')[0]);
     assert.equal(
-      new Set(ceilings).size,
-      ceilings.length,
-      `${packageName} 同一版本段写了多条条款（同段应合并成一条，见 src/upstream-compat.ts 的 foldSegmentClauses）`,
+      new Set(tuples).size,
+      tuples.length,
+      `${packageName} 同一版本段写了多条条款（同段应合并成一条，见 src/kernel-matrix.ts 的 foldSegmentClauses）`,
     );
   }
   // 合并不许把任何已入表代次收窄掉；同段更晚的 rc 由区间一并覆盖，不要求字面出现下界。

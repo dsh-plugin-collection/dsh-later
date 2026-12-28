@@ -1718,3 +1718,208 @@ Cannot read properties of undefined (reading 'parent')
   `engines.dsh` 不动；`pnpm-lock.yaml` 随之更新。
 - `scripts/lib/verified-on.ts`：`VERIFIED_ON['1.20.0']` 扩到 19 代。
 - README / README.en：支持矩阵补 `0.3.0-rc.4`、代次数 18 → 19。
+
+## `0.3.0-rc.5`：pwsh 描述可选化与终端卡片，插件零适配（2026-12-25）
+
+### 结论
+
+内核 `next` 通道指向 `0.3.0-rc.5`（`latest` 仍是 `0.3.0-rc.4`，`alpha` 仍是
+`0.4.0-alpha.1`），live GUI（`127.0.0.1:3080`）跑的还是 rc.4。插件**零代码适配**：
+`0.3.0-rc.5` 入台账（继承末代 tuple 的 `ceiling: '0.4.0-0'`），`devDependencies`
+11 枚 kernel-scoped 包升到 `0.3.0-rc.5`，`VERIFIED_ON['1.21.0']` 扩到 20 代。
+`engines.dsh` 尾条款与 8 枚 peer 一字未动——0.3.x 补丁线本就在 #257 的 `<0.4.0-0`
+语义里，`npm run sync:peers` 复核为 already in sync。
+
+这次登记同时把 `next` 通道从空转救回来：此前 `latest` / `next` / `alpha` 三个
+dist-tag 全塌在 `1.21.0`，装 kernel@next 的人拿到的插件与 latest 用户完全一样。
+
+### 内核侧事实（对已装树逐包 diff，再与上游 tag 对比）
+
+- **rc.4 → rc.5**：两棵树各 389 个 `@deepseek-ai/*` 包，378 个有差异，其中
+  **368 个只差 `package.json` 的版本号**。
+- 8 枚 kernel-scoped 包（agent / commands / llm / schedule / session /
+  session-projection / settings / tools）、主包 `dsh` 与插件客户端内联面
+  （`dsh-client-ui-primitives` / `theme` / `renderer` / `conversation` / `locale`）
+  全部落在「只差版本号」那一类，**零文件差异**。
+- 其余文件差异只有**内嵌版本串/构建串**：`dsh-timeline`、`dsh-exec-host`、
+  `dsh-client-ui-connectors`、`dsh-client-ui-sidebar`、
+  `dsh-client-ui-settings-account` / `-general`，以及 `dsh-client-modules` 的
+  内嵌 commit `63fc956` → `2166715`。
+- 有实质变更的三处都不在本插件面上：`dsh-tool-pwsh`（`description` 改为执行期
+  可省、模型 schema 仍严格）、`dsh-client-ui-tool`（终端卡片识别 pwsh 转后台的
+  marker）、`dsh-cua-windows`（Windows 原生二进制）。上游
+  `dsh-v0.3.0-rc.4...dsh-v0.3.0-rc.5` 共 7 个提交：上述两处修复 + 两条
+  测试/快照对齐 + 发布与两个 PR merge。
+
+### 四面实测
+
+| 面 | 命令 / 取证 | 结论 |
+|---|---|---|
+| mount / function / type / gate | `node scripts/verify-across-kernels.ts --versions 0.3.0-rc.5 --steps mount,function,type,gate` | **绿 1 / 红 0 / 未判定 0**（`.verify/across-kernels-2026-12-25T01-02-23-390Z.json`）：内核树现场安装（pin 11 个关键包）、同源=same、投递 `spliced=1 dispatch=Y`、已关闭会话 `spliced=2 dispatch=Y`、子会话(depth=1) 不该投=Y、`at` 形状 5/5、type 换线 19 处两个 tsconfig 通过、gate 本代=pass 最新=pass |
+| UI | `PLAYWRIGHT_MODULE=… PLAYWRIGHT_CHROMIUM_PATH=… npm run verify:ui -- --versions 0.3.0-rc.5 --out .verify/ui-rc5` | **通过 1 / 不通过 0**：按钮=Y、dock=1 行、面板=Y、badge=1（matched 16 / badgeable 1）、错误=0 警告=0（`.verify/ui-rc5/matrix.html`）。日志里的 `HTTP 401` 与历次一样是端口探活状态 |
+| 回归 | `npm test` + `npm run typecheck` | 见下节常量 |
+
+⚠️ 本轮主用例报 `spliced=1`，而 rc.1–rc.4 报的是 `spliced=2`：多出来的那条来自
+`dsh-agent-loop` 的 `returnClaims()`（回归探针没有 provider/model，回合开步前
+error），本轮没产生。**不是投递变少**——判据是 `> 0`，两种形状都绿。
+
+### 声明面同步
+
+- `src/kernel-matrix.ts`：追加 `0.3.0-rc.5`；末代 tuple 的五代逐代带
+  `ceiling: '0.4.0-0'`（`tests/upstream-compat.test.ts` 逐代断言不变）。顺手把
+  rc.3 / rc.4 两条注释里「`latest` 与 `next` 双通道**当前**都指向它」改成登记时
+  的时态——`next` 已经转到 rc.5，留着「当前」会误导下一个人。
+- `package.json`：`devDependencies` 的 11 枚 kernel-scoped 包 `0.3.0-rc.4` →
+  `0.3.0-rc.5`（`tests/upstream-compat.test.ts` 的常量断言同步更新）；peer 与
+  `engines.dsh` 不动；`pnpm-lock.yaml` 随之更新。
+- `scripts/lib/verified-on.ts`：`VERIFIED_ON['1.21.0']` 扩到 20 代。
+- README / README.en：支持矩阵补 `0.3.0-rc.5`、代次数 19 → 20。
+
+## 末段上界再放宽：`<0.4.0-0` → `<0.5.0-0`（issue #17，2026-12-25）
+
+### 结论
+
+- **改的仍然是声明宽度，验证面没变**：`engines.dsh` 与 8 枚 `dsh-*` peer 的尾条款从
+  `>=0.3.0-rc.1 <0.4.0-0` 放宽到 `>=0.3.0-rc.1 <0.5.0-0`。台账末代 tuple
+  （`0.3.0-rc.1` 至 `rc.5`）的 `ceiling` 改为 `'0.5.0-0'`，`enginesDshRange` 与
+  `genPeerRange` 同走 `segmentCeiling`；`VERIFIED_ON` 与代次表都不动。
+- **为什么是 `-0` 而不是 `0.4`**：semver 里 `0.4.0-alpha.1 > 0.4.0-0`，所以 `<0.4.0-0`
+  恰好把 0.4 线的第一个预发布关在门外——issue #17 的用户就是这样被整行 disable 的。
+  写成 `<0.4.0`（DSH-better-sidebar 的写法）反而放行；本仓选 `<0.5.0-0` 是把它再推一格，
+  让 0.4 的 rc 与正式版也落在声明面内。
+- **动机**（2026-12-25 市场普查，下载量前 25 实抓 registry manifest）：18/25 有某种声明，
+  其中 **15 家放行 `0.4.0-alpha.1`**——宽上界（`<0.5.0-0` / `<0.4.0`）、显式钉
+  `0.4.0-alpha.1`、或逐代 caret（`^0.4.0-alpha.1` 展开即 `>=0.4.0-alpha.1 <0.5.0-0`）。
+  停在 0.3 的只剩 dsh-remote / dsh-agent-compare / dsh-ops 三家，且都是「没验过就不写」
+  的白名单派。本仓从 `<0.4.0-0` 挪到 `<0.5.0-0` 是跟这个分布对齐，不是冒进。
+- **跨线的成本只是换了位置**：0.4 线此刻**进了声明面、没进台账**。要让 `alpha` 通道
+  不再「未判定」，还差「把 `0.4.0-alpha.1` 登记进 `KERNEL_GENERATIONS` + 发一版」
+  这两步；已发布的 1.21.0 带着 `<0.4.0-0`，在 0.4 上仍会被拒——**这一格要等下一次发版**。
+
+### 实测
+
+| 面 | 命令 / 取证 | 结论 |
+|---|---|---|
+| 四面（0.4.0-alpha.1） | `node scripts/verify-across-kernels.ts --versions 0.4.0-alpha.1 --steps mount,function,type,gate` | **绿 1 / 红 0 / 未判定 0**（`.verify/across-kernels-2026-12-25T01-29-25-576Z.json`）：同源=same（8）、投递 `spliced=1 dispatch=Y`、已关闭会话 `spliced=2 dispatch=Y`、子会话(depth=1) 不该投=Y、`at` 形状 5/5、type 换线 19 处两个 tsconfig 通过、gate 本代=pass 最新=pass |
+| 回归 | `npm test` + `npm run typecheck` | 140 个文件 **1301/1301** 全绿；两个 tsconfig 都通过 |
+
+⚠️ 第一轮跑 0.4.0-alpha.1 时 mount 判红（`1 required plugin did not activate`，31 个插件
+导入失败），原因是**内核树装坏了**：`~/dsh-versions/0.4.0-alpha.1` 有 10 个目录没有
+`package.json`（`dsh-subprocess` / `dsh-auxiliary-model` / `dsh-compaction` 等），是上一轮
+安装被中途打断留下的残树。`rm -rf` 重装后同一命令全绿。**判红先查树，再查代码。**
+
+### 护栏测试的翻面
+
+- `tests/support-surface.test.ts`：`0.4.0-0` / `0.4.0-rc.1` / `0.4.0` 从「拦」列移走，
+  换成 `0.5.0-0` / `0.5.0-rc.1` / `0.5.0` 接棒；末段条款的上下界逐字断言改钉 `0.5.0-0`
+  （engines 与 8 枚 peer 两侧）；新增 `0.4.0-alpha.1` 与 `0.4.1` 的放行断言——
+  **前者就是 #17 的现场**。
+- `tests/upstream-compat.test.ts`：末代 tuple 的 `ceiling` 常量断言改 `0.5.0-0`；
+  「严格宽于下一 patch `-0` 的推导值」那条照旧成立（推导值是 `0.4.0-0`）。
+- `tests/peer-range-fold.test.ts`：探针集补 `0.4.0-alpha.1` / `0.4.0-rc.1` / `0.4.1` /
+  `0.5.0-0` / `0.5.0-rc.1` / `0.5.0`，上界再动时这几条不会被静默吞掉。
+
+## UI 面：账号面板的间歇性 console.error 进白名单（2026-12-25）
+
+### 现象
+
+`verify:ui --versions 0.4.0-alpha.1` 第一次跑判红，结构判据全过（按钮=Y、dock=1 行、
+面板=Y、badge=1、警告=0），只挂在 `errors` 里的这一条：
+
+```
+[deepseek-account] account read failed {field: profile}
+```
+
+它出自内核自己的账号面板 `@deepseek-ai/dsh-client-ui-settings-account`，不是本插件的
+渲染面。而 `rowVerdict` 的判据是「控制台错误数为 0」，一条就翻红。
+
+### 取证
+
+| 查了什么 | 结果 |
+|---|---|
+| 同机同脚本重跑 rc.5 对照 | `错误=0`、通过 1 —— 不是环境抖动，也不是 playwright 版本 |
+| 账号**服务**本体 `dsh-deepseek-account/src` | rc.5 与 0.4.0-alpha.1 **逐字节相同**，`getProfile` 一字未改 |
+| 账号**面板** `dsh-client-ui-settings-account` | 0.4 有变：新增 `HeroGreeting.tsx` / `config.ts`、多语种文案、`index.ts` 配置面重构 |
+| 内核关联服务键名 | 0.4 把 `remote.<ns>` 全改成 `remote:<ns>`（点号 45→0、冒号 0→46）；升级指南 `cordis-associate-colon` 记为兼容变更，运行时仍收旧写法 |
+| 同一助手的另一路 `balance` | **没报错** —— remote 通道是通的，只有 `getProfile` 返回了 `!ok` |
+| `getProfile` 的文档注释 | 「signed out 时返回 null」；测试实例是全新 `DSH_HOME`、未登录 |
+
+**但它复现不了。** 随后 0.4.0-alpha.1 与 rc.5 各跑 3 轮共 6 次，`errors` 全为 0；
+连同首次那条，累计 7 次里出现 1 次。所以准确的描述是**间歇性竞态**（未登录实例上
+`getProfile` 的 null 被当失败），不是「0.4 必现的回归」。机制没有坐实，只是最省事的解释。
+
+### 处置
+
+给 `scripts/ui-matrix/run.ts` 加一张 `KNOWN_CONSOLE_ERRORS` 表：命中的错误**不算红**，
+但照样进结论格（`控制台错误：0（另已知内核侧 1）`）与 matrix.json，并在结论里附一条依据。
+**没登记过的错误一律照红**——这张表是「以后不算我们的账」的登记处，加条目要能复核。
+
+打印口径与 `rowVerdict` 统一走 `splitConsoleErrors()`，避免「打印 0 条、判红 1 条」
+这种同一个结论算两遍的老毛病（badge 那次就是这么漏的）。
+
+`tests/ui-matrix-harness.test.mjs` 新增一条：已知错误判绿且结论格里看得见、已知+未知
+混合照红且只报未知条数、零错误时格式与从前逐字相同。17/17 通过。
+
+### 为什么不报上游
+
+`deepseek-ai/deepseek-harness` 的 issues 是关的（`has_issues: false`，只开 discussions），
+且 0.4 还在 alpha——一条 7 次里出现 1 次、机制未坐实的噪声，等它出 rc 再看比现在开
+一条 discussion 划算。
+
+## `0.4.0-alpha.1`：换线登记，插件面未被改到（2026-12-25）
+
+### 结论
+
+`0.4.0-alpha.1` 入 `KERNEL_GENERATIONS`，成为**末代 tuple**。npm `alpha` 通道指向它
+（`latest` 仍是 `0.3.0-rc.4`，`next` 是 `0.3.0-rc.5`）。`engines.dsh` 与 8 枚 peer 各多
+一条 `>=0.4.0-alpha.1 <0.5.0-0`；`VERIFIED_ON` 新开 `1.22.0` 一行覆盖 21 代。
+
+**与 rc.4 → rc.5 那种补丁线不同，这一代不是「零文件差异」**，但插件用到的面没被改到。
+
+### 内核侧事实（rc.5 → 0.4.0-alpha.1 逐包 `diff -rq`）
+
+- 两棵树各 389 / 387 个 `@deepseek-ai/*` 包。共有 381 个里 **326 个有实质文件差异**，
+  只有 55 个是纯版本号——这是一次真正的换线，不是补丁。
+- 包集合也变了：掉 8 个（`dsh-tool-ralph` / `dsh-workflow` / `dsh-tool-workflow` /
+  `dsh-tool-exec-host` / `dsh-agent-tool-presentation` / `dsh-client-ui-workflow-run` /
+  `dsh-experimental-ralph-bundle` / `dsh-workflow-ptc`），进 6 个（`dsh-auxiliary-model` /
+  `dsh-client-ui-code-viewer` / `dsh-client-ui-worktree` / `dsh-exec-host-policy` /
+  `dsh-progress-updates` / `dsh-session-environment`）。**两边都不在插件的 peer / 依赖面上。**
+- 8 枚 kernel-scoped 包里 **7 枚的顶层符号集完全相同**（schedule / session / tools / llm /
+  commands / settings / session-projection）。唯一变的是 `dsh-agent`：
+  `CreateAgentFromDataOptions` 改名成 `AgentStartOptions` 并新增 `AgentStartRequest`——
+  本插件一个都没引用（`src/` 与 `tests/` 零命中），类型面换线后两个 tsconfig 零错也从
+  另一头证明了这点。
+- 客户端内联面差异不小（primitives 80 处、conversation 58 处、theme 12 处），但 UI 矩阵
+  四项判据全过：定时按钮在、dock 出 1 行、面板能展开、侧栏 badge=1、控制台错误 0。
+
+### 实测
+
+| 面 | 命令 / 取证 | 结论 |
+|---|---|---|
+| mount / function / type / gate | `node scripts/verify-across-kernels.ts --versions 0.4.0-alpha.1 --steps mount,function,type,gate` | **绿 1 / 红 0 / 未判定 0**：同源=same、投递 `spliced=1 dispatch=Y`、已关闭会话 `spliced=2 dispatch=Y`、子会话(depth=1) 不该投=Y、`at` 形状 5/5、type 换线 19 处两个 tsconfig 通过、gate 本代=pass 最新=pass |
+| UI | `npm run verify:ui -- --versions 0.4.0-alpha.1` | **通过 1 / 不通过 0**：按钮=Y、dock=1 行、面板=Y、badge=1（matched 16 / badgeable 1）、错误=0 警告=0 |
+| 回归 | `npm test` + `npm run typecheck` | 140 个文件 **1302/1302**；两个 tsconfig 都通过 |
+
+⚠️ 第一轮跑 0.4.0-alpha.1 时 mount 判红（`1 required plugin did not activate`），原因是
+**内核树装坏了**：`~/dsh-versions/0.4.0-alpha.1` 有 10 个目录没有 `package.json`，是上一轮
+安装被中途打断留下的残树。`rm -rf` 重装后全绿。**判红先查树，再查代码。**
+
+### 声明面同步
+
+- `src/kernel-matrix.ts`：追加 `0.4.0-alpha.1`，带 `ceiling: '0.5.0-0'`。**这不是放宽而是
+  对齐**——该段推导值是 `0.4.1-0`，比 0.3.0 段已声明的 `0.5.0-0` 更窄；不写就会让
+  `engines.dsh` 同时挂着 `>=0.3.0-rc.1 <0.5.0-0` 与 `>=0.4.0-alpha.1 <0.4.1-0`，
+  后者被前者整个包含，读起来像「0.4 段更严」。
+- `foldSegmentClauses` 加了一条**同 tuple** 前置条件。原先只判「上界相同且下界更大」，
+  于是 `>=0.4.0-alpha.1 <0.5.0-0` 会被折进 `>=0.3.0-rc.1 <0.5.0-0`——数值上包含，
+  但 semver 默认不放行「tuple 与任何比较子都不同」的预发布，折掉就丢了 `0.4.0-rc.1`
+  的可安装面。`tests/peer-range-fold.test.ts` 的逐点等价判据当场抓到（旧 true / 新 false）。
+  三处把「上界唯一」当「每段一条」的断言（peer-range-fold、support-surface、
+  upstream-compat 的 `segFoldedPeerRanges` / `foldExpected`）一并改成按**下界 tuple** 判段。
+- `package.json`：`devDependencies` 11 枚 kernel-scoped 包升到 `0.4.0-alpha.1`
+  （常量断言同步）；版本 `1.21.0` → `1.22.0`。
+- `scripts/lib/verified-on.ts`：新开 `VERIFIED_ON['1.22.0']`，21 代。
+  **没有**往 `1.21.0` 那行塞 `0.4.0-alpha.1`——已发布的 1.21.0 带的是 `<0.4.0-0`，
+  在 0.4 上会被 gate 拒，塞进去就是假声明。
+- README / README.en：支持矩阵补 `0.4.0-alpha.1`、代次数 20 → 21、engines 串同步。

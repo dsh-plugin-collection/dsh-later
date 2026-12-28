@@ -995,7 +995,10 @@ const COMPONENTS = [
 '@media (prefers-reduced-motion: reduce) { .ss-later-row[data-ss-marker="hover"] .ss-later-mark { transition: none; } }',
 /* tooltip：标记左侧，带 6px 箭头。 */
 '.ss-later-mark[data-tip]:hover::after { content: attr(data-tip); position: absolute; right: calc(100% + 9px); top: 50%; transform: translateY(-50%); background: var(--dsw-alias-tooltip-bg); color: var(--dsw-alias-tooltip-label, #fff); font-size: 12px; line-height: 16px; white-space: nowrap; padding: 5px 9px; border-radius: 8px; box-shadow: 0 6px 18px rgba(0, 0, 0, .22); pointer-events: none; z-index: 3; }',
-'.ss-later-mark[data-tip]:hover::before { content: ""; position: absolute; right: calc(100% + 4px); top: 50%; width: 6px; height: 6px; transform: translateY(-50%) rotate(45deg); background: var(--dsw-alias-tooltip-bg); pointer-events: none; z-index: 3; }',
+/* 箭尾 = 8px 旋转正方形 + right:100%：底角沉进胶囊缘 0.66px（融合无缝）、尖端离图标
+   描边 0.34px。6px 菱形对角线只有 8.5px，跨不过胶囊缘到图标之间 11px 的缝，偏移怎么调
+   都必有一头悬空（+4px 时尾根埋进圆角、尖差 4.8px；+1px 时尾根反而露在外面 0.76px）。 */
+'.ss-later-mark[data-tip]:hover::before { content: ""; position: absolute; right: 100%; top: 50%; width: 8px; height: 8px; transform: translateY(-50%) rotate(45deg); background: var(--dsw-alias-tooltip-bg); pointer-events: none; z-index: 3; }',
 /* 操作行：复刻官方 MessageIconActions（时间 + 复制），尺寸随宿主字号变量走。 */
 '.ss-later-actions { height: calc(28px + var(--dsh-content-font-delta, 0px)); display: flex; align-items: center; gap: 8px; }',
 '.ss-later-time { font-size: var(--dsh-content-font-size-secondary, 13px); line-height: calc(24px + var(--dsh-content-font-delta, 0px)); color: var(--dsw-alias-label-tertiary); white-space: nowrap; padding-right: 12px; font-variant-numeric: tabular-nums; }',

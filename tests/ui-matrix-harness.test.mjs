@@ -134,6 +134,38 @@ test('rowVerdict：badge 为 0 就是不通过，哪怕其余三面全好', asyn
   assert.equal(rowVerdict({ ...base, badges: 1, errors: ['boom'] }).pass, false);
 });
 
+/**
+ * 内核侧的已知噪声（0.4 的账号面板对未登录实例记一条 console.error）不该把整代判红，
+ * 但也不能被藏起来：它要留在 HTML 的结论格里，也要在 matrix.json 里留原样。
+ * 这张表是"以后不算我们的账"的登记处，所以**没登记过的错误一律照红**。
+ */
+test('rowVerdict：已知内核侧错误不判红，未登记的照红', async () => {
+  const { rowVerdict, splitConsoleErrors } = await import('../scripts/ui-matrix/run.mjs');
+  const base = { version: '0.4.0-alpha.1', ok: true, buttonFound: true, dockRows: 1, panelOpened: true, badges: 1 };
+  const known = '[deepseek-account] account read failed {field: profile}';
+
+  // 只有已知那条 → 判绿，且结论格里写明"另已知内核侧 1"，不是伪装成 0 错误
+  const only = rowVerdict({ ...base, errors: [known] });
+  assert.equal(only.pass, true, '已知内核侧错误不该把这一代判红');
+  assert.match(only.bits.join(' '), /控制台错误：0（另已知内核侧 1）/);
+  assert.match(only.bits.join(' '), /已知内核侧错误：/);
+
+  // 已知 + 未知混在一起 → 照红，且只报未知的条数
+  const mixed = rowVerdict({ ...base, errors: [known, 'boom'] });
+  assert.equal(mixed.pass, false);
+  assert.match(mixed.bits.join(' '), /控制台错误：1（另已知内核侧 1）/);
+
+  // 一条都没有时，格式必须与从前逐字相同（HTML 那侧的断言钉着同一串）
+  assert.match(rowVerdict({ ...base, errors: [] }).bits.join(' '), /控制台错误：0 警告：0/);
+
+  // 拆分函数本身：未知的进 unexpected，已知的连依据一起交出来
+  const split = splitConsoleErrors([known, 'boom']);
+  assert.deepEqual(split.known, [known]);
+  assert.deepEqual(split.unexpected, ['boom']);
+  assert.equal(split.whys.length, 1);
+  assert.deepEqual(splitConsoleErrors([]), { known: [], unexpected: [], whys: [] });
+});
+
 test('结构：badge 与 warning 必须进采集结论（否则"0 错误"会掩盖漂移告警）', () => {
   const capture = readFileSync(join(root, 'scripts', 'ui-matrix', 'capture.ts'), 'utf8');
   assert.match(capture, /m\.type\(\) === 'warning'/, 'console warning 要收进结果');

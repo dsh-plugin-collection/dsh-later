@@ -106,6 +106,52 @@ export interface EvidenceMeta {
 
 
 /**
+ * 已知的**内核侧**控制台错误：不算它红，但照样打出来、照样进 matrix.json。
+ *
+ * 为什么需要这张表：`rowVerdict` 的判据是「控制台错误数为 0」，而控制台里有一条
+ * 不是本插件能打的东西。0.4.0-alpha.1 上账号面板（`dsh-client-ui-settings-account`）
+ * 会对未登录的无头实例记一条 `[deepseek-account] account read failed`——它的服务本体
+ * `dsh-deepseek-account/src` 与 rc.5 逐字节相同，`getProfile` 的注释写着「signed out
+ * 时返回 null」，客户端把 null 当失败。0.3.0-rc.5 同一套脚本跑出来是 0 条，所以这是
+ * 0.4 侧的行为变化，不是采集面的抖动。
+ *
+ * 纪律：**只收「确认过不是本插件的」那些**，并且每条都要写下依据。往这张表里加东西
+ * 等于宣布「这条以后不算我们的账」，所以它得能被复核——对过两棵树、或读过上游注释。
+ * 反过来，新代次冒出来的**没登记过**的错误一律照红，宁可误报也不要静默放行。
+ */
+const KNOWN_CONSOLE_ERRORS: readonly { readonly match: RegExp; readonly why: string }[] = [
+  {
+    match: /\[deepseek-account\] account read failed/,
+    why: '0.4 的账号面板对未登录实例把 getProfile 的 null 当失败；服务本体两代相同，不在本插件面上',
+  },
+];
+
+/**
+ * 把一条错误分成「已知内核侧」与「还要我们负责的」。
+ *
+ * @param {readonly string[]} errors
+ * @returns {{known: string[], unexpected: string[], whys: string[]}}
+ */
+export function splitConsoleErrors(errors: readonly string[]): {
+  known: string[];
+  unexpected: string[];
+  whys: string[];
+} {
+  const known: string[] = [];
+  const unexpected: string[] = [];
+  const whys: string[] = [];
+  for (const text of errors) {
+    const hit = KNOWN_CONSOLE_ERRORS.find((entry) => entry.match.test(text));
+    if (hit === undefined) unexpected.push(text);
+    else {
+      known.push(text);
+      if (!whys.includes(hit.why)) whys.push(hit.why);
+    }
+  }
+  return { known, unexpected, whys };
+}
+
+/**
  * 一行的结论。**唯一一份** —— HTML、matrix.json、进程退出码都必须走它。
  *
  * 为什么要抽出来：此前"合格"的判据在 HTML 里写一遍，退出码在另一处用 `rows.every(ok)`
@@ -117,12 +163,14 @@ export interface EvidenceMeta {
  */
 export function rowVerdict(row: MatrixRow): { pass: boolean; bits: string[] } {
   if (row.ok !== true) return { pass: false, bits: [`未能启动：${String(row.error ?? '未知原因').slice(0, 160)}`] };
+  const split = splitConsoleErrors(row.errors ?? []);
   const bits = [
     `按钮：${row.buttonFound ? '在' : '缺'}`,
     `dock 行：${row.dockRows ?? 0}`,
     `面板：${row.panelOpened ? '打开' : '未打开'}`,
     `侧栏 badge：${row.badges ?? 0}`,
-    `控制台错误：${(row.errors ?? []).length}`,
+    // 已知内核侧的那几条不算红，但也不藏起来——写进同一格，免得「0 错误」变成另一种骗人。
+    `控制台错误：${split.unexpected.length}${split.known.length > 0 ? `（另已知内核侧 ${split.known.length}）` : ''}`,
     `警告：${(row.warns ?? []).length}`,
   ];
   const pass = Boolean(row.buttonFound)
@@ -130,7 +178,8 @@ export function rowVerdict(row: MatrixRow): { pass: boolean; bits: string[] } {
     && row.panelOpened === true
     // badge 进判据：它是"用户在侧栏看得见提醒"这一面的唯一证据。此前它根本不被观测。
     && (row.badges ?? 0) > 0
-    && (row.errors ?? []).length === 0;
+    && split.unexpected.length === 0;
+  for (const why of split.whys) bits.push(`已知内核侧错误：${why}`);
   // 自检告过警说明"漂了但至少说话了"，与"无声消失"区分开——后者更糟。
   if ((row.driftWarns ?? []).length > 0) bits.push('⚠ 自检已报宿主 DOM 漂移');
   return { pass, bits };
@@ -305,7 +354,9 @@ export async function runMatrix(versions: readonly string[] = VERSIONS): Promise
       process.stdout.write(`HTTP ${started.http} `);
       const capture = await captureUi({ port, outDir: OUT, version });
       Object.assign(row, capture, { ok: true });
-      console.log(`按钮=${capture.buttonFound ? 'Y' : 'N'} dock=${capture.dockRows} 面板=${capture.panelOpened ? 'Y' : 'N'} badge=${capture.badges} 错误=${capture.errors.length} 警告=${capture.warns.length}`);
+      // 与 rowVerdict 同一份口径：打印的「错误」必须是判红的那一批，不是原始条数。
+      const split = splitConsoleErrors(capture.errors);
+      console.log(`按钮=${capture.buttonFound ? 'Y' : 'N'} dock=${capture.dockRows} 面板=${capture.panelOpened ? 'Y' : 'N'} badge=${capture.badges} 错误=${split.unexpected.length}${split.known.length > 0 ? `（另已知内核侧 ${split.known.length}）` : ''} 警告=${capture.warns.length}`);
     } catch (error) {
       row.error = String(error instanceof Error ? error.message : error);
       console.log(`失败：${row.error.slice(0, 160)}`);

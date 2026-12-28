@@ -36,8 +36,11 @@ import { compareVersions } from './kernel-version.js';
  * - peer 条款由 `genPeerRange(id)` 从 id 推导：`>=<id> <该段上界>`（逐代枚举 + 各带上界；
  *   上界默认是该段下一 patch 的 `-0`，**末代可用 `ceiling` 字段显式放宽**，见 issue #257）
  * - `ceiling`（可选）：该代所在 tuple 的显式排他上界，覆盖「下一 patch `-0`」的推导值。
- *   末代 tuple `0.3.0-rc.1/rc.2/rc.3/rc.4` 逐代都带它（`0.4.0-0`）：0.3.x 的补丁线一次收掉，
- *   不必等内核出了 `0.3.1` 再重走一遍「登记 + 放开上界 + 重发」。
+ *   `0.3.0` 段的五代（`rc.1` 至 `rc.5`）逐代都带它（`0.5.0-0`）：0.3.x 的补丁线一次收掉，
+ *   不必等内核出了 `0.3.1` 再重走一遍「登记 + 放开上界 + 重发」；`0.4.0-alpha.1` 这类
+ *   0.4 线预发布也不再被 `<0.4.0-0` 挡在外面（issue #17）。**末代 tuple 已经是 `0.4.0`**，
+ *   它同样声明 `0.5.0-0`：不声明的话推导值是 `0.4.1-0`，比 0.3.0 段更窄，会凭空多出一条
+ *   被前者整个包含的条款。
  * - `sessionApi`：Session 读日志的形状（见 readOwnEvents / readInheritedEventCount）。
  *   现在表里**没有任何一代用 `legacy-events`**（0.1.1 已出表）；该取值与 read* 的兜底分支
  *   保留为防御——第三方伪造 Session、或未来某代悄悄改形状时，失败要可诊断而不是抛 undefined。
@@ -472,11 +475,17 @@ export const KERNEL_GENERATIONS = [
      * 也都已是 `>=0.3.0-rc.1 <0.4.0-0`；内核若先出 `0.3.1` / `0.3.2` 补丁线，旧的
      * `<0.3.1-0` 会直接挡掉（门禁 reject、插件整行消失）。同 tuple 内向后放行本来就是
      * engines 的既定政策（见 {@link enginesDshRange}），0.3.x 的未验证补丁本就在这个
-     * 政策的语义里；上界仍停在 0.4.0——跨线（0.4.x）的登记 + 重发成本只是推迟，没有消失。
+     * 政策的语义里。
+     *
+     * **2026-12-25 再放宽到 `<0.5.0-0`**：`<0.4.0-0` 恰好把 `0.4.0-alpha.1` 关在门外——
+     * semver 里 `0.4.0-alpha.1 > 0.4.0-0`，于是 issue #17 的用户在 0.4 上被整行 disable。
+     * 下载量前 25 的插件里 15 家已放行 0.4（宽上界 `<0.5.0-0` / `<0.4.0`，或显式钉
+     * `0.4.0-alpha.1`），停在 0.3 的只剩个别。跨线（0.4.x）的登记成本没有消失，只是从
+     * **声明面**推到了**验证面**：本台账此刻仍止于 `0.3.0-rc.5`，0.4 线尚未逐代实证。
      *
      * **验证面没变，变的只是声明宽度**：`VERIFIED_ON` 与本台账都不因此改动。
      */
-    ceiling: '0.4.0-0',
+    ceiling: '0.5.0-0',
   },
   {
    /**
@@ -500,12 +509,12 @@ export const KERNEL_GENERATIONS = [
     id: '0.3.0-rc.2',
     sessionApi: 'own-events' as const,
     /** 末代 tuple 的每一代都带同一声明（`tests/upstream-compat.test.ts` 逐代断言）。 */
-    ceiling: '0.4.0-0',
+    ceiling: '0.5.0-0',
   },
   {
    /**
-    * `0.3.0-rc.3` 代次：npm `latest` 与 `next` 双通道当前都指向它
-    * （`alpha` 仍停在 `0.3.0-alpha.1`），也是 live GUI（`127.0.0.1:3080`）跑的那代。
+    * `0.3.0-rc.3` 代次：登记时 npm `latest` 与 `next` 双通道都指向它
+    * （`alpha` 仍停在 `0.3.0-alpha.1`），当时也是 live GUI（`127.0.0.1:3080`）跑的那代。
     *
     * **代码零适配，逐项核过**（rc.2 → rc.3 两棵已装树逐包 `diff -rq`）：
     *
@@ -533,12 +542,13 @@ export const KERNEL_GENERATIONS = [
     id: '0.3.0-rc.3',
     sessionApi: 'own-events' as const,
     /** 末代 tuple 的每一代都带同一声明（`tests/upstream-compat.test.ts` 逐代断言）。 */
-    ceiling: '0.4.0-0',
+    ceiling: '0.5.0-0',
   },
   {
    /**
-    * `0.3.0-rc.4` 代次：npm `latest` 与 `next` 双通道当前都指向它
-    * （`alpha` 仍停在 `0.3.0-alpha.1`），也是 live GUI（`127.0.0.1:3080`）跑的那代。
+    * `0.3.0-rc.4` 代次：登记时 npm `latest` 与 `next` 双通道都指向它
+    * （`alpha` 仍停在 `0.3.0-alpha.1`）；`next` 自 rc.5 起已转向，`latest` 仍停在它，
+    * live GUI（`127.0.0.1:3080`）跑的也是它。
     *
     * **代码零适配，逐项核过**（rc.3 → rc.4 两棵已装树逐包 diff）：
     *
@@ -561,7 +571,83 @@ export const KERNEL_GENERATIONS = [
     id: '0.3.0-rc.4',
     sessionApi: 'own-events' as const,
     /** 末代 tuple 的每一代都带同一声明（`tests/upstream-compat.test.ts` 逐代断言）。 */
-    ceiling: '0.4.0-0',
+    ceiling: '0.5.0-0',
+  },
+  {
+    /**
+    * `0.3.0-rc.5` 代次：npm `next` 通道当前指向它（`latest` 仍是 `0.3.0-rc.4`，
+    * `alpha` 仍是 `0.4.0-alpha.1`）；live GUI（`127.0.0.1:3080`）跑的仍是 rc.4。
+    *
+    * **代码零适配，逐项核过**（rc.4 → rc.5 两棵已装树逐包 `diff -rq`，各 389 个包）：
+    *
+    *  - 378 个包有差异，其中 **368 个只差 `package.json` 的版本号**；
+    *  - 8 枚 kernel-scoped 包（agent / commands / llm / schedule / session /
+    *    session-projection / settings / tools）、主包 `dsh` 与插件客户端内联面
+    *    （`dsh-client-ui-primitives` / `theme` / `renderer` / `conversation` /
+    *    `locale`）全落在前一类，**零文件差异**；
+    *  - 其余差异只有内嵌版本串/构建串（`dsh-timeline`、`dsh-exec-host`、
+    *    `dsh-client-ui-connectors`、`dsh-client-ui-sidebar`、
+    *    `dsh-client-ui-settings-account` / `-general`，以及 `dsh-client-modules`
+    *    的内嵌 commit `63fc956` → `2166715`）；
+    *  - 有实质变更的三处都不在本插件面上：`dsh-tool-pwsh`（`description` 改为
+    *    执行期可省、模型 schema 仍严格）、`dsh-client-ui-tool`（终端卡片识别
+    *    pwsh 转后台的 marker）、`dsh-cua-windows`（Windows 原生二进制）。
+    *    上游 tag 区间 `dsh-v0.3.0-rc.4...dsh-v0.3.0-rc.5` 共 7 个提交：上述两处
+    *    修复 + 两条测试/快照对齐 + 发布与合并。
+    *
+    * 实证（`--versions 0.3.0-rc.5 --steps mount,function,type,gate`）：四面全绿
+    * （同源=same、投递 `spliced=1 dispatch=Y`、已关闭会话 `spliced=2 dispatch=Y`、
+    * 子会话不该投=Y、`at` 形状 5/5、type 换线 19 处两个 tsconfig 通过、
+    * gate 本代=pass 最新=pass）；UI 面
+    * `npm run verify:ui -- --versions 0.3.0-rc.5` 通过（按钮=Y、dock=1 行、
+    * 面板=Y、badge=1、错误=0 警告=0）。详见 `docs/verification.md`
+    * 「0.3.0-rc.5」一节。
+    */
+    id: '0.3.0-rc.5',
+    sessionApi: 'own-events' as const,
+    /** 末代 tuple 的每一代都带同一声明（`tests/upstream-compat.test.ts` 逐代断言）。 */
+    ceiling: '0.5.0-0',
+  },
+  {
+   /**
+    * `0.4.0-alpha.1` 代次：**换线**——0.3.x 之后的第一条新线，npm `alpha` 通道指向它
+    * （`latest` 仍是 `0.3.0-rc.4`，`next` 是 `0.3.0-rc.5`）。
+    *
+    * 与 rc.4 → rc.5 那种补丁线不同，这一代**不是「零文件差异」**：rc.5 → 0.4.0-alpha.1
+    * 两棵树逐包 `diff -rq`，381 个共有包里 **326 个有实质文件差异**，只有 55 个是纯版本号；
+    * 包集合本身也变了——掉 8 个（`dsh-tool-ralph` / `dsh-workflow` / `dsh-tool-workflow` /
+    * `dsh-tool-exec-host` / `dsh-agent-tool-presentation` / `dsh-client-ui-workflow-run` /
+    * `dsh-experimental-ralph-bundle` / `dsh-workflow-ptc`），进 6 个
+    * （`dsh-auxiliary-model` / `dsh-client-ui-code-viewer` / `dsh-client-ui-worktree` /
+    * `dsh-exec-host-policy` / `dsh-progress-updates` / `dsh-session-environment`）。
+    *
+    * 但**插件用到的面没被改到**，逐项核过：
+    *
+    *  - 8 枚 kernel-scoped 包里 **7 枚的顶层符号集完全相同**（schedule / session / tools /
+    *    llm / commands / settings / session-projection）；唯一变的是 `dsh-agent`——
+    *    `CreateAgentFromDataOptions` 改名成 `AgentStartOptions` 并新增 `AgentStartRequest`，
+    *    而本插件一个都没引用（`src/` 与 `tests/` 零命中）。类型面换线后两个 tsconfig
+    *    零错，也从另一头证明没有引到消失的符号。
+    *  - 客户端内联面差异不小（primitives 80 处、conversation 58 处、theme 12 处），
+    *    但 UI 矩阵四项判据全过：定时按钮在、dock 出 1 行、面板能展开、侧栏 badge=1、
+    *    控制台错误 0。
+    *  - 掉的 8 个与进的 6 个包都不在插件的 peer / 依赖面上。
+    *
+    * 实证（`--versions 0.4.0-alpha.1 --steps mount,function,type,gate`）：四面全绿
+    * （同源=same、投递 `spliced=1 dispatch=Y`、已关闭会话 `spliced=2 dispatch=Y`、
+    * 子会话不该投=Y、`at` 形状 5/5、type 换线 19 处两个 tsconfig 通过、
+    * gate 本代=pass 最新=pass）；UI 面 `npm run verify:ui -- --versions 0.4.0-alpha.1`
+    * 通过。详见 `docs/verification.md`「0.4.0-alpha.1」一节。
+    *
+    *
+    * `ceiling: '0.5.0-0'`：**不是放宽，是对齐**。本段的推导值是 `0.4.1-0`，比 0.3.0 段
+    * 已声明的 `0.5.0-0` 更窄——不写的话 `engines.dsh` 会同时挂着 `>=0.3.0-rc.1 <0.5.0-0`
+    * 与 `>=0.4.0-alpha.1 <0.4.1-0` 两条，后者被前者整个包含，读起来像「0.4 段更严」。
+    * 写成同值后 peer 侧还会被 `foldSegmentClauses` 折成一条（同段同界、下界更高即吞掉）。
+    */
+   id: '0.4.0-alpha.1',
+   sessionApi: 'own-events' as const,
+   ceiling: '0.5.0-0',
   },
 ] as const;
 
@@ -589,8 +675,8 @@ const EXTRA_PEER_GENERATIONS: Readonly<Record<string, readonly string[]>> = {
  * 某 tuple 里**显式声明**的排他上界（台账 `ceiling` 字段，issue #257）。
  *
  * 同一 tuple 可能有多代（如 0.2.1-rc.2/rc.3/rc.4），声明挂在任意一代上都算该 tuple 的；
- * 现状末代 tuple `0.3.0-rc.1/rc.2/rc.3/rc.4` 逐代都带 `ceiling: '0.4.0-0'`（守卫测试
- * 要求末代 tuple 的每一代都声明）。找不到声明时返回 undefined，
+ * 现状是 `0.3.0` 段的 `rc.1` 至 `rc.5`、以及末代 `0.4.0` 段，都带 `ceiling: '0.5.0-0'`
+ * ——后者的推导值是 `0.4.1-0`，不声明就会比 0.3.0 段更窄。找不到声明时返回 undefined，
  * 由 {@link segmentCeiling} 落回「下一 patch `-0`」的推导值。
  */
 function declaredSegmentCeiling(base: string): string | undefined {
@@ -604,8 +690,9 @@ function declaredSegmentCeiling(base: string): string | undefined {
 
 /**
  * 该版本段的**排他**上界。默认 `下一 patch-0`（semver §11 下 `-0` 低于该段任何正式版与
- * 预发布）；台账带 `ceiling` 声明的 tuple 用声明值（现状：末段 `0.3.0` → `0.4.0-0`，
- * issue #257——把 0.3.x 补丁线一次收掉，对齐 org 其余插件与市场主流）。
+ * 预发布）；台账带 `ceiling` 声明的 tuple 用声明值（现状：`0.3.0` 段 → `0.5.0-0`，
+ * issue #257 把 0.3.x 补丁线一次收掉，2026-12-25 再放行 0.4 线，见 issue #17；
+ * `0.4.0` 段同样声明 `0.5.0-0`，其推导值本是 `0.4.1-0`）。
  */
 function segmentCeiling(base: string): string {
   const declared = declaredSegmentCeiling(base);
@@ -640,6 +727,13 @@ export function genPeerRange(id: string): string {
  * 这里用 semver §11 的版本比较判断（`compareVersions(b, a) > 0` 且 `b < C`），
  * 不按字符串猜。段外、或下界不连续的两段之间留着空洞，不跨越合并。
  *
+ * **还要求两者同 tuple**（`major.minor.patch` 相同）。跨 tuple 时「落在区间之内」这个
+ * 数值判断会骗人：semver 默认不把预发布算进普通范围，除非某条比较子的 tuple 与目标
+ * 相同。`>=0.3.0-rc.1 <0.5.0-0` 数值上当然包含 `0.4.0-rc.1`，但默认语义下它**不放行**
+ * `0.4.0-rc.1`（没有 tuple 为 `0.4.0` 的比较子），而 `>=0.4.0-alpha.1 <0.5.0-0` 放行。
+ * 于是把后者折进前者会悄悄削掉预发布的可安装面——0.4.0-alpha.1 入表时正是这样被
+ * `tests/peer-range-fold.test.ts` 的逐点等价判据抓出来的。
+ *
  * 用它的原因：11 段条款表达的实际区间只有 6 段，同一段里几个 rc 各写一条是噪声，
  * 且每加一个同段 rc 都要重发一次插件才能改这一行。
  */
@@ -651,6 +745,7 @@ function foldSegmentClauses(clauses: ReadonlyArray<{ floor: string; ceiling: str
     const inside =
       parts !== null &&
       parts[2] === clause.ceiling &&
+      parts[1]!.split('-')[0] === clause.floor.split('-')[0] &&
       (compareVersions(clause.floor, parts[1]!) ?? -1) > 0;
     if (inside) continue;
     out.push(`>=${clause.floor} <${clause.ceiling}`);
@@ -717,9 +812,10 @@ export function peerMatrixEntries(): ReadonlyArray<{ packageName: string; range:
  *
  * ## 末段例外（issue #257）
  *
- * 顶段 `0.3.0` 的上界是台账里**显式声明**的 `0.4.0-0`（`ceiling` 字段），不是
+ * 顶段 `0.3.0` 的上界是台账里**显式声明**的 `0.5.0-0`（`ceiling` 字段），不是
  * 「下一 patch `-0`」的推导值：内核若先出 `0.3.1` / `0.3.2` 补丁线，旧上界会把门禁
- * reject 掉、插件整行消失。低段仍逐 tuple 收紧不动——那几段拦的是真没跑过的 tuple。
+ * reject 掉、插件整行消失；`<0.4.0-0` 还会把 `0.4.0-alpha.1` 一起挡掉（#17）。
+ * 低段仍逐 tuple 收紧不动——那几段拦的是真没跑过的 tuple。
  */
 export function enginesDshRange(): string {
   /** tuple（`major.minor.patch`）→ 该 tuple 内最早已验证的代次 id。 */
