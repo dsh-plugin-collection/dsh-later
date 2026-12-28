@@ -649,6 +649,37 @@ export const KERNEL_GENERATIONS = [
    sessionApi: 'own-events' as const,
    ceiling: '0.5.0-0',
   },
+  {
+   /**
+    * `0.4.0-alpha.3` 代次：0.4.0 线的补丁预发布（2026-12-26）。
+    *
+    * 逐包源码对照：`0.4.0-alpha.1 → alpha.2/.3/rc.1` 关键面均未改——`dsh-client-ui-slots`
+    * 与 renderer 逐字节相同，`conversation.chat.node` 的 user/steering/context/turn-trigger
+    * 与 `user-actions` / `user.content` 工厂原样，`TurnTriggerNodeView`、`turn-trigger.ts`、
+    * `conversation-nodes/message.ts` 零 diff；`dsh-schedule` / `dsh-llm` / `dsh-session`
+    * 只有 import 路径与可选字段变化（详见 `docs/verification.md`）。
+    * `alpha.2` 不作为独立代次入表：当时不是任何 dist-tag，源码与 alpha.3/rc.1 一致。
+    *
+    * 实证（2026-12-28）：四面 `--versions 0.4.0-alpha.3 --steps mount,function,type,gate`
+    * 全绿；`verify:ui` 通过；`verify:interop`（+ dsh-rewind-plugin 0.30.0-alpha.4）全过。
+    */
+   id: '0.4.0-alpha.3',
+   sessionApi: 'own-events' as const,
+   ceiling: '0.5.0-0',
+  },
+  {
+   /**
+    * `0.4.0-rc.1` 代次：0.4.0 线首个 RC，也是当前 npm `latest` / `next` 通道指向的版本。
+    *
+    * `alpha.3 → rc.1` 在抽样的 28 个插件相关包上源码零差异（只有 cordis/schemastery
+    * 依赖范围升级与版本号）；chat 侧唯一 diff 是移除我们未使用的 `batchStart` prop。
+    *
+    * 实证（2026-12-28）：四面全绿、UI 矩阵通过、verify:interop 全过（同 alpha.3）。
+    */
+   id: '0.4.0-rc.1',
+   sessionApi: 'own-events' as const,
+   ceiling: '0.5.0-0',
+  },
 ] as const;
 
 /**

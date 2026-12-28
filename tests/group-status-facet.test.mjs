@@ -68,7 +68,7 @@ function legacyFoldSchedule(snapshot, sessionIds) {
   }
   return {
     count: sessions,
-    tone: state === 'overdue' ? 'error' : state === 'urgent' ? 'warn' : 'info',
+    tone: state === 'urgent' ? 'warn' : 'info',
     pulse: state === 'overdue' || state === 'urgent',
     data: { tasks, state },
   };
@@ -81,7 +81,7 @@ function legacyMergeFold(a, b) {
   const state = rankB > rankA ? b.data?.state : a.data?.state;
   return {
     count: a.count + b.count,
-    tone: state === 'overdue' ? 'error' : state === 'urgent' ? 'warn' : 'info',
+    tone: state === 'urgent' ? 'warn' : 'info',
     pulse: a.pulse || b.pulse,
     data: { tasks: (a.data?.tasks ?? 0) + (b.data?.tasks ?? 0), state },
   };
@@ -495,7 +495,7 @@ test('注册面：图标是同一棵元素树（官方描边时钟 14px + 按色
     const icon = facet.renderIcon(facet.fold(snapshot, ['a'], Date.now()), {});
     assert.equal(icon.type, 'span', '外层 span 负责上色（与适配器 glyph() 同构）');
     assert.deepEqual(icon.props.style, {
-      color: LEGACY_TONE_COLOR.error,
+      color: LEGACY_TONE_COLOR.info,
       display: 'inline-flex',
       alignItems: 'center',
     });

@@ -67,6 +67,14 @@ export declare const KERNEL_GENERATIONS: readonly [{
     readonly id: "0.4.0-alpha.1";
     readonly sessionApi: "own-events";
     readonly ceiling: "0.5.0-0";
+}, {
+    readonly id: "0.4.0-alpha.3";
+    readonly sessionApi: "own-events";
+    readonly ceiling: "0.5.0-0";
+}, {
+    readonly id: "0.4.0-rc.1";
+    readonly sessionApi: "own-events";
+    readonly ceiling: "0.5.0-0";
 }];
 export declare const KERNEL_SCOPED_PACKAGES: readonly ["@deepseek-ai/dsh-agent", "@deepseek-ai/dsh-commands", "@deepseek-ai/dsh-llm", "@deepseek-ai/dsh-schedule", "@deepseek-ai/dsh-session", "@deepseek-ai/dsh-session-projection", "@deepseek-ai/dsh-settings", "@deepseek-ai/dsh-tools"];
 export declare function genPeerRange(id: string): string;

@@ -24,7 +24,7 @@
 
 ### Supported DSH kernels
 
-All **21 generations** from `0.1.2-rc.1` through `0.4.0-alpha.1` are supported; per-generation evidence (breaking changes and their adaptations, a real-GUI screenshot matrix) lives in [`docs/verification.md`](./docs/verification.md):
+All **23 generations** from `0.1.2-rc.1` through `0.4.0-rc.1` are supported; per-generation evidence (breaking changes and their adaptations, a real-GUI screenshot matrix) lives in [`docs/verification.md`](./docs/verification.md):
 
 | Kernel generation | Status |
 |---|---|
@@ -39,6 +39,7 @@ All **21 generations** from `0.1.2-rc.1` through `0.4.0-alpha.1` are supported; 
 | `0.3.0-rc.1` | Supported |
 | `0.3.0-rc.2` / `0.3.0-rc.3` / `0.3.0-rc.4` / `0.3.0-rc.5` | Supported |
 | `0.4.0-alpha.1` | Supported |
+| `0.4.0-alpha.3` / `0.4.0-rc.1` | Supported |
 
 **Install channel** (follows the kernel's dist-tag):
 
@@ -58,7 +59,7 @@ Three boundaries:
 
 - **`0.1.1-rc.2` is not supported**: its dependency line cannot be installed at all (`@deepseek-ai/dsh-util-workspace-path@0.1.1-rc.2` was never published).
 - **`0.1.5` is verified as `rc.3`, not `rc.1`**: a default install resolves the whole plugin line to `rc.3`, so that is the only shape we verify.
-- **The whole 0.3.x patch line is admitted**, with the ceiling stopping at `0.4.0` (issue #257).
+- **Both the 0.3.x and 0.4.x lines declare the ceiling `<0.5.0-0`** (issue #257 / #17); verified generations go through `0.4.0-rc.1` (`0.4.0-alpha.1`, `alpha.3`, `rc.1` are in the ledger), and unlisted generations in that range are admitted by the declaration.
 
 Old kernels come with four visible degradations. Nothing is lost, but the looks and the wording change.
 
@@ -231,13 +232,13 @@ The sidebar hover card gains one status line ("3 scheduled reminder(s), next 15:
 
 ## Feature overview
 
-Set reminders for yourself inside DSH: three entry points (composer button, pending dock, `/later`), delivered server-side on time even with the page closed, shown as a "Reminder" rather than as your own words; a sidebar pixel clock shows status and next due time; the model can schedule on your behalf; verified across **21 kernel generations** (`0.1.2-rc.1` → `0.4.0-alpha.1`), with UI copy in 8 locales.
+Set reminders for yourself inside DSH: three entry points (composer button, pending dock, `/later`), delivered server-side on time even with the page closed, shown as a "Reminder" rather than as your own words; a sidebar pixel clock shows status and next due time; the model can schedule on your behalf; verified across **23 kernel generations** (`0.1.2-rc.1` → `0.4.0-rc.1`), with UI copy in 8 locales.
 
 - **Schedule button in the composer**: one click opens the scheduling panel — smart windows, custom time, this session's task list, and a countdown.
 - **Pending dock**: the reminder list above the composer. Each row can be **cancelled**, **edited in place**, **paused / resumed** (for `after` timers), or **sent right now** (no waiting for the countdown, with delivery confirmation so nothing is lost silently).
 - **`/later` delayed send**: sends "what you're typing right now" later under your identity, attachments included (see [what's the difference](#reminders-vs-delayed-sends-whats-the-difference)).
 - **Sidebar status**: sessions with live reminders show a pixel clock (purple = scheduled · amber = within 5 min · red = overdue); hover reveals the task count and next due time, and "paused" when everything is paused.
-- **Works across kernel generations**: verified generation by generation from `0.1.2-rc.1` through `0.4.0-alpha.1` — **21 generations**, with a real-GUI screenshot matrix; see [supported DSH kernels](#supported-dsh-kernels).
+- **Works across kernel generations**: verified generation by generation from `0.1.2-rc.1` through `0.4.0-rc.1` — **23 generations**, with a real-GUI screenshot matrix; see [supported DSH kernels](#supported-dsh-kernels).
 - **Fires with the page closed — both levels hold now**:
   - **Browser closed, server running**: reminders live server-side and arrive on time across devices.
   - **Server restarted, that session was never opened**: true now, but needs **plugin 1.12.1 or newer**. 1.12.0 carried a "wakes the session but never drives delivery" defect, so those reminders stayed silent at due time.
