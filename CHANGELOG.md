@@ -4,7 +4,7 @@
 
 ## 未发布
 
-- **fix** **长轮次等待期间的到期提醒不再标红为错误，dispatch 写盘失败会自动补写**：到期提醒通过 `followup` + 等待会话空闲投递；会话处于常驻长轮次（turn 保持打开）时，提醒会正常停留在「到点待发送」。旧样式把这种 overdue 状态标成 error 红色且 tooltip 写「已到期」，把正常等待误报成故障；现改为中性 secondary 色，文案改为「待发送 · 等待当前长轮次或会话空闲」，分组状态徽标的 overdue 档也从 error 降为 info。另修复：消息已 `followup` 成功但 `schedule/change {operation:'dispatch'}` 写盘失败时，记录会留在 active 状态并在下次 drive 重复投递；现在会登记待补写 dispatch，约 1 秒后重试补写并刷新到期索引，期间跳过该记录不再重复投递（手动插话路径同样覆盖）。新增 `tests/overdue-neutral.test.ts` 与 runtime 回归用例。
+- **fix** **长轮次等待期间的到期提醒不再标红为错误，dispatch 写盘失败会自动补写**：到期提醒通过 `followup` + 等待会话空闲投递；会话处于常驻长轮次（turn 保持打开）时，提醒会正常停留在「到点待发送」。旧样式把这种 overdue 状态标成 error 红色且 tooltip 写「已到期」，把正常等待误报成故障；现改为中性 secondary 色，文案改为「待发送 · 等待当前长轮次或会话空闲」，分组状态徽标的 overdue 档也从 error 降为 info。另修复：消息已 `followup` 成功但 `schedule/change {operation:'dispatch'}` 写盘失败时，记录会留在 active 状态并在下次 drive 重复投递；现在会登记待补写 dispatch，约 1 秒后重试补写并刷新到期索引，期间跳过该记录不再重复投递（周期提醒补写保留 `acceptedAt`，手动插话路径同样覆盖并排 1 秒重试）。新增 `tests/overdue-neutral.test.ts` 与 runtime 回归用例。
 
 ## 1.22.0 — 2026-12-25
 

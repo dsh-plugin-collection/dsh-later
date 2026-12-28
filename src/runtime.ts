@@ -190,8 +190,12 @@ export class UserScheduleRuntime {
    * 已经 followup 成功、但 `schedule/change {operation:'dispatch'}` 还没写进日志的 id。
    * 消息已发出时 dispatch 写失败会让记录在日志/投影里保持 active（overdue 红点、下次
    * drive 重复投递）；下一次 drive 先补写这些 dispatch，不再重复投递同一批记录。
+   *
+   * 值保存补写时要带上的 `acceptedAt`：周期（every）提醒的 dispatch 只有带它才会被
+   * fold 推进到下一次（见 `user-folds.ts` 的 upstream 契约），缺了会被静默忽略，
+   * 下一次 drive 仍把同一条记录当 due 再投一遍。
    */
-  private readonly pendingDispatch = new Set<string>();
+  private readonly pendingDispatch = new Map<string, string | undefined>();
 
   constructor(ctx: Context, agent: Agent, getSettings: () => SteerDeliverySettings) {
     this.ctx = ctx;
@@ -448,10 +452,13 @@ export class UserScheduleRuntime {
         this.reconcileDueIndex();
       } catch (error) {
         // deliver 已经成功；登记待补写，由下一次 drive 对账清投影，避免重复投递或红点常驻。
-        this.pendingDispatch.add(scheduleId as string);
+        this.pendingDispatch.set(scheduleId as string, undefined);
         this.ctx.logger.warn(
           `later: steer dispatch append 失败 agent "${this.agent.id}": ${renderThrown(error)}`,
         );
+        // steer 路径不经过 driveOnce 的 drive 环，没有别的东西会主动唤醒补写：
+        // 自己排一个短延迟重试，否则 pending 要等到下一次无关的 drive 才被补上。
+        this.arm(Date.now() + 1000, Date.now());
       }
       steeredRecord = reRecord as OneShotScheduleRecord;
       steeredDelivery = reState.delivery.get(scheduleId) ?? 'context';
@@ -750,12 +757,13 @@ export class UserScheduleRuntime {
   private retryPendingDispatches(): boolean {
     if (this.pendingDispatch.size === 0) return false;
     let changed = false;
-    for (const id of [...this.pendingDispatch]) {
+    for (const [id, acceptedAt] of [...this.pendingDispatch]) {
       try {
         this.agent.session.append('schedule/change', {
           version: 1,
           operation: 'dispatch',
           id: ScheduleId(id),
+          ...(acceptedAt === undefined ? {} : { acceptedAt }),
         });
         this.pendingDispatch.delete(id);
         changed = true;
@@ -863,7 +871,7 @@ export class UserScheduleRuntime {
                 this.pendingDispatch.delete(record.id as string);
               } catch (error) {
                 dispatchFailed = true;
-                this.pendingDispatch.add(record.id as string);
+                this.pendingDispatch.set(record.id as string, undefined);
                 this.ctx.logger.warn(
                   `later: dispatch append 失败 agent "${this.agent.id}": ${renderThrown(error)}`,
                 );
@@ -881,7 +889,7 @@ export class UserScheduleRuntime {
                 this.pendingDispatch.delete(reminder.record.id as string);
               } catch (error) {
                 dispatchFailed = true;
-                this.pendingDispatch.add(reminder.record.id as string);
+                this.pendingDispatch.set(reminder.record.id as string, decisionAtClaim.acceptedAt);
                 this.ctx.logger.warn(
                   `later: dispatch append 失败 agent "${this.agent.id}": ${renderThrown(error)}`,
                 );
