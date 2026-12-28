@@ -2,6 +2,10 @@
 
 本文件记录面向使用者的重要变更。细粒度提交历史见 git log。
 
+## 未发布
+
+- **fix** **长轮次等待期间的到期提醒不再标红为错误，dispatch 写盘失败会自动补写**：到期提醒通过 `followup` + 等待会话空闲投递；会话处于常驻长轮次（turn 保持打开）时，提醒会正常停留在「到点待发送」。旧样式把这种 overdue 状态标成 error 红色且 tooltip 写「已到期」，把正常等待误报成故障；现改为中性 secondary 色，文案改为「待发送 · 等待当前长轮次或会话空闲」，分组状态徽标的 overdue 档也从 error 降为 info。另修复：消息已 `followup` 成功但 `schedule/change {operation:'dispatch'}` 写盘失败时，记录会留在 active 状态并在下次 drive 重复投递；现在会登记待补写 dispatch，约 1 秒后重试补写并刷新到期索引，期间跳过该记录不再重复投递（周期提醒补写保留 `acceptedAt`，手动插话路径同样覆盖并排 1 秒重试）。新增 `tests/overdue-neutral.test.ts` 与 runtime 回归用例。
+
 ## 1.22.0 — 2026-12-25
 
 - **fix** **定时标记 tooltip 箭尾改 8px 菱形、沉进胶囊**（对应提交 [`cafd68e`](https://github.com/dsh-plugin-collection/dsh-later/commit/cafd68e)）。旧箭尾 6px 菱形对角线 8.5px，跨不过胶囊缘到图标之间 11px 的缝：+4px 时尾根埋进圆角、尖差 4.8px，+1px 时尾根反露 0.76px，两头不沾。改 8px 菱形 + `right:100%` 后尾根沉进胶囊缘 0.66px（融合无缝）、尖离图标描边 0.34px。
