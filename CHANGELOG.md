@@ -28,6 +28,7 @@
 ### 致谢
 
 - **[@HeHeHe-Gu](https://github.com/HeHeHe-Gu)**：本版 #19 由其报出（定时消息标记覆盖整行使 ↶ 消失、`/schedule` 提醒折叠成「自动化任务」），两处修复落在本版。
+- **[@Turroise](https://github.com/Turroise)**：长轮次等待中到期提醒的中性等待样式、失败 dispatch 的自动补写由其 PR #18 提出（`acceptedAt` 补写同支落地）；1.18.0 的 0.3.0 声明层适配亦先行提出。
 
 ## 1.22.0 — 2026-12-25
 
