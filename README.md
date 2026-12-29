@@ -10,7 +10,7 @@
 
 [![version](https://img.shields.io/badge/version-1.23.0-0EA5E9)](https://github.com/dsh-plugin-collection/dsh-later)
 [![license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
-[![DSH](https://img.shields.io/badge/DeepSeek%20Harness-0.1.2--0.4.0--rc.1-4D6BFE)](https://github.com/deepseek-ai/deepseek-harness)
+[![DSH](https://img.shields.io/badge/DeepSeek%20Harness-0.1.2--rc.1_%E2%86%92_0.4.0--rc.1-4D6BFE)](https://github.com/deepseek-ai/deepseek-harness)
 
 </div>
 

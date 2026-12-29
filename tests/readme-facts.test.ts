@@ -87,6 +87,37 @@ for (const file of FILES) {
     );
   });
 
+  /**
+   * DSH 兼容徽章：`DeepSeek Harness-<范围>-<色>` 里的范围必须与 `engines.dsh` 的首末条款对上。
+   *
+   * 为什么单列一条：本仓的同组看守里，版本徽章有自己的断言，而 DSH 徽章没有任何一条。
+   * 实测它漂过：engines 已覆盖到 0.4.0 线，徽章还停在 0.2.x，读者据此判断「装不装得上」，
+   * 一个上界写旧的徽章会让人直接跳过这个插件。
+   *
+   * 判据比对「首条款下界 → 末条款下界」而不是整串：徽章写不进 8 段 `||`，能表达的就是范围。
+   */
+  test(`${file}：DSH 徽章范围等于代次表的首末代次`, () => {
+    // 取台账首末而不是 engines.dsh 的首末条款：`engines.dsh` 的末条款下界只是「声明放行」的
+    // 起点（如 `>=0.4.0-alpha.1 <0.5.0-0` 放行到 0.5 之前的所有代），而徽章要表达的是
+    // 「验到哪一代为止」。两个数不是一回事：本仓末条款下界是 0.4.0-alpha.1，末验代次是
+    // 0.4.0-rc.1。拿 engines 当判据会把徽章逼成一个比实际更保守的数字。
+    const ids = KERNEL_GENERATIONS.map((generation) => generation.id);
+    const lower = ids[0];
+    const upper = ids[ids.length - 1];
+
+    const found = /Harness-(.+?)-[0-9A-Fa-f]{6}\)/.exec(readme(file));
+    assert.ok(found, `${file} 里没有 DSH 徽章：它曾是唯一能一眼看出兼容范围的字段`);
+    // 三条转义还原：semver 连字符写成 `--`、箭头是 URL 编码、箭头两侧空格写成 `_`。
+    const range = decodeURIComponent((found as RegExpExecArray)[1] ?? '')
+      .replace(/_/g, ' ')
+      .replace(/--/g, '-');
+    assert.equal(
+      range,
+      `${lower} → ${upper}`,
+      `${file} 的 DSH 徽章写的是 ${range}，engines.dsh 的实到范围是 ${lower} → ${upper}`,
+    );
+  });
+
   test(`${file}：不复述已被代码否掉的功能名`, () => {
     const text = readme(file);
     const banned =
