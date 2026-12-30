@@ -4,6 +4,17 @@
 
 ## 未发布
 
+- **fix** **控件与宿主对齐的第二批：hover 全部包进媒体查询、五处几何改抄官方、被覆盖徽标换官方 `Tag`**（承接 [issue #20](https://github.com/dsh-plugin-collection/dsh-later/issues/20) 的走查）。`#228` 当年只收了 dock 动作按钮一处，全仓 21 条 `:hover` 里还有 17 条裸写（官方是 351 : 311），触屏点完底色会残留；现在除消息行标记的 tooltip 两个伪元素（触屏靠点按展开，包起来就永远打不开）外全部进 `@media (hover: hover)`，并加了全仓看守 `tests/hover-media-coverage.test.ts`（含豁免表的反向过期检查）。几何五处：`.ss-confirm` 圆角改走 `radius-md` 并去掉字重（与同插件 `.ss-card-save` 统一）、`.ss-quick-chip` 按官方 `Button .sm + .outline` 改 28px / `radius-sm` / 0.5px 透明边框 + inset 描边、`.ss-task-del` 999px → 6px、`.ss-help-btn` 焦点环偏移 `-1px` → `1px`、`.ss-input` 36px → 34px；另删掉 `.ss-hover-status-dot` 那圈官方自 0.1.7-rc.1 就不存在的光晕、`.ss-sched-btn` 静止色回 `label-tertiary` 且悬停升档。设置卡的「被覆盖」徽标在 `Tag` 可用的代次改渲染官方 `Tag tone="neutral"`（与自绘规则逐字同值），0.1.2-rc.1 上回落自绘。
+
+- **docs** **官方风格契约收口**：`docs/ui/37` 的 radius 计数 16 → 18、胶囊清单 13 → 12 块（并写明少掉的两条是对齐官方所致）、§7 验收表补「hover 包媒体查询」一行；§6 里快捷芯片那条的**对照物改判** —— 早先拿 `Pill`（24px 胶囊）比，实际该跟 `Button.sm + .outline` 比，真实差距只有 2px 高与描边粗细，两条都已对齐，保留自绘的只剩选中态语义；新增一条登记说明 Beta 徽标为什么不换 `Tag`（`Tag` 不转发 `aria-*`，而它的 `aria-label` 是解释性的）；§8 删掉「开关两态未修」那句过期记录（#241 / #244 已收口）。
+
+### English
+
+- **fix** **Second alignment batch: every `:hover` now sits inside `@media (hover: hover)`, five geometry fixes copy the official values, and the overridden badge renders the official `Tag`.** `#228` had only fixed the dock action button; 17 of the repo's 21 `:hover` rules were still bare (the host's own ratio is 351 : 311), so a tap on touch left the highlight stuck. All are wrapped now except the two tooltip pseudo-elements on the message marker, which need bare `:hover` to be reachable at all on touch. A repo-wide guard (`tests/hover-media-coverage.test.ts`) keeps it that way, including a reverse check for stale exemptions. Geometry: `.ss-confirm` moves to `radius-md` and drops its font weight (matching `.ss-card-save`), `.ss-quick-chip` follows `Button .sm + .outline` (28px, `radius-sm`, 0.5px transparent border + inset stroke), `.ss-task-del` 999px → 6px, `.ss-help-btn` focus offset `-1px` → `1px`, `.ss-input` 36px → 34px; the halo the host dropped in 0.1.7-rc.1 is gone from `.ss-hover-status-dot`, and `.ss-sched-btn` rests at `label-tertiary` again with an ink lift on hover. The settings card's overridden badge renders `Tag tone="neutral"` where `Tag` exists and falls back to the hand-rolled rule on 0.1.2-rc.1.
+
+- **docs** **Style-contract clean-up**: radius count 16 → 18, capsule list 13 → 12 blocks (with the reason), a new acceptance row for hover coverage; the quick-chip row's **reference was wrong** — it compared against `Pill` (24px capsule) instead of `Button.sm + .outline`, and both real deltas are now aligned, leaving only the selected-state semantics as a deliberate deviation; a new row explains why the Beta badge keeps its own rule (`Tag` does not forward `aria-*`); §8's stale "switch still unaligned" sentence is removed.
+
+
 - **fix** **到点提醒行与官方 `TurnTriggerNodeView` 对齐，并给长提醒补回全文出口**（[issue #20](https://github.com/dsh-plugin-collection/dsh-later/issues/20)）。旧写法只抄对了卡片壳（边框 / 圆角 / 背景令牌），另外四处各写各的：常态色被写成官方的悬停档、图标与正文不同色、完全没有悬停反馈、时刻混在正文里跟正文字号走、行高硬编 22px（用户调大字号会挤行）。现在常态色回 `label-tertiary`、图标 `inherit`、悬停底色与升档补齐（包在 `@media (hover: hover)` 里，带 100ms 过渡与 `prefers-reduced-motion` 兜底）、时刻右对齐并降到 `--dsw-font-xxs-12`、行高交回继承。另外 `summary` 被截到 120 字符而提醒正文上限 1000，现在原文经 `laterReminder.prompt` 挂到该行的悬浮提示上。
 
 ### English

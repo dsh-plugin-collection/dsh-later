@@ -109,6 +109,7 @@ export async function compileClientModule(
 export function makeHostRequire(options: HostRequireOptions = {}) {
   const react = makeMiniReact(options);
   const iconCache = new Map();
+  let tagStub: ((props: Record<string, unknown>) => unknown) | undefined;
   const primitives = new Proxy(
     {},
     {
@@ -117,6 +118,10 @@ export function makeHostRequire(options: HostRequireOptions = {}) {
       get: (_t, name) => {
         if (typeof name !== 'string') return undefined;
         if (name === 'useAnchoredPosition' || name === 'useDismissOnOutsidePointer') return () => undefined;
+        if (name === 'Tag') {
+          if (!tagStub) tagStub = function TagStub(props) { return props; };
+          return tagStub;
+        }
         if (name.startsWith('Icon')) {
           if (!iconCache.has(name)) iconCache.set(name, function IconStub() { return null; });
           return iconCache.get(name);

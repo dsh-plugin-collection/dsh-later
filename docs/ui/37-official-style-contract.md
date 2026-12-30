@@ -49,9 +49,9 @@ border-radius: var(--dsw-radius-md, 12px);
 
 为什么不能省：`border-radius: var(--dsw-radius-md)` 在 token 未定义时是**无效声明**，回退值是 `0`（Chromium 实测：`borderRadius === '0px'`），不是"用默认圆角"。
 
-**现状（2026-12，issue #227 已修）：16 处 radius 引用全部带兜底**，兜底值照上表（xs=4px / sm=8px / md=12px / lg=16px / xl=20px）。这份契约原先记的是「12 处、一处都没修」——两处都过时了：
+**现状（2026-12，issue #227 已修；本轮 +2）：18 处 radius 引用全部带兜底**，兜底值照上表（xs=4px / sm=8px / md=12px / lg=16px / xl=20px）。这份契约原先记的是「12 处、一处都没修」——两处都过时了：
 
-- 计数起初少了一处。后来时钟风格图标下拉又加了 2 处（`.ss-select-menu` 的 `md` 与 `.ss-select-option` 的 `sm`），外观折叠卡面又加了 2 处（`.ss-sectionCollapsible` 的 `md` 与 `.ss-section-toggle` 的 `sm`）；issue #19 把自绘操作行（`.ss-later-copy`）与兜底气泡（`.ss-later-fallback`）两处删掉、给提醒行（`.ss-later-reminder`）加了 1 处，现为 **16 处**，所以**这条计数本身也要跟着查**，别把「文档写 12」当成「代码只有 12」。
+- 计数起初少了一处。后来时钟风格图标下拉又加了 2 处（`.ss-select-menu` 的 `md` 与 `.ss-select-option` 的 `sm`），外观折叠卡面又加了 2 处（`.ss-sectionCollapsible` 的 `md` 与 `.ss-section-toggle` 的 `sm`）；issue #19 把自绘操作行（`.ss-later-copy`）与兜底气泡（`.ss-later-fallback`）两处删掉、给提醒行（`.ss-later-reminder`）加了 1 处；本轮又把 `.ss-confirm`（8px 字面量）与 `.ss-quick-chip`（8px 字面量）改走 token，现为 **18 处**，所以**这条计数本身也要跟着查**，别把「文档写 12」当成「代码只有 12」。
 - 修的时候有一处是**复合简写**：`.ss-dock-body` 的 `border-radius: var(--dsw-radius-lg, 16px) var(--dsw-radius-lg, 16px) 0 0`。**每个分量都要带兜底** —— 只给第一个分量是常见的半修法，后两个分量缺失时同样让整条声明失效。
 
 断言（`tests/dock-official-css.test.ts`，两条，且带内存变异自证）：
@@ -59,7 +59,7 @@ border-radius: var(--dsw-radius-md, 12px);
 | 断言 | 查什么 |
 |---|---|
 | 全量带兜底 | 扫出所有 `var(--dsw-radius-<档>)` 并**逐条比对官方值**（不是只查「有没有逗号」） |
-| 计数 = 17 | 引用数变了就必须同步本节，避免「文档与代码各说各话」 |
+| 计数 = 18 | 引用数变了就必须同步本节，避免「文档与代码各说各话」 |
 | 复合简写逐分量 | `.ss-dock-body` 的顶圆角两个分量都带 `, 16px` |
 
 顺带一条：`--dsw-radius-*` 的**值本身**也在 0.1.7-rc.1 与 0.1.7-rc.2 之间变过（`md` 之前没有；`base.css` 现在写 `md: 12px`），所以兜底值要跟 `base.css` 对齐，不要另拍。
@@ -343,15 +343,19 @@ outline: var(--dsw-focus-ring-width, 2px) solid
 
 `corner-shape` 不继承，所以 `*` 把**所有**圆角都改成 1.5 的超椭圆；官方要求凡是"有效半径无上限"的形状（`50%`、`100%`、远大于盒子尺寸的胶囊半径）必须在自己的样式表里显式写 `corner-shape: round` 成对声明。
 
-插件现状（**2026-12 按代码实测重建**，issue #238 已修）：按声明块解析 `styles.ts`，含
-`border-radius: 999px|50%|100%` 的规则共 **13 条**，修前只有 **2 条**成对（`.ss-dock-action`、`.ss-section-beta`），
-**缺 10 条**；#238 把 10 条全部补齐，现在 13 / 13 成对（其中 `.ss-pv-bar[data-bar-style="classic"]` 是设置卡下拉里的进度条胶囊预览，自带 `corner-shape: round`）。
+插件现状（**2026-12 按代码实测重建**，issue #238 已修；本轮 13 → 12）：按声明块解析 `styles.ts`，含
+`border-radius: 999px|50%|100%` 的规则共 **12 条**，修前只有 **2 条**成对（`.ss-dock-action`、`.ss-section-beta`），
+**缺 10 条**；#238 把 10 条全部补齐。本轮少掉的两条都是对齐官方带来的、不是漏配：
+`.ss-task-del` 的 999px 改 6px（官方 `ScheduleCatalogAction .deleteButton`），
+`.ss-hover-status-dot::before` 那圈光晕整条删掉（官方 `StateDot` 自 0.1.7-rc.1 起只有 `::after`；
+那两条选择器原本共用一个声明块，所以按块计只少 1）。其中 `.ss-pv-bar[data-bar-style="classic"]` 是设置卡下拉里的进度条胶囊预览，自带 `corner-shape: round`。
 
-| 状态 | 规则块（13 条胶囊 = 14 个选择器，伪元素与前一条共用声明块） |
+| 状态 | 规则块（12 条胶囊 = 12 个选择器） |
 |---|---|
 | ✅ 原已成对（2） | `.ss-dock-action`、`.ss-section-beta` |
-| ✅ #238 补齐（10） | `.ss-sched-btn`、`.ss-dock-bar`、`.ss-dock-bar-fill`、`.ss-panel-close`、`.ss-dot`、`.ss-task-del`、`.ss-hover-status-dot::before` / `::after`（同一个声明块，`border-radius: 50%`）、`.ss-toggle-switch`、`.ss-toggle-switch::after`、`.ss-card-badge` |
+| ✅ #238 补齐（9） | `.ss-sched-btn`、`.ss-dock-bar`、`.ss-dock-bar-fill`、`.ss-panel-close`、`.ss-dot`、`.ss-hover-status-dot::after`、`.ss-toggle-switch`、`.ss-toggle-switch::after`、`.ss-card-badge` |
 | ✅ 下拉预览（1） | `.ss-pv-bar[data-bar-style="classic"]` |
+| ⛔ 本轮退出胶囊（1） | `.ss-task-del`（999px → 6px，官方 `.deleteButton` 同值） |
 
 **这份清单之前与代码不符，已按实测重建。** 原 §5 写「共 14 条、缺 12 条」，三处都错：
 
@@ -385,9 +389,10 @@ corner-shape: round;          /* 块外：匹配不到 .ss-dot，零作用 */
 | 项 | 插件做法 | 为什么不追平 |
 |---|---|---|
 | 面板字号 12px | `.ss-panel` 内正文 12px，而官方任务页是 14px | 面板是**贴着输入框的弹层**，官方同类弹层（`PopupSelectView .row`）就是 12px。对的是弹层这一档，不是任务页那一档 |
-| 快捷芯片 30px | 比 `Pill` 的 24px 高一档 | 它是**按钮**（点了会换目标时间并展开区域），不是标签。若要保留，必须在此登记；若换成 `Pill`，本行删除 |
+| 快捷芯片（对照物已改判） | 几何已按 `Button.module.css` 的 `.sm` + `.outline` 对齐：28px 高、`padding: 0 10px`、12px/18px、`radius-sm`、描边走「0.5px 透明边框 + inset 阴影」 | 早先这行拿 `Pill`（24px 胶囊）当对照物，得出「30px vs 24px」——**对照物选错了**：芯片是带描边的按钮，不是标签。改判后真实差距只有 2px 高与描边粗细，两条都已对齐。**保留自绘的只剩选中态**：`.ss-active` 用品牌色 + `aria-pressed` 语义，官方 `.outline` 没有选中态 |
 | 拖拽滑杆 | 官方 62 个 `client-ui-*` 包里 `type="range"` 出现 0 次 | 控件形状可以全部指到官方出处（轨道 10px 取 `TrajectoryToolbar .controlTrack`、把手 16px 取 `Switch .thumb`、热区 36px 取规则行），但"可拖"这个手势是插件独有。**只能当可选实验、默认关闭**，不能进默认界面 |
 | 定时紫 `#8b5cf6` | `.ss-presence` 的基础色是**字面量**色值，不是宿主 token（#239 核对） | 它不是「忘了换 token」，是**插件自有语义**：紫=「这条会话排了定时任务」，宿主色板里没有任何 token 表达这件事。官方四态（done / ongoing / warning / error）里没有第五档可用，硬塞进某一档会让「定时」与「进行中/告警」撞色。另外两处也同源：`.ss-presence` 的 `urgent`/`overdue` 取宿主 warn/error 别名，只有基础色自持，`src/client/schedule-facet.ts` 的 `FACET_TONE_COLOR.info` 用的是同一个字面量，两者必须保持一致。**有守护断言（正向）**：`tests/styles-ghost-tokens.test.ts` 要求这个字面量必须存在——否则「顺手清掉」会让基础态回落到继承正文色，看上去和别的插件图标一样 |
+| Beta 徽标不换 `Tag` | `.ss-section-beta` 与 `Tag tone="info"` 逐字同值，却仍自绘 | `Tag` **不转发 `aria-*`**（只接 `tone` / `className` / `children`），而这条徽标的 `aria-label` 是解释性的（「Beta 功能；行为可能随版本变化」），换过去就丢。同值的 `.ss-card-badge`（无 aria）已换 `Tag tone="neutral"`，老代次（`Tag` 0.1.5-rc.3 起才有）走自绘兜底 |
 | 气泡投影 `rgba(0, 0, 0, .22)` | `.ss-later-mark[data-tip]:hover::after` 的 `box-shadow: 0 6px 18px rgba(0, 0, 0, .22)` 是**字面量**，不走 elevation token（#241 核对） | 官方 elevation 三档（`panel` / `prominent` / `soft`）**全部带描边**，且投影透明度只有 **0.03–0.05**；插件这条是**单层、无描边、约 0.22**，相差一个数量级。硬换不是「对齐」而是「变成官方观感」——气泡会贴在深色气泡底上几乎看不见。这是**自研材质**，不是漏换的 token：气泡标记没有官方同构控件（官方 tooltip 是 fixed 定位的单行提示，不是挂在消息上的常驻标记）。`--dsw-elevation-*` 在四代实测里都存在，所以不是「缺 token」，是「值不匹配」。**有守护断言**：全量颜色字面量判据按「值 + 选择器」放行这一条，复制到任何别的选择器上都会判红 |
 
 ## 7. 验收：一条命令能查的，别靠肉眼
@@ -396,16 +401,17 @@ corner-shape: round;          /* 块外：匹配不到 .ss-dot，零作用 */
 
 | 断言 | 查什么 | 落地 |
 |---|---|---|
-| 无裸 token | `styles.ts` 里每个 `var(--dsw-…` 必须要么带 `,` 兜底，要么对应 token 在**最老代次**也定义 | ✅ 部分落地：`tests/dock-official-css.test.ts` 已覆盖 `--dsw-radius-*`（16 处，§2）与 `--dsw-focus-ring-width`（§4）两类 |
+| 无裸 token | `styles.ts` 里每个 `var(--dsw-…` 必须要么带 `,` 兜底，要么对应 token 在**最老代次**也定义 | ✅ 部分落地：`tests/dock-official-css.test.ts` 已覆盖 `--dsw-radius-*`（18 处，§2）与 `--dsw-focus-ring-width`（§4）两类 |
 | 无幽灵 token | `--dsw-alias-line-secondary` / `--dsw-alias-label-error` 出现即失败 | ✅ 已落地：`tests/styles-ghost-tokens.test.ts`（#229 修掉两处引用，4 条判据 + 精确到单行的变异自证） |
 | 无色值硬编码 | **全量**：`styles.ts` 里任何颜色字面量（`#hex` / `rgba()` / `rgb()` / `hsl()`）只许出现在 `var(--token, …)` 的兜底位，或落在 §6 逐条登记的豁免里 | ✅ 已落地：`tests/styles-ghost-tokens.test.ts`（#239 换上 4 处官方 token；#241 把判据从「点名三个色值」扩到全量 + 「值 + 选择器」粒度的豁免清单 + 判据自检 9 条 + 两态 thumb/轨道/顺序的正向断言 + 兜底形态逐字钉住 + 5 个内存变异自证） |
-| 胶囊成对 | 每块含 `border-radius: 999px` / `50%` / `100%` 的规则必须**同块**含 `corner-shape: round`（含伪元素规则块） | ✅ 已落地：`tests/styles-pill-corner-shape.test.ts`（13 条胶囊逐块核对 + 5 个内存变异自证，含「声明挪出块外」） |
+| 胶囊成对 | 每块含 `border-radius: 999px` / `50%` / `100%` 的规则必须**同块**含 `corner-shape: round`（含伪元素规则块） | ✅ 已落地：`tests/styles-pill-corner-shape.test.ts`（12 条胶囊逐块核对 + 5 个内存变异自证，含「声明挪出块外」） |
+| hover 包媒体查询 | 每条含 `:hover` 的规则要么在 `@media (hover: hover)` 里，要么进豁免表并写明理由；豁免表同时反向查过期 | ✅ 已落地：`tests/hover-media-coverage.test.ts`（#228 从 dock 动作按钮推广到全仓：修前 21 条里只有 4 条包着，官方 351 : 311） |
 | 焦点环同构 | 全仓 `outline:` 只有一种写法（§4 那条） | ✅ 已落地：`tests/dock-official-css.test.ts`（5 条判据 + 内存变异自证） |
 
 **这批之后，§1 的「组件选型」仍未落地** —— 本文件是全仓唯一的官方风格
 规范，别把「§2/§3/§4/§5 绿了」读成全仓合规。五类缺陷的现状是：§2 圆角兜底 ✅ 已修（#227）、§3 两个幽灵
 token ✅ 已修（#229）、§3.1 四处硬编码色值 ✅ 已修（#239）、§3.2 开关 thumb/轨道 + 全量色值规则 ✅ 已修（#241）、
-§4 焦点环 ✅ 已修（#226）、§5 胶囊 `corner-shape` ✅ 已修（#238，13 / 13 成对）。
+§4 焦点环 ✅ 已修（#226）、§5 胶囊 `corner-shape` ✅ 已修（#238；本轮因 `.ss-task-del` 改 6px 与 `::before` 光晕删除变为 12 / 12）、hover 包媒体查询 ✅ 已修（#228 推广到全仓，`tests/hover-media-coverage.test.ts`）。
 
 另外三条不在这张表里、但属同一批的 dock 对齐（#224 / #225 / #228，落点在
 `docs/notes/dock-alignment.md` §2 的 S7a / S3 / S7）已在同一批修完并各自带断言：
@@ -422,4 +428,4 @@ token ✅ 已修（#229）、§3.1 四处硬编码色值 ✅ 已修（#239）、
 
 追官方风格，**形（控件、几何、层级）照着抄是容易的那一半**；难的是另一半：**每一个 token 引用都要能在 13 个代次里缺失时自己站住**。**现状（2026-12，本批 #238/#239/#241 之后）**：契约点名的缺陷已全部落地——圆角无兜底（#227）、焦点环整条失效（#226）、两个不存在的颜色 token（#229）、胶囊缺 `corner-shape`（#238，12 / 12 成对）均已修并各自带断言；#239 把 4 处**硬编码色值**换成官方 token（并钉住「只许做兜底值」，含 `#8b5cf6` 必须存在的正向断言）；#241 又把**颜色字面量的口径从「点名三个色值」扩到全量**，并修掉从这个空白漏出来的开关 thumb（官方两态取的 token 在深色主题下都不是白色）与轨道（官方是半透明凹槽 `border-l3`，不是不透明的模块底色）。
 
-剩下的不是"没修完"，而是**规则没覆盖到的空白**：契约 §1 的「组件选型」尚未评估。色值这一面已经收口——`styles.ts` 里除了 §6 登记的两条豁免（定时紫 `#8b5cf6`、气泡投影 `rgba(0,0,0,.22)`），任何颜色字面量都只在兜底位。另有两条**同源但未修**的差异留待下一轮，都不是本 issue 范围，登记在此以免下次被当成新问题：开关**勾选态的轨道色**插件用 `--dsw-alias-state-business-primary`（浅色 `#4176e6` / 深色 `#7aaaff`），官方 `Switch` 用 `--dsw-alias-brand-primary`（浅色 `#0f1115` / 深色 `#f9fafb`）——官方那颗开关是「近黑/近白」的实心轨道，插件是蓝色，观感差别在浅色主题下很明显；以及官方 `Switch` 的 `:disabled` 是 `opacity: .5`，插件是 `.4`。
+剩下的不是"没修完"，而是**规则没覆盖到的空白**：契约 §1 的「组件选型」尚未评估。色值这一面已经收口——`styles.ts` 里除了 §6 登记的两条豁免（定时紫 `#8b5cf6`、气泡投影 `rgba(0,0,0,.22)`），任何颜色字面量都只在兜底位。那两条「同源但未修」的差异已在 #241 / #244 收口：开关勾选态的轨道色改用 `--dsw-alias-brand-primary`（与官方 `Switch` 同值），`:disabled` 从 `.4` 对齐到 `.5`。留在 §6 的偏离只剩上面那张表里的五条（其中快捷芯片一条的对照物已改判、几何已对齐，保留的只有选中态语义）。

@@ -422,6 +422,25 @@ function firstIcon(...candidates: readonly (IconComponent | undefined)[]): IconC
   return candidates.find((candidate) => candidate !== undefined) ?? EmptyIcon;
 }
 
+/**
+ * 只读胶囊徽标（`Tag`）。0.1.5-rc.3 起才有；0.1.2-rc.1 上 `pick` 给 undefined，
+ * 调用点必须留自绘兜底 —— 与图标同一条口径：具名 import 会让整条插件在那一代加载失败。
+ *
+ * 注意 `Tag` **不转发 `aria-*`**（只接 `tone` / `className` / `children`），所以带解释性
+ * `aria-label` 的徽标（如设置卡的 Beta）不能换它，换了就丢标签。
+ */
+export type TagTone =
+  | 'outline' | 'solid' | 'neutral' | 'quiet'
+  | 'success' | 'info' | 'warning' | 'danger';
+
+export type TagComponent = (props: {
+  tone?: TagTone;
+  className?: string;
+  children?: unknown;
+}) => JSX.Element | null;
+
+export const Tag = pick<TagComponent>('Tag');
+
 export const IconClock = firstIcon(
   pick<IconComponent>('IconClockOutlineRegular'),
   pick<IconComponent>('IconClockOutline16'),

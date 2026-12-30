@@ -227,8 +227,16 @@ function checkPillCornerShapes(sourceCss: string, expectedCount: number): void {
   );
 }
 
-/** 实测基线：契约 §5 修正后的数字（13 条胶囊规则，全部成对；含下拉里进度条 classic 预览的胶囊轨）。 */
-const PILL_RULE_COUNT = 13;
+/**
+ * 实测基线：契约 §5 修正后的数字（12 条胶囊**规则块**，全部成对；含下拉里进度条
+ * classic 预览的胶囊轨）。
+ *
+ * 从 13 降到 12 的两种变化都是本轮对齐官方带来的，不是漏配：
+ *  - `.ss-task-del` 的 999px 改 6px（官方 `ScheduleCatalogAction .deleteButton`）；
+ *  - `.ss-hover-status-dot` 的 `::before` 光晕整条删掉（官方 `StateDot` 自 0.1.7-rc.1
+ *    起只有 `::after`）—— 那两条选择器原本共用一个规则块，所以按块计只少 1。
+ */
+const PILL_RULE_COUNT = 12;
 
 const css = cssFrom(styles);
 
@@ -248,12 +256,10 @@ test('#238 每条胶囊规则都在**自己的规则块内**成对声明 corner-
       '.ss-dock-bar-fill',
       '.ss-dot',
       '.ss-hover-status-dot::after',
-      '.ss-hover-status-dot::before',
       '.ss-panel-close',
       '.ss-pv-bar[data-bar-style="classic"]',
       '.ss-sched-btn',
       '.ss-section-beta',
-      '.ss-task-del',
       '.ss-toggle-switch',
       '.ss-toggle-switch::after',
     ],
@@ -349,13 +355,19 @@ test('变异自证：删掉 / 挪出块外 / 只写进块内注释 / 新增未�
     '判据抓不到「新增一条未配对的胶囊规则」—— 计数与逐块判据都应先红',
   );
 
-  // ⑤ 伪元素单独被漏（把 ::after 那条拆开、只留 ::before 带 corner-shape）。
+  // ⑤ 同一个选择器的重复规则块里漏配（伪元素那条拆成两块、后一块不带 corner-shape）。
+  //    本轮 `.ss-hover-status-dot::before` 那圈光晕已删（官方 StateDot 没有），所以这条
+  //    变异改成「重复块」形态：判据按块计，后一块缺配对照样要红。
   const pseudoSplit = mutate(
-    '.ss-hover-status-dot::before,\n.ss-hover-status-dot::after {\n' +
-      '  content: ""; position: absolute; border-radius: 50%; corner-shape: round; background: currentColor;\n}',
-    '.ss-hover-status-dot::before {\n' +
-      '  content: ""; position: absolute; border-radius: 50%; corner-shape: round; background: currentColor;\n}\n' +
-      '.ss-hover-status-dot::after {\n  content: ""; position: absolute; border-radius: 50%; background: currentColor;\n}',
+    '.ss-hover-status-dot::after {\n' +
+      '  content: ""; position: absolute; border-radius: 50%; corner-shape: round; background: currentColor;\n' +
+      '  inset: 2px;\n}',
+    '.ss-hover-status-dot::after {\n' +
+      '  content: ""; position: absolute; border-radius: 50%; corner-shape: round; background: currentColor;\n' +
+      '  inset: 2px;\n}\n' +
+      '.ss-hover-status-dot::after {\n' +
+      '  content: ""; position: absolute; border-radius: 50%; background: currentColor;\n' +
+      '  inset: 2px;\n}',
   );
   assert.throws(
     () => checkPillCornerShapes(pseudoSplit, PILL_RULE_COUNT),
