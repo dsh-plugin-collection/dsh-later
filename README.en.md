@@ -10,7 +10,7 @@
 
 [![version](https://img.shields.io/badge/version-1.23.0-0EA5E9)](https://github.com/dsh-plugin-collection/dsh-later)
 [![license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
-[![DSH](https://img.shields.io/badge/DeepSeek%20Harness-0.1.2--rc.1_%E2%86%92_0.4.0--rc.1-4D6BFE)](https://github.com/deepseek-ai/deepseek-harness)
+[![DSH](https://img.shields.io/badge/DeepSeek%20Harness-0.1.2--rc.1_%E2%86%92_0.4.1--alpha.1-4D6BFE)](https://github.com/deepseek-ai/deepseek-harness)
 
 </div>
 
@@ -28,7 +28,7 @@
 
 ### Supported DSH kernels
 
-All **23 generations** from `0.1.2-rc.1` through `0.4.0-rc.1` are supported; per-generation evidence (breaking changes and their adaptations, a real-GUI screenshot matrix) lives in [`docs/verification.md`](./docs/verification.md):
+All **25 generations** from `0.1.2-rc.1` through `0.4.1-alpha.1` are supported; per-generation evidence (breaking changes and their adaptations, a real-GUI screenshot matrix) lives in [`docs/verification.md`](./docs/verification.md):
 
 | Kernel generation | Status |
 |---|---|
@@ -44,6 +44,7 @@ All **23 generations** from `0.1.2-rc.1` through `0.4.0-rc.1` are supported; per
 | `0.3.0-rc.2` / `0.3.0-rc.3` / `0.3.0-rc.4` / `0.3.0-rc.5` | Supported |
 | `0.4.0-alpha.1` | Supported |
 | `0.4.0-alpha.3` / `0.4.0-rc.1` | Supported |
+| `0.4.0-rc.2` / `0.4.1-alpha.1` | Supported |
 
 **Install channel** (follows the kernel's dist-tag):
 
@@ -57,13 +58,13 @@ Each channel installs the **highest plugin version verified on the generation th
 
 **Install handle**: a dist-tag pinned to one kernel generation, e.g. `npm i dsh-later@dsh-0-2-2-rc-3` gives the release verified on `0.2.2-rc.3`. Only that generation is tagged so far.
 
-The declaration lives in `package.json` under `engines.dsh`: `>=0.1.2-rc.1 <0.1.3-0 || >=0.1.5-rc.3 <0.1.6-0 || >=0.1.7-rc.1 <0.1.8-0 || >=0.2.0-rc.2 <0.2.1-0 || >=0.2.1-rc.2 <0.2.2-0 || >=0.2.2-alpha.2 <0.2.3-0 || >=0.3.0-rc.1 <0.5.0-0 || >=0.4.0-alpha.1 <0.5.0-0`. Node `^22.19 || >=24`.
+The declaration lives in `package.json` under `engines.dsh`: `>=0.1.2-rc.1 <0.1.3-0 || >=0.1.5-rc.3 <0.1.6-0 || >=0.1.7-rc.1 <0.1.8-0 || >=0.2.0-rc.2 <0.2.1-0 || >=0.2.1-rc.2 <0.2.2-0 || >=0.2.2-alpha.2 <0.2.3-0 || >=0.3.0-rc.1 <0.5.0-0 || >=0.4.0-alpha.1 <0.5.0-0 || >=0.4.1-alpha.1 <0.5.0-0`. Node `^22.19 || >=24`.
 
 Three boundaries:
 
 - **`0.1.1-rc.2` is not supported**: its dependency line cannot be installed at all (`@deepseek-ai/dsh-util-workspace-path@0.1.1-rc.2` was never published).
 - **`0.1.5` is verified as `rc.3`, not `rc.1`**: a default install resolves the whole plugin line to `rc.3`, so that is the only shape we verify.
-- **Both the 0.3.x and 0.4.x lines declare the ceiling `<0.5.0-0`** (issue #257 / #17); verified generations go through `0.4.0-rc.1` (`0.4.0-alpha.1`, `alpha.3`, `rc.1` are in the ledger), and unlisted generations in that range are admitted by the declaration.
+- **Both the 0.3.x and 0.4.x lines declare the ceiling `<0.5.0-0`** (issue #257 / #17); verified generations go through `0.4.1-alpha.1` (`0.4.0-alpha.1`, `alpha.3`, `rc.1`, `rc.2`, `0.4.1-alpha.1` are in the ledger), and unlisted generations in that range are admitted by the declaration.
 
 Old kernels come with four visible degradations. Nothing is lost, but the looks and the wording change.
 
@@ -236,13 +237,13 @@ The sidebar hover card gains one status line ("3 scheduled reminder(s), next 15:
 
 ## Feature overview
 
-Set reminders for yourself inside DSH: three entry points (composer button, pending dock, `/later`), delivered server-side on time even with the page closed, shown as a "Reminder" rather than as your own words; a sidebar pixel clock shows status and next due time; the model can schedule on your behalf; verified across **23 kernel generations** (`0.1.2-rc.1` → `0.4.0-rc.1`), with UI copy in 8 locales.
+Set reminders for yourself inside DSH: three entry points (composer button, pending dock, `/later`), delivered server-side on time even with the page closed, shown as a "Reminder" rather than as your own words; a sidebar pixel clock shows status and next due time; the model can schedule on your behalf; verified across **25 kernel generations** (`0.1.2-rc.1` → `0.4.1-alpha.1`), with UI copy in 8 locales.
 
 - **Schedule button in the composer**: one click opens the scheduling panel — smart windows, custom time, this session's task list, and a countdown.
 - **Pending dock**: the reminder list above the composer. Each row can be **cancelled**, **edited in place**, **paused / resumed** (for `after` timers), or **sent right now** (no waiting for the countdown, with delivery confirmation so nothing is lost silently).
 - **`/later` delayed send**: sends "what you're typing right now" later under your identity, attachments included (see [what's the difference](#reminders-vs-delayed-sends-whats-the-difference)).
 - **Sidebar status**: sessions with live reminders show a pixel clock (purple = scheduled · amber = within 5 min · red = overdue); hover reveals the task count and next due time, and "paused" when everything is paused.
-- **Works across kernel generations**: verified generation by generation from `0.1.2-rc.1` through `0.4.0-rc.1` — **23 generations**, with a real-GUI screenshot matrix; see [supported DSH kernels](#supported-dsh-kernels).
+- **Works across kernel generations**: verified generation by generation from `0.1.2-rc.1` through `0.4.1-alpha.1` — **25 generations**, with a real-GUI screenshot matrix; see [supported DSH kernels](#supported-dsh-kernels).
 - **Fires with the page closed — both levels hold now**:
   - **Browser closed, server running**: reminders live server-side and arrive on time across devices.
   - **Server restarted, that session was never opened**: true now, but needs **plugin 1.12.1 or newer**. 1.12.0 carried a "wakes the session but never drives delivery" defect, so those reminders stayed silent at due time.

@@ -166,11 +166,12 @@ test('同 tuple 向后放行是**契约**而非漏洞（range 写不出白名单
 });
 
 test('末段上界 <0.5.0-0：0.3.x 补丁线与 0.4 线都放行，0.5 线两侧都拦', () => {
-  // 声明侧的事实：engines 逐 tuple 一条，**尾条是 0.4.0 段**（该代已入表），上界取推导值
-  // `0.5.0-0`；0.3.0 段那条的上界来自台账的显式 `ceiling` 声明（issue #257 / #17）。
+  // 声明侧的事实：engines 逐 tuple 一条，**尾条是 0.4.1 段**（该 tuple 的首代已入表），
+  // 上界来自台账的显式 `ceiling` 声明 `0.5.0-0`（推导值本是 `0.4.2-0`，不声明会更窄）；
+  // 0.3.0 / 0.4.0 段那条的上界同样来自声明（issue #257 / #17）。
   const enginesClauses = clauses(pkg.engines.dsh);
   const enginesTail = enginesClauses.at(-1);
-  assert.equal(enginesTail?.floor, '0.4.0-alpha.1');
+  assert.equal(enginesTail?.floor, '0.4.1-alpha.1');
   assert.equal(enginesTail?.ceiling, '0.5.0-0', 'engines 尾条上界应是 0.5.0-0');
   const threeClause = enginesClauses.find((clause) => clause.floor === '0.3.0-rc.1');
   assert.ok(threeClause !== undefined, 'engines 应有 0.3.0 段那条');
@@ -181,7 +182,7 @@ test('末段上界 <0.5.0-0：0.3.x 补丁线与 0.4 线都放行，0.5 线两�
   for (const [packageName, rawRange] of Object.entries(pkg.peerDependencies ?? {})) {
     if (!packageName.startsWith('@deepseek-ai/dsh-')) continue;
     const tail = clauses(String(rawRange)).at(-1);
-    assert.equal(tail?.floor, '0.4.0-alpha.1', `${packageName} 的 peer 尾条下界应是 0.4.0-alpha.1`);
+    assert.equal(tail?.floor, '0.4.1-alpha.1', `${packageName} 的 peer 尾条下界应是 0.4.1-alpha.1`);
     assert.equal(tail?.ceiling, '0.5.0-0', `${packageName} 的 peer 末段上界应是 0.5.0-0`);
   }
   // 放行面：0.3.x 的补丁线与预发布（内核还没发，放行靠的正是区间语义）。
@@ -192,7 +193,7 @@ test('末段上界 <0.5.0-0：0.3.x 补丁线与 0.4 线都放行，0.5 线两�
   }
   // 0.4 线整段放行。`0.4.0-alpha.1` 是 issue #17 的现场：semver 里它**大于** `0.4.0-0`，
   // 旧上界 `<0.4.0-0` 恰好把它关在门外，于是 0.4.0-alpha.1 上插件整行被 disable。
-  for (const version of ['0.4.0-0', '0.4.0-alpha.1', '0.4.0-rc.1', '0.4.0', '0.4.1']) {
+  for (const version of ['0.4.0-0', '0.4.0-alpha.1', '0.4.0-rc.1', '0.4.0-rc.2', '0.4.0', '0.4.1-alpha.1', '0.4.1']) {
     assert.equal(admitted(version, pkg.engines.dsh), true, `engines 应放行 0.4 线 ${version}`);
     const peer = pkg.peerDependencies['@deepseek-ai/dsh-session'];
     assert.equal(admitted(version, String(peer)), true, `peer 应放行 0.4 线 ${version}`);
