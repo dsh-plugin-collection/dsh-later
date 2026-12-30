@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { JSX } from 'react';
 import { IconCheck, IconChevronDown, IconClock, IconInfo, Tag } from '../primitives-compat.js';
 import {
@@ -116,8 +117,27 @@ function EnumSelect({
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
+  /**
+   * 触发器的视口矩形。菜单走 portal 挂到 `body`（issue #244 第二批，裁决 B）：
+   * 卡片被包在 `.VOzbGW_options`（`overflow: auto`）与 `.VOzbGW_panel`
+   * （`overflow: hidden`）两层里 —— 小视口下最后一个下拉实测有 62px 被裁掉。
+   * portal 之后 `position: absolute` 会相对 body 定位而跑位，所以改 `fixed`，
+   * 用这份矩形算 top/left/width。`null` 表示量不到（无 DOM 的渲染夹具），那时退回内联。
+   */
+  const [anchorBox, setAnchorBox] = useState<{ top: number; left: number; width: number; bottom: number } | null>(null);
   const listId = `${id}-listbox`;
   const selectedIndex = Math.max(0, options.indexOf(value));
+
+  /** 量触发器，返回 portal 定位所需的值。 */
+  const measureAnchor = useCallback((): void => {
+    // 渲染夹具（tests/helpers/settings-render-harness.ts）跑在 Node 里，没有 window。
+    if (typeof window === 'undefined') return;
+    const trigger = rootRef.current?.firstElementChild;
+    if (trigger === null || trigger === undefined) return;
+    const box = trigger.getBoundingClientRect();
+    setAnchorBox({ top: box.top, left: box.left, width: box.width, bottom: box.bottom });
+  }, []);
 
   // 点外面关闭。pointerdown 而不是 click：列表项自己的 click 还没触发时就先判活着；
   // 用 contains 判定，点在列表内部不会误关。
@@ -125,12 +145,31 @@ function EnumSelect({
     if (!open || typeof document === 'undefined') return undefined;
     const onPointerDown = (event: Event): void => {
       const root = rootRef.current;
-      if (root !== null && event.target instanceof Node && root.contains(event.target)) return;
+      const list = listRef.current;
+      if (event.target instanceof Node
+        && ((root !== null && root.contains(event.target)) || (list !== null && list.contains(event.target)))) return;
       setOpen(false);
     };
     document.addEventListener('pointerdown', onPointerDown);
     return () => document.removeEventListener('pointerdown', onPointerDown);
   }, [open]);
+
+  useLayoutEffect(() => {
+    if (!open) {
+      setAnchorBox(null);
+      return undefined;
+    }
+    if (typeof window === 'undefined') return undefined;
+    measureAnchor();
+    // 面板自身可滚，滚动与改尺寸都会让 fixed 坐标失效，就地重算。
+    const onChange = (): void => measureAnchor();
+    window.addEventListener('scroll', onChange, true);
+    window.addEventListener('resize', onChange);
+    return () => {
+      window.removeEventListener('scroll', onChange, true);
+      window.removeEventListener('resize', onChange);
+    };
+  }, [open, measureAnchor]);
 
   const openMenu = (): void => {
     if (disabled) return;
@@ -181,6 +220,49 @@ function EnumSelect({
   };
   const activeOption = options[activeIndex] ?? value;
 
+  /**
+   * 菜单元素本体。portal 与内联两种走法共用同一份元素树：
+   *  - 浏览器里量到了触发器矩形 → `createPortal` 挂到 `body`，用 `fixed` 坐标；
+   *  - 没有 DOM（渲染夹具跑在 Node 里）量不到矩形 → 退回容器内的普通绝对定位，
+   *    夹具照旧能遍历到 `role="listbox"` 与每个 `role="option"`。
+   */
+  const menuBody = (style: Record<string, string>): JSX.Element => (
+    <div
+      className="ss-select-menu"
+      role="listbox"
+      id={listId}
+      aria-label={label}
+      ref={listRef}
+      style={style}
+    >
+      {options.map((option, index) => {
+        const selected = option === value;
+        const active = index === activeIndex;
+        return (
+          <button
+            type="button"
+            role="option"
+            id={`${id}-option-${option}`}
+            aria-selected={selected}
+            data-value={option}
+            tabIndex={-1}
+            key={option}
+            data-active={active ? 'true' : undefined}
+            className="ss-select-option"
+            onMouseEnter={() => setActiveIndex(index)}
+            // 阻止默认聚焦：点选项时焦点留在触发按钮上，收起后键盘操作不会丢焦点。
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => choose(option)}
+          >
+            {preview !== undefined ? preview(option) : null}
+            <span className="ss-select-optionText">{labelOf(option)}</span>
+            {selected ? <IconCheck size={14} className="ss-select-check" /> : null}
+          </button>
+        );
+      })}
+    </div>
+  );
+
   return (
     <div className="ss-select" ref={rootRef}>
       <button
@@ -207,38 +289,28 @@ function EnumSelect({
           className={open ? 'ss-select-chevron ss-select-chevronOpen' : 'ss-select-chevron'}
         />
       </button>
-      {open ? (
-        <div className="ss-select-menu" role="listbox" id={listId} aria-label={label}>
-          {options.map((option, index) => {
-            const selected = option === value;
-            const active = index === activeIndex;
-            return (
-              <button
-                type="button"
-                role="option"
-                id={`${id}-option-${option}`}
-                aria-selected={selected}
-                data-value={option}
-                tabIndex={-1}
-                key={option}
-                data-active={active ? 'true' : undefined}
-                className="ss-select-option"
-                onMouseEnter={() => setActiveIndex(index)}
-                // 阻止默认聚焦：点选项时焦点留在触发按钮上，收起后键盘操作不会丢焦点。
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => choose(option)}
-              >
-                {preview !== undefined ? preview(option) : null}
-                <span className="ss-select-optionText">{labelOf(option)}</span>
-                {selected ? <IconCheck size={14} className="ss-select-check" /> : null}
-              </button>
-            );
-          })}
-        </div>
-      ) : null}
+      {open
+        ? (anchorBox === null
+          ? menuBody({})
+          : createPortal(
+            menuBody({
+              position: 'fixed',
+              top: `${anchorBox.bottom + 4}px`,
+              left: `${anchorBox.left}px`,
+              width: `${anchorBox.width}px`,
+              // 底下放不下就翻到触发器上方。
+              ...(typeof window !== 'undefined' && anchorBox.bottom + 4 + 240 > window.innerHeight && anchorBox.top > 240
+                ? { top: 'auto', bottom: `${window.innerHeight - anchorBox.top + 4}px` }
+                : {}),
+            }),
+            document.body,
+          ))
+        : null}
     </div>
   );
+
 }
+
 
 /**
  * 宿主 settingsScope 服务的最小结构视图（client 侧契约，仅列出本组件用到的成员）。

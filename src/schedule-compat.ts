@@ -32,7 +32,15 @@ import { withLaterReminderMarker } from './later-message-source.js';
 
 const { ScheduleId } = sched;
 
-/** 0.1.7 `MAX_TITLE_LENGTH`；0.1.5 无此概念，该常量在此仅作截断阈值。 */
+/**
+ * 标题上限。**自持而不是 import 上游**：`MAX_TITLE_LENGTH` 只在 0.1.7-rc.1 起才有导出，
+ * 0.1.2 / 0.1.5 两代没有这个名字，直接 import 会让整条插件在那一代加载失败；而本插件
+ * 还要在 0.1.5 上用同一个阈值截断（那代没有 title 概念，这个数是本插件自律的）。
+ *
+ * 值必须与上游 `MAX_TITLE_LENGTH` 一致（当前同为 120）。漂移由
+ * `tests/schedule-title-max-drift.test.ts` 看守：它读已装上游的实际值，两边不等就红 ——
+ * 这样既不牺牲跨代加载，也不会悄悄跟上游分家。
+ */
 export const SCHEDULE_TITLE_MAX = 120;
 
 /**

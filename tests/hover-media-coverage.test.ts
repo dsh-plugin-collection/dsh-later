@@ -41,14 +41,9 @@ const HOVER_MEDIA = 'hover: hover';
 
 /** 唯一允许裸写 `:hover` 的选择器，附理由（见文件头）。 */
 const BARE_HOVER_EXEMPTIONS: ReadonlyArray<{ selector: string; why: string }> = [
-  {
-    selector: '.ss-later-mark[data-tip]:hover::after',
-    why: 'tooltip 本体：触屏没有 hover，包进媒体查询就永远打不开',
-  },
-  {
-    selector: '.ss-later-mark[data-tip]:hover::before',
-    why: 'tooltip 的箭尾，与上一条同生共死',
-  },
+  // 目前为空：唯一的两条（标记气泡的 ::after / ::before）随官方 Tooltip 替换一起删掉了。
+  // 保留这张表，是因为判据里的**反向检查**（表里的条目必须真的还裸着）要一直有效 ——
+  // 空表时它等价于「不许再出现裸 :hover」，正是想要的状态。
 ];
 
 /** 取出所有带 `:hover` 的规则。 */
@@ -114,9 +109,16 @@ test('变异自证：漏包、豁免过期、豁免缺理由三种退化都要�
     '判据抓不到「豁免表里的过期条目」',
   );
 
-  // ③ 豁免表漏一条（真裸着却没登记）。
+  // ③ 真裸着却没登记 —— 不依赖豁免表长度：把一条包好的挪到顶层，同时喂一张「恰好
+  //    登记了别的选择器」的假表，那条裸规则就不会被任何条目放行。
+  //    （豁免表清空后旧写法 `slice(0, 1)` 恒为空表，等于什么都没变异，必须换掉。）
+  const stray = css.replace(
+    '@media (hover: hover) {\n  .ss-task:hover { background: var(--dsw-alias-interactive-bg-hover); }\n}',
+    '.ss-task:hover { background: var(--dsw-alias-interactive-bg-hover); }',
+  );
+  assert.notEqual(stray, css, '变异锚点没命中：.ss-task 的 hover 已不是预期形状');
   assert.throws(
-    () => checkHoverCoverage(css, BARE_HOVER_EXEMPTIONS.slice(0, 1)),
+    () => checkHoverCoverage(stray, [{ selector: '.ss-other-thing:hover', why: '故意登记错的选择器' }]),
     undefined,
     '判据抓不到「裸写的 hover 没进豁免表」',
   );

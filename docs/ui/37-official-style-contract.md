@@ -83,8 +83,9 @@ border-radius: var(--dsw-radius-md, 12px);
 
 ### 已核对、结论是「无需改」的一枚（#230）
 
-`--dsw-alias-tooltip-label`（`styles.ts` 的 `.ss-later-mark[data-tip]:hover::after`）看起来像第三枚幽灵 token，
-但**不属 §3 这一类**，实测后判定为「无需改」。落在这里是因为它最容易在下次体检时被重新上报。
+`--dsw-alias-tooltip-label`（原 `styles.ts` 的 `.ss-later-mark[data-tip]:hover::after`）看起来像第三枚幽灵 token，
+但**不属 §3 这一类**，实测后判定为「无需改」。**该规则已在 #244 第二批随官方 `Tooltip` 替换一并删除**，
+这条记录保留是为了下次体检时能认出「这不是新问题」。
 
 | 项 | 结论 |
 |---|---|
@@ -252,10 +253,11 @@ primitives 或 web-frontend 产物里 `switch-thumb` / `label-primary-foreground
 | 值 | 选择器 | 理由 |
 |---|---|---|
 | `#8b5cf6` | `.ss-presence` | 插件自有语义色，宿主无对应 token（§6 已登记） |
-| `rgba(0, 0, 0, .22)` | `.ss-later-mark[data-tip]:hover::after` | 自研气泡投影，见 §6 新登记的一行 |
+| ~~`rgba(0, 0, 0, .22)`~~ | ~~`.ss-later-mark[data-tip]:hover::after`~~ | 已随官方 `Tooltip` 替换删除（#244 第二批），清单只剩上面一条 |
 
-**没有别的合法裸值。** 已知的三处兜底形态（`var(--dsw-menu-surface-fill, var(--…, #fff))`、
-`var(--dsw-alias-tooltip-label, #fff)`、本 issue 新加的两处）本来就在兜底位，判据自动放行，
+**没有别的合法裸值。** 已知的兜底形态（`var(--dsw-menu-surface-fill, var(--…, #fff))`、
+本 issue 新加的两处）本来就在兜底位，判据自动放行（`var(--dsw-alias-tooltip-label, #fff)` 那条
+已随规则删除，不再在清单里），
 另有一条正向断言逐字钉住这些形态，防止「兜底被连根删掉」时反而更绿。
 
 ### 为什么不换气泡阴影（`rgba(0, 0, 0, .22)`）
@@ -271,6 +273,7 @@ elevation-soft       = stroke, 0 4px 16px 0 #00000008, 0 0 24px 0 #00000008
 
 投影透明度都在 **0.03–0.05** 量级，插件写的是单层 `0 6px 18px rgba(0,0,0,.22)`
 （约 **0.22**），相差一个数量级。硬换成官方 token 不是「对齐」，是让气泡投影突然几乎
+（注：该气泡已在 #244 第二批整体换成官方 `Tooltip`，下面这段保留为当时的推导记录。）
 看不见 —— 那是「变成官方观感」而不是「对齐」。它属于自研材质，不是漏换的 token，
 故在 §6 登记保留。
 
@@ -382,6 +385,23 @@ corner-shape: round;          /* 块外：匹配不到 .ss-dot，零作用 */
 
 断言落点：`tests/styles-pill-corner-shape.test.ts`（§7 第 3 条「胶囊成对」，已落地），带 5 个内存变异自证：删掉一条 / 挪出块外 / 用 `@supports` 包住块外声明 / 只写进块内注释 / 新增一条未配对胶囊，每一种都必须转红。
 
+## 5.1 下拉卡片：对齐了什么、刻意不对齐什么（#244 第二批）
+
+设置页 7 个枚举字段的下拉走官方 `Menu` 的**描边、滚动条与放置**，但**底色保持不透明**。
+
+| 项 | 对齐 | 理由 |
+|---|---|---|
+| 描边 | ✅ `--dsw-elevation-stroke-color: var(--dsw-alias-border-l1)` | 不写就继承 `:root` 的 `l4`，描边比 app 里任何菜单都浅 |
+| 滚动条 | ✅ thumb 重绑 `--dsw-alias-scrollbar-bg-l2` / `-hover-l2` | 抬升面上用基面 thumb 会显得突兀（官方 `Menu.module.css` 同一口径） |
+| 高度 | ✅ `max-height: 240px` + `overflow-y: auto` | 原来完全没有，行数多或视口窄时整卡溢出视口 |
+| 放置 | ✅ portal 到 `body` + `fixed` 跟踪触发器 + 空间不足上翻 | 卡片被 `overflow: auto` 的 `.options` 与 `overflow: hidden` 的 `.panel` 夹着，小视口下最后一个下拉实测 **62px 被裁**；修后 0px |
+| 底色 | ❌ **保留不透明** `bg-layer-3` | 官方菜单浮在被压暗的面上，半透明只透出那层暗底；本卡紧贴表单字段、底下是密集正文，半透明会把下一行文字透上来叠字（截图可见「未确认时」压在选项上）。且 `backdrop-filter` 在 headless 渲染管线里直接跳过，`@supports` 判为真也救不回来 |
+
+**没有做的**：没有换官方 `Menu` / `MenuRow` / `MenuSurface` 组件本身 —— 那会把 ARIA 从
+`combobox/listbox/option` 换成 `menu/menuitem`（读屏念法改变），且 5 个字段的示意图预览
+（时钟样式、进度条、气泡标记、按钮位置、侧栏 presence）塞不进 `MenuRow` 的 16px icon 槽。
+这一条属于交互语义决策，不是样式对齐。
+
 ## 6. 可以且应该保留的偏离
 
 不是所有偏离都要追平。以下**五条**是**有理由的**，登记在此，走查时不要重复上报：
@@ -393,7 +413,7 @@ corner-shape: round;          /* 块外：匹配不到 .ss-dot，零作用 */
 | 拖拽滑杆 | 官方 62 个 `client-ui-*` 包里 `type="range"` 出现 0 次 | 控件形状可以全部指到官方出处（轨道 10px 取 `TrajectoryToolbar .controlTrack`、把手 16px 取 `Switch .thumb`、热区 36px 取规则行），但"可拖"这个手势是插件独有。**只能当可选实验、默认关闭**，不能进默认界面 |
 | 定时紫 `#8b5cf6` | `.ss-presence` 的基础色是**字面量**色值，不是宿主 token（#239 核对） | 它不是「忘了换 token」，是**插件自有语义**：紫=「这条会话排了定时任务」，宿主色板里没有任何 token 表达这件事。官方四态（done / ongoing / warning / error）里没有第五档可用，硬塞进某一档会让「定时」与「进行中/告警」撞色。另外两处也同源：`.ss-presence` 的 `urgent`/`overdue` 取宿主 warn/error 别名，只有基础色自持，`src/client/schedule-facet.ts` 的 `FACET_TONE_COLOR.info` 用的是同一个字面量，两者必须保持一致。**有守护断言（正向）**：`tests/styles-ghost-tokens.test.ts` 要求这个字面量必须存在——否则「顺手清掉」会让基础态回落到继承正文色，看上去和别的插件图标一样 |
 | Beta 徽标不换 `Tag` | `.ss-section-beta` 与 `Tag tone="info"` 逐字同值，却仍自绘 | `Tag` **不转发 `aria-*`**（只接 `tone` / `className` / `children`），而这条徽标的 `aria-label` 是解释性的（「Beta 功能；行为可能随版本变化」），换过去就丢。同值的 `.ss-card-badge`（无 aria）已换 `Tag tone="neutral"`，老代次（`Tag` 0.1.5-rc.3 起才有）走自绘兜底 |
-| 气泡投影 `rgba(0, 0, 0, .22)` | `.ss-later-mark[data-tip]:hover::after` 的 `box-shadow: 0 6px 18px rgba(0, 0, 0, .22)` 是**字面量**，不走 elevation token（#241 核对） | 官方 elevation 三档（`panel` / `prominent` / `soft`）**全部带描边**，且投影透明度只有 **0.03–0.05**；插件这条是**单层、无描边、约 0.22**，相差一个数量级。硬换不是「对齐」而是「变成官方观感」——气泡会贴在深色气泡底上几乎看不见。这是**自研材质**，不是漏换的 token：气泡标记没有官方同构控件（官方 tooltip 是 fixed 定位的单行提示，不是挂在消息上的常驻标记）。`--dsw-elevation-*` 在四代实测里都存在，所以不是「缺 token」，是「值不匹配」。**有守护断言**：全量颜色字面量判据按「值 + 选择器」放行这一条，复制到任何别的选择器上都会判红 |
+| ~~气泡投影 `rgba(0, 0, 0, .22)`~~（**已作废，#244 第二批**） | 原 `.ss-later-mark[data-tip]:hover::after` 的自研投影 | 那套自绘气泡已整条删除，悬浮说明改走官方 `Tooltip`（`side='right'` + portal + `openOnClick`）。当初不换的理由是「官方 tooltip 是 fixed 单行提示、不像常驻标记」，实际它带 portal / 翻转 / 换行 / 延迟，正能解决自绘版被消息行层叠上下文关住（`z-index: 3`）与 `nowrap` 跑出视口这两个缺陷。代价是丢箭头与那条投影，`docs/ui/27` / `28` 两份 demo 展示的是旧形态 |
 
 ## 7. 验收：一条命令能查的，别靠肉眼
 
@@ -428,4 +448,4 @@ token ✅ 已修（#229）、§3.1 四处硬编码色值 ✅ 已修（#239）、
 
 追官方风格，**形（控件、几何、层级）照着抄是容易的那一半**；难的是另一半：**每一个 token 引用都要能在 13 个代次里缺失时自己站住**。**现状（2026-12，本批 #238/#239/#241 之后）**：契约点名的缺陷已全部落地——圆角无兜底（#227）、焦点环整条失效（#226）、两个不存在的颜色 token（#229）、胶囊缺 `corner-shape`（#238，12 / 12 成对）均已修并各自带断言；#239 把 4 处**硬编码色值**换成官方 token（并钉住「只许做兜底值」，含 `#8b5cf6` 必须存在的正向断言）；#241 又把**颜色字面量的口径从「点名三个色值」扩到全量**，并修掉从这个空白漏出来的开关 thumb（官方两态取的 token 在深色主题下都不是白色）与轨道（官方是半透明凹槽 `border-l3`，不是不透明的模块底色）。
 
-剩下的不是"没修完"，而是**规则没覆盖到的空白**：契约 §1 的「组件选型」尚未评估。色值这一面已经收口——`styles.ts` 里除了 §6 登记的两条豁免（定时紫 `#8b5cf6`、气泡投影 `rgba(0,0,0,.22)`），任何颜色字面量都只在兜底位。那两条「同源但未修」的差异已在 #241 / #244 收口：开关勾选态的轨道色改用 `--dsw-alias-brand-primary`（与官方 `Switch` 同值），`:disabled` 从 `.4` 对齐到 `.5`。留在 §6 的偏离只剩上面那张表里的五条（其中快捷芯片一条的对照物已改判、几何已对齐，保留的只有选中态语义）。
+剩下的不是"没修完"，而是**规则没覆盖到的空白**：契约 §1 的「组件选型」尚未评估。色值这一面已经收口——`styles.ts` 里除了 §6 登记的那条豁免（定时紫 `#8b5cf6`），任何颜色字面量都只在兜底位 —— 气泡投影那条随官方 `Tooltip` 替换一并作废。那两条「同源但未修」的差异已在 #241 / #244 收口：开关勾选态的轨道色改用 `--dsw-alias-brand-primary`（与官方 `Switch` 同值），`:disabled` 从 `.4` 对齐到 `.5`。留在 §6 的偏离只剩上面那张表里的五条（其中快捷芯片一条的对照物已改判、几何已对齐，保留的只有选中态语义）。
