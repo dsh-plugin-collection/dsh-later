@@ -141,6 +141,7 @@ dsh-later/
 │   │   ├── conversation.chat.node（气泡标记 / 提醒唤醒行）
 │   │   │   ├── src/client/components/LaterUserMessageView.tsx # 官方 user/steering 行的标记叠加器（不接管整行）
 │   │   │   ├── src/client/components/ReminderRowView.tsx  # 官方 turn-trigger 行的提醒换皮（只拦本插件标记）
+│   │   │   ├── src/client/reminder-row-text.ts            # 摘要切成「右侧时刻 + 左侧正文」（纯逻辑）
 │   │   │   ├── src/client/entry-overlay.ts                # 包官方 priority-0 条目的通用层（不抢渲染位）
 │   │   │   ├── src/client/bubble-marker.ts                # 标记设置解析与挂载决策（纯逻辑）
 │   │   │   ├── src/client/marker-controller.ts            # 气泡标记的挂载生命期与能力门禁

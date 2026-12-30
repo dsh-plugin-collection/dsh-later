@@ -25,12 +25,12 @@ import {
 } from '../lib/schedule-compat.js';
 
 /** 钉住内核版本判定，取回 scheduleMessageSource 交出的 source。 */
-function sourceFor(version: string, reminder: boolean): Record<string, unknown> {
+function sourceFor(version: string, reminder: boolean, prompt?: string): Record<string, unknown> {
   resetMessageSourceDecision();
   try {
     messageSourceDecision({ readKernel: () => ({ version, specifier: '@deepseek-ai/dsh' }) });
     return reminder
-      ? scheduleMessageSource('05:50 · 你好', { reminder: true })
+      ? scheduleMessageSource('05:50 · 你好', prompt === undefined ? { reminder: true } : { reminder: true, prompt })
       : scheduleMessageSource('05:50 · 你好');
   } finally {
     resetMessageSourceDecision();
@@ -72,4 +72,29 @@ test('提醒标记与 /later 的 source.later 互不混淆', () => {
     { v: 1 },
     '提醒标记只回答是不是本插件的到点提醒',
   );
+});
+
+test('prompt 透传：长提醒的全文出口靠它（summary 被截到 120 字符）', () => {
+  const long = '会'.repeat(400);
+  const source = sourceFor('0.4.0-rc.1', true, long);
+  const marker = readLaterReminderMarker(source);
+  assert.ok(marker !== undefined);
+  assert.equal(marker.prompt, long, '原文必须逐字带过去，不许被 summary 的 120 字上限截断');
+  assert.equal(String(source.summary).length <= 120, true, '摘要侧仍是截断后的短串');
+});
+
+test('prompt 缺省或空白时不写字段；读侧对坏 prompt 只回 v', () => {
+  assert.deepEqual(readLaterReminderMarker(sourceFor('0.4.0-rc.1', true)), { v: 1 });
+  assert.deepEqual(
+    readLaterReminderMarker(sourceFor('0.4.0-rc.1', true, '   ')),
+    { v: 1 },
+    '全空白等于没有原文，别在 source 里留一个空串字段',
+  );
+  for (const bad of [null, 42, {}, ['x']]) {
+    assert.deepEqual(
+      readLaterReminderMarker({ laterReminder: { v: 1, prompt: bad } }),
+      { v: 1 },
+      `坏 prompt 应被忽略：${JSON.stringify(bad)}`,
+    );
+  }
 });

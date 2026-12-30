@@ -4,7 +4,8 @@
  * 包住官方 `conversation.chat.node` 的 `turn-trigger` 与 `context` 两个 priority-0
  * 条目：只有 source 带 `laterReminder` 标记（本插件
  * `scheduleMessageSource(..., { reminder: true })` 写入）的提醒消息换成
- * 「定时提醒 · HH:MM · 内容」行，其它来源仍交回官方 `TurnTriggerNodeView` /
+ * 「定时提醒 · 内容」行（时刻按官方排布靠右，见 `reminder-row-text.ts`），
+ * 其它来源仍交回官方 `TurnTriggerNodeView` /
  * `ContextMessageNodeView`（`entry-overlay` 负责订阅晚到的官方条目与卸载还原）。
  *
  * 为什么两个 key 都包：提醒到点走 `followup` 被 next-turn 唤醒时是 `turn-trigger`

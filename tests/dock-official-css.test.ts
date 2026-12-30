@@ -33,93 +33,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { cssFrom, parseRules, norm, declOf, type Rule } from './helpers/css-rules.ts';
 
 const styles = readFileSync(new URL('../src/client/styles.ts', import.meta.url), 'utf8');
-
-/** 取 `styles.ts` 里 CSS 数组的字符串元素，拼成注入浏览器的 CSS，并剥掉注释块。 */
-function cssFrom(source: string): string {
-  return source
-    .split('\n')
-    .filter((line) => /^\s*['"]/.test(line))
-    .map((line) => {
-      const text = line.trim().replace(/,$/, '');
-      const quote = text[0];
-      return (quote === "'" || quote === '"') && text.length > 1 && text.endsWith(quote)
-        ? text.slice(1, -1)
-        : text;
-    })
-    .join('\n')
-    .replace(/\/\*[\s\S]*?\*\//g, ' ');
-}
-
-/** 一条规则：选择器（单条选择器）、声明体、以及它所在的 `@media` 前导（顶层是 `null`）。 */
-interface Rule {
-  /** 单条选择器（逗号分隔的选择器组会被拆成多条同名规则）。 */
-  selector: string;
-  /** 声明体（原样，未归一空白）。 */
-  body: string;
-  /** 所在 `@media` 的前导文本（如 `hover: hover`）；不在媒体查询里则为 `null`。 */
-  media: string | null;
-}
-
-/**
- * 把 CSS 拆成 {@link Rule} 列表，**保留 `@media` 嵌套关系**。
- *
- * 用花括号配对扫描而不是逐行状态机：`@keyframes` 的帧体里也有花括号（`from { … }`），
- * 逐行写法的「关闭行含 `}` 就收规则」会先把 keyframes 的帧收成顶层规则，再让后面的
- * 真实规则错位。花括号配对没有这层歧义。
- */
-function parseRules(css: string): Rule[] {
-  const rules: Rule[] = [];
-  /** 未闭合的容器（`@media` / `@keyframes` 等 at-rule）前导栈。 */
-  const containers: string[] = [];
-  /** 当前规则：选择器 + 体起点 + 建立时所在的媒体前导。 */
-  let open: { selectors: string; bodyStart: number; media: string | null } | null = null;
-  /** 上一个 `{` / `}` 之后的位置，用于取当前规则的「前导」（选择器或 at-rule）。 */
-  let segmentStart = 0;
-
-  for (let i = 0; i < css.length; i += 1) {
-    const ch = css[i];
-    if (ch === '{') {
-      const prelude = css.slice(segmentStart, i).trim();
-      if (/^@media/i.test(prelude)) {
-        containers.push(prelude.replace(/^@media\s*/i, '').trim());
-        open = null;
-      } else if (prelude.startsWith('@')) {
-        // `@keyframes` / `@supports` 一类：内容不是我们要的规则，整段跳过匹配。
-        containers.push(prelude);
-        open = null;
-      } else {
-        open = { selectors: prelude, bodyStart: i + 1, media: containers.length > 0 ? lastMedia(containers) : null };
-      }
-      segmentStart = i + 1;
-    } else if (ch === '}') {
-      if (open !== null) {
-        const body = css.slice(open.bodyStart, i).trim();
-        for (const selector of open.selectors.split(',')) {
-          rules.push({ selector: selector.trim(), body, media: open.media });
-        }
-        open = null;
-      } else {
-        containers.pop();
-      }
-      segmentStart = i + 1;
-    }
-  }
-
-  assert.equal(containers.length, 0, 'styles.ts 的 CSS 花括号未闭合（解析器取不到完整规则表）');
-  assert.equal(open, null, 'styles.ts 的 CSS 有未闭合的规则体（解析器取不到完整规则表）');
-  return rules;
-}
-
-/** 最内层的 `@media` 前导（`@media (hover: hover)` → `hover: hover`）。 */
-function lastMedia(containers: string[]): string | null {
-  for (let i = containers.length - 1; i >= 0; i -= 1) {
-    const value = containers[i];
-    if (value !== undefined && !value.startsWith('@')) return value.replace(/^\(|\)$/g, '').trim();
-  }
-  return null;
-}
 
 const css = cssFrom(styles);
 const rules = parseRules(css);
@@ -140,15 +56,6 @@ function ruleOf(selector: string, media: string | null = null): Rule {
   const first = hits[0];
   assert.ok(first !== undefined, `选择器 ${selector} 的规则必须存在`);
   return first;
-}
-
-/** 规则声明体的空白归一（`a: b;  c: d` → `a: b; c: d`）。 */
-const norm = (body: string): string => body.replace(/\s+/g, ' ').trim();
-
-/** 取某条声明的值（`gap: 10px;` → `10px`）；没有该声明则返回 `undefined`。 */
-function declOf(body: string, prop: string): string | undefined {
-  const match = new RegExp(`${prop}:\\s*([^;]+);`).exec(body);
-  return match?.[1]?.trim();
 }
 
 /* ===================== #224 动作区间距 8px ===================== */

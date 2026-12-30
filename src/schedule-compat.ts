@@ -271,15 +271,20 @@ export function messageSourceDecision(options: MessageSourceProbeOptions = {}): 
  * 到点提醒与官方 `dsh-schedule` 的提醒分开，给前者一行可读的「定时提醒 · …」。
  * 改动通知（`[SCHEDULE CHANGE]`）与暂停留档的通知不传这个选项——它们不是投递。
  *
+ * `prompt` 一并写进标记：`summary` 被 `boundContextSummary` 截到 120 字符，
+ * 长提醒（上限 1000 字符）的全文要靠这个字段才能给出出口（issue #20）。
+ *
  * 不能用具名类型断言跨代：source 的字面量 union 在两代不同，断言只会把
  * 编译错误推迟到运行期。
  */
 export function scheduleMessageSource(
   boundedSummary: string,
-  options?: { readonly reminder?: boolean },
+  options?: { readonly reminder?: boolean; readonly prompt?: string },
 ): Record<string, unknown> {
   const plain = { form: 'notice', summary: boundedSummary };
-  const base = options?.reminder === true ? withLaterReminderMarker(plain) : plain;
+  const base = options?.reminder === true
+    ? withLaterReminderMarker(plain, { prompt: options.prompt })
+    : plain;
   const { kind } = messageSourceDecision();
   return kind === 'schedule'
     ? { kind, ...base }

@@ -32,6 +32,6 @@ co-author 的 `Co-authored-by` 不受这条约束限制。
    不要靠 `summary` 文案、折叠状态或宿主「刚好渲染成某样」来认自己的消息；写侧只在
    真实投递加标记（改动通知不加），读侧对坏值容错。
 3. **README / CHANGELOG 里写死的用户可见承诺，必须有对应断言或真 GUI 验证**。
-   提醒行（`定时提醒 · HH:MM · 内容`）与气泡标记的跨插件互操作由
+   提醒行（`定时提醒 · 内容` + 右侧时刻）与气泡标记的跨插件互操作由
    `npm run verify:interop` 验证（隔离实例 + 无模型凭据 + `dsh-rewind-plugin`）；
    新内核登记 / 发版前跑一次并把结果记进 `docs/verification.md`。
