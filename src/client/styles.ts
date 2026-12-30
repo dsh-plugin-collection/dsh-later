@@ -509,12 +509,16 @@ const COMPONENTS = [
 '.ss-field {',
 '  display: flex; flex-direction: column; gap: 6px; padding: 12px 0;',
 '}',
+/* 对齐官方 `fields.module.css:.input`：34px 高、`padding: 0 12px`、`border-l4`、`radius-md`。
+   **不写 `flex`**：官方那条也没有。字段容器是纵向 flex，`flex: 1` 等于 `flex-basis: 0%`
+   作用在高度上，会把定高压成内容高（实测 19px）—— 之前靠 `min-height: 36px` 挡着才没塌，
+   换成 `height` 就露出来了。需要撑满的那一行有自己的 `.ss-custom-row .ss-input { flex: 1 }`。 */
 '.ss-input {',
 '  height: 34px; padding: 0 12px;',
 '  border: .5px solid var(--dsw-alias-border-l4); border-radius: var(--dsw-radius-md, 12px);',
 '  background: var(--dsw-alias-bg-layer-3); color: var(--dsw-alias-label-primary);',
 '  font: inherit; font-size: 13px; line-height: 1.5;',
-'  flex: 1; min-width: 0; width: 100%; box-sizing: border-box;',
+'  flex: none; min-width: 0; width: 100%; box-sizing: border-box;',
 '}',
 '.ss-input:focus-visible {',
 '  outline: none; border-color: var(--dsw-alias-state-business-primary);',
