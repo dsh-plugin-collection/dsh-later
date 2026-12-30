@@ -680,6 +680,47 @@ export const KERNEL_GENERATIONS = [
    sessionApi: 'own-events' as const,
    ceiling: '0.5.0-0',
   },
+  {
+   /**
+    * `0.4.0-rc.2` 代次：0.4.0 线第二个 RC，也是当前 npm `latest` / `next` 通道指向的版本
+    * （2026-12-29 发布）。
+    *
+    * `rc.1 → rc.2` 逐包对照：392 个包里 376 个逐字节相同或只差版本号；16 个有实质变化，
+    * 且都不在插件的导入面上 —— 官方升级指南唯一一条是「新文本文件默认 0644」
+    * （`dsh-util-file-operations` / `dsh-exec-host` daemon / `dsh-fs` README）；
+    * `dsh-client-ui-chat` 只改 turn-tail 分支行为与注释（`branchUnavailable` 语义、
+    * max-tokens 通知位置）；`dsh-client-ui-conversation` / `layout` / `sidebar` 是
+    * `--dsh-frame-leading-clearance` 的壳层 CSS；其余为 web-frontend 重建与 Windows DLL。
+    * 插件直接导入的 12 个包（schedule / llm / agent / session / projection / settings /
+    * commands / tools / attachment / primitives / cordis / schemastery）全部零差异。
+    *
+    * 实证（2026-12-30）：四面绿、UI 矩阵通过、verify:interop 全过。
+    */
+   id: '0.4.0-rc.2',
+   sessionApi: 'own-events' as const,
+   ceiling: '0.5.0-0',
+  },
+  {
+   /**
+    * `0.4.1-alpha.1` 代次：0.4.1 线的首个预发布，npm `alpha` 通道指向的版本
+    * （2026-12-29 发布）。**跨 tuple 登记**：0.4.1 段此前不在台账里，本条是它的开段一代；
+    * `ceiling` 与 0.3.0 / 0.4.0 段对齐成 `0.5.0-0`（推导值本是 `0.4.2-0`，不声明会比
+    * 前两段更窄，见 0.4.0-alpha.1 条的同款论证）。
+    *
+    * `rc.2 → 0.4.1-alpha.1` 换线，但插件用到的面没有断口：12 个导入包里 `dsh-agent`
+    * 新增 InboxSettlement / AdmittingState 类型（纯增量）、`cordis` 4.3.0 → 4.3.1-alpha.1
+    * （`fiber.isReady` 取代 `FiberState.ACTIVE`，变化落在 `dsh-settings` /
+    * `dsh-session-projection` 内部）、`dsh-client-ui-primitives` 新增 DisclosureAccessory、
+    * `dsh-schedule` 移除 cleanup-failure 类型并改 typert 产物 —— 插件均未引用这些；
+    * 其余 6 包源码零差异。新增 3 个包（dsh-tool-cua / dsh-shell-local /
+    * dsh-deepseek-account-notifications）不在插件面上。
+    *
+    * 实证（2026-12-30）：四面绿、UI 矩阵通过、verify:interop 全过。
+    */
+   id: '0.4.1-alpha.1',
+   sessionApi: 'own-events' as const,
+   ceiling: '0.5.0-0',
+  },
 ] as const;
 
 /**

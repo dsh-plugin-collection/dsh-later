@@ -293,10 +293,13 @@ test('每段的排他上界：声明严格宽于推导值，声明过的段是�
     );
   }
   // 声明过哪些段是**点名**的：`0.3.0` 段显式放宽到 `0.5.0-0`（#257 收 0.3.x 补丁线、
-  // #17 放行 0.4 线）。多一段少一段都得有人回来改这条断言——免得「上界悄悄变宽」，
-  // 也免得「末代换了却没人动声明」。其余段仍逐 tuple 收紧，声明不得外溢成全表一个松上界。
-  assert.deepEqual([...DECLARED_CEILINGS.keys()].sort(), ['0.3.0', '0.4.0']);
+  // #17 放行 0.4 线），`0.4.0` / `0.4.1` 段对齐到同一上界（推导值分别只有 `0.4.1-0` /
+  // `0.4.2-0`，不声明会比前段更窄）。多一段少一段都得有人回来改这条断言——免得
+  // 「上界悄悄变宽」，也免得「末代换了却没人动声明」。其余段仍逐 tuple 收紧，
+  // 声明不得外溢成全表一个松上界。
+  assert.deepEqual([...DECLARED_CEILINGS.keys()].sort(), ['0.3.0', '0.4.0', '0.4.1']);
   assert.equal(DECLARED_CEILINGS.get('0.3.0'), '0.5.0-0');
+  assert.equal(DECLARED_CEILINGS.get('0.4.1'), '0.5.0-0');
 });
 
 test('verGt / caretCovers 自身行为正确（防护栏本身失效）', () => {
@@ -424,7 +427,7 @@ test('dev 与运行时代次的对齐说明（防止再次悄悄脱节）', () =
   const dev = pkg.devDependencies['@deepseek-ai/dsh-agent'].replace(/^[\^~]/, '');
   // 这条断言记录「本地开发用的代次」；升级依赖时同步更新此常量，
   // 使代次变更在 diff 中显式可见，而不是被 install 悄悄改掉。
-  assert.equal(dev, '0.4.0-rc.1', 'devDependency 代次变更需同时更新本断言');
+  assert.equal(dev, '0.4.1-alpha.1', 'devDependency 代次变更需同时更新本断言');
 });
 
 /**

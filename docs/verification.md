@@ -1974,3 +1974,18 @@ issue #20 的报告人对照 README 截图，问「单行的 `定时提醒 · HH
 | 看守口径 | `tests/helpers/css-rules.ts` | CSS 提取与 `@media` 嵌套解析从 `dock-official-css.test.ts` 抽成共用模块；变异锚点改为**必须唯一命中**（第一版栽在 `.ss-select-chevron` 与本行同形：改错了地方判据照样绿） |
 
 未做的事：README 的 `screenshot-fired.png` / `docs-scheduler-fired.webp` 仍是 11 月的旧素材（旧「自动化任务」卡），重录要连 `scripts/capture/capture-all.cjs` 的到期检测词一起改（0.4 线里同类文案有「上下文注入」与「已注入上下文」两种），留作单独一轮。
+
+## `0.4.0-rc.2` / `0.4.1-alpha.1`：补登记新内核代次（2026-12-30）
+
+npm `@deepseek-ai/dsh` 的通道已前进到 `latest`/`next` = `0.4.0-rc.2`、`alpha` = `0.4.1-alpha.1`（均 2026-12-29 发布：前者是 0.4.0 线的第二个 RC，后者是 0.4.1 线的首个预发布）。本轮把两代登记进 `KERNEL_GENERATIONS`，并把 devDependencies 基线移到 `0.4.1-alpha.1`：
+
+| 面 | 命令 / 取证 | 结论 |
+|---|---|---|
+| 静态源码对照（rc.1 → rc.2） | 392 包逐包 `diff -rq` | 376 包逐字节相同或只差版本号；16 包有实质变化，且都不在插件导入面上：官方升级指南唯一一条是「新文本文件默认 0644」（`dsh-util-file-operations` / `dsh-exec-host` daemon / `dsh-fs` README）；`dsh-client-ui-chat` 只改 turn-tail 分支行为与注释（`branchUnavailable` 语义、max-tokens 通知位置）；`dsh-client-ui-conversation` / `layout` / `sidebar` 是 `--dsh-frame-leading-clearance` 的壳层 CSS；其余为 web-frontend 重建、`dsh-client-modules` 提交串与 Windows DLL。插件直接导入的 12 包全部零差异 |
+| 静态源码对照（rc.2 → 0.4.1-alpha.1） | 逐包对照 + 包集合对照 | 换线：包集合进 3 个新包（`dsh-tool-cua` / `dsh-shell-local` / `dsh-deepseek-account-notifications`，都不在插件面上）；12 枚导入包里 `dsh-agent` 新增 `InboxSettlement` / `AdmittingState`（纯增量）、`cordis` 4.3.0 → 4.3.1-alpha.1（`fiber.isReady` 取代 `FiberState.ACTIVE`，变化落在 `dsh-settings` / `dsh-session-projection` 内部）、`dsh-client-ui-primitives` 新增 `DisclosureAccessory`、`dsh-schedule` 移除 cleanup-failure 类型并改 typert 产物 —— 插件均未引用；其余 6 包源码零差异 |
+| 跨内核（两代） | `node scripts/verify-across-kernels.mjs --versions 0.4.0-rc.2,0.4.1-alpha.1 --steps mount,function,type,gate` | **绿 2 / 红 0 / 未判定 0**：同源=same、投递 spliced=1 dispatch=Y、已关闭会话 spliced=2 dispatch=Y、子会话不该投=Y、at 形状 5/5、type 换线 19 处两个 tsconfig 通过、gate 本代=pass 最新=pass；明细 `.verify/across-kernels-2026-12-30T08-49-56-642Z.json` |
+| UI 矩阵（两代） | `PLAYWRIGHT_MODULE=… npm run verify:ui -- --versions 0.4.0-rc.2,0.4.1-alpha.1 --port-base 3760 --out .verify/ui-matrix-rc2` | **通过 2 / 不通过 0**：两代均 按钮=Y、dock=1、面板=Y、badge=1、错误=0、警告=0 |
+| 跨插件 / 提醒行真 GUI（两代） | `npm run verify:interop -- --version 0.4.0-rc.2 --port 3762 --out .verify/interop-rc2` 与 `--version 0.4.1-alpha.1 --port 3763 --out .verify/interop-alpha041`（无模型凭据 + dsh-rewind） | 两代全过：normalRow / laterRow / reminderRow / reminderText / reminderTime 全 true（`定时提醒 · REMIND-INTEROP-9WCZD4` / `…9WDQZA`，时刻 16:52 / 16:53）；consoleErrors=0、consoleWarns=0 |
+| 登记面 | `src/kernel-matrix.ts`、`package.json`、`scripts/lib/verified-on.ts`、README×2 | 追加 `0.4.0-rc.2` / `0.4.1-alpha.1`（两代均带 `ceiling:'0.5.0-0'`；0.4.1 是新 tuple，不声明的话推导值 `0.4.2-0` 比前两段更窄）；8 枚 peer 与 `engines.dsh` 各多一条 `>=0.4.1-alpha.1 <0.5.0-0`（semver 不放行无同 tuple 比较子的预发布，这条是必要的而非冗余）；11 枚 kernel-scoped devDependencies 升到 `0.4.1-alpha.1`、cordis / schemastery 钉到 `4.3.1-alpha.1` / `3.21.1-alpha.1`（0.4.1 线的 `dsh-schedule` 顶层 import `FiberError`，旧 cordis 4.0.2 喂不动；peer 声明面 `^4.0.1` / `^3.18.4` 不动）；版本 1.23.0 → **1.24.0**（尚未发布，`tests/upstream-compat.test.ts` 的代次常量断言同步）；`VERIFIED_ON['1.24.0']` 覆盖 25 代；README 支持矩阵加行、代次数 23 → 25、徽章末代 `0.4.0-rc.1` → `0.4.1-alpha.1`；`tests/support-surface.test.ts` 与 `tests/peer-range-fold.test.ts` 的点名探针补 `0.4.0-rc.2` / `0.4.1-alpha.1` |
+
+发版前仍需：`npm publish`、`node scripts/sync-generation-tags.ts --apply`（只读对账已确认 latest / next / alpha 三通道都能定到 1.24.0）。
