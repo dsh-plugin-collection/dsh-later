@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { JSX } from 'react';
-import { IconCheck, IconChevronDown, IconClock, IconInfo } from '../primitives-compat.js';
+import { IconCheck, IconChevronDown, IconClock, IconInfo, Tag } from '../primitives-compat.js';
 import {
   firstOrderViolation,
   isValidHhmm,
@@ -1041,7 +1041,11 @@ function SchedulerSettingsForm({ scope, t, surface, autoClockIconStyle, snapshot
               const gateLocked = isGateLocked(field);
               const badges = userHas ? (
                 <span className="ss-card-badges">
-                  <span className="ss-card-badge">{t('overriddenLabel')}</span>
+                  {/* 官方 `Tag tone="neutral"` 与 `.ss-card-badge` 逐字同值（0.1.5-rc.3 起）；
+                      老代次没有这个导出，回落到自绘那份（样式保留在 styles.ts）。 */}
+                  {Tag === undefined
+                    ? <span className="ss-card-badge">{t('overriddenLabel')}</span>
+                    : <Tag tone="neutral">{t('overriddenLabel')}</Tag>}
                   <button
                     type="button"
                     className="ss-card-reset"
