@@ -11,6 +11,15 @@
  * `scheduleMessageSource(..., { reminder: true })` 写入）的本插件提醒渲染成一行
  * 可读文字；其它唤醒来源（官方 schedule、goal、webhook、subagent…）仍走官方组件。
  *
+ * 排布按 issue #20 与官方 `.root` / `.header` / `.title` / `.time` 对齐：图标与正文
+ * 在左，时刻靠右并降字号（`--dsw-font-xxs-12`）。颜色档位、hover 与行高全交给 CSS
+ * （见 `styles.ts` 的 `.ss-later-reminder*`），本文件只负责把摘要切成两半。
+ *
+ * 全文出口：`summary` 被 `boundContextSummary` 截到 120 字符，长提醒（上限 1000）
+ * 的原文由 `laterReminder.prompt` 带到客户端，挂成行的 `title`。官方卡片的展开体
+ * 里是模型侧的 framing 文本（`[SCHEDULE REMINDER]` / `schedule_id_json: …`），
+ * 拿它当 tooltip 只会更吵，所以用原文而不是 content。
+ *
  * 为什么包而不是注册 -10：官方 `turn-trigger` 条目会继续演进（新来源、折叠态、
  * 复制等），影子条目要么复制整套逻辑、要么让其它来源退化；包一层只拦我们认识的
  * source，其余原样交给官方。
@@ -20,6 +29,7 @@ import { createElement } from 'react';
 import type { ComponentType, ReactNode } from 'react';
 import { IconClock } from '../primitives-compat.js';
 import { readLaterReminderMarker } from '../../later-message-source.js';
+import { reminderRowLabel, splitReminderSummary } from '../reminder-row-text.js';
 import { useSchedT, type LocaleFaceLike, type SchedTranslate } from '../useSchedT.js';
 
 /** 官方 `turn-trigger` 条目收到的 props 里我们读的部分。 */
@@ -27,29 +37,52 @@ interface TriggerProps {
   readonly node?: {
     readonly data?: {
       readonly source?: unknown;
+      readonly time?: unknown;
     };
   };
 }
 
-/** 一行可读文字的文案：`定时提醒 · HH:MM · 内容`（summary 自带 `HH:mm · 内容`）。 */
-function reminderRowText(source: Record<string, unknown>, tr: SchedTranslate): string {
-  const title = tr('reminderRowTitle');
-  const raw = source['summary'];
-  const summary = typeof raw === 'string' ? raw.trim() : '';
-  return summary === '' ? title : `${title} · ${summary}`;
+/** `node.data.time`（毫秒）转 `<time dateTime>` 用的 ISO 串；不可用则 undefined。 */
+function isoInstant(time: unknown): string | undefined {
+  if (typeof time !== 'number' || !Number.isFinite(time)) return undefined;
+  const date = new Date(time);
+  return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
+}
+
+/** 悬浮提示：只有标记带了比摘要更长的原文时才给（短提醒没有要补的话）。 */
+function rowTooltip(marker: { readonly prompt?: string }, summary: string): string | undefined {
+  const prompt = marker.prompt;
+  if (prompt === undefined || prompt.length <= summary.length) return undefined;
+  return prompt;
 }
 
 /** 本插件的提醒行本体。 */
-function ReminderRow({ source, tr }: {
+function ReminderRow({ source, instant, tr }: {
   readonly source: Record<string, unknown>;
+  /** `node.data.time`（毫秒），未校验 —— `isoInstant` 负责收敛。 */
+  readonly instant?: unknown;
   readonly tr: SchedTranslate;
 }): ReactNode {
+  const summary = typeof source['summary'] === 'string' ? (source['summary'] as string).trim() : '';
+  const marker = readLaterReminderMarker(source);
+  const { time, body } = splitReminderSummary(summary);
+  const label = reminderRowLabel(tr('reminderRowTitle'), body);
+  const tooltip = marker === undefined ? undefined : rowTooltip(marker, summary);
   return (
-    <div className="ss-later-reminder" data-ss-later-reminder="">
+    <div
+      className="ss-later-reminder"
+      data-ss-later-reminder=""
+      title={tooltip}
+    >
       <span className="ss-later-reminder-icon" aria-hidden="true">
         <IconClock size={14} />
       </span>
-      <span className="ss-later-reminder-text">{reminderRowText(source, tr)}</span>
+      <span className="ss-later-reminder-text">{label}</span>
+      {time === undefined ? undefined : (
+        <time className="ss-later-reminder-time" dateTime={isoInstant(instant)}>
+          {time}
+        </time>
+      )}
     </div>
   );
 }
@@ -72,9 +105,16 @@ export function createReminderTriggerRow(
   /** 只拦带 `laterReminder` 标记的唤醒消息，其余交回官方组件。 */
   function LaterReminderTriggerRow(props: Record<string, unknown>): ReactNode {
     const { tr } = useSchedT(locale);
-    const source = (props as TriggerProps).node?.data?.source;
+    const data = (props as TriggerProps).node?.data;
+    const source = data?.source;
     if (readLaterReminderMarker(source) !== undefined) {
-      return <ReminderRow source={source as Record<string, unknown>} tr={tr} />;
+      return (
+        <ReminderRow
+          source={source as Record<string, unknown>}
+          instant={data?.time}
+          tr={tr}
+        />
+      );
     }
     return createElement(Official, props);
   }

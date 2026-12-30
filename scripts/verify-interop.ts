@@ -26,7 +26,7 @@
  * |---|---|
  * | 普通用户消息 | 行内有官方复制按钮；装了 rewind 时 `button.dsh-rewind-action` 存在；无气泡标记 |
  * | `/later +4s …` 到点 | 该行有 `[data-ss-later-mark]`、官方复制按钮；装了 rewind 时 ↶ 存在 |
- * | `/schedule +4s …` 到点 | `[data-ss-later-reminder]` 文本匹配 `定时提醒 · HH:MM · <nonce>`；不是折叠的「自动化任务」 |
+ * | `/schedule +4s …` 到点 | `[data-ss-later-reminder]` 的正文匹配 `定时提醒 · <nonce>`，右侧 `.ss-later-reminder-time` 匹配 `HH:MM`；不是折叠的「自动化任务」 |
  * | 全程 | 屏蔽已知内核侧 `[deepseek-account] account read failed` 后控制台错误为 0 |
  *
  * ## 用法
@@ -277,7 +277,7 @@ async function main(): Promise<void> {
         await page.keyboard.type(line, { delay: 8 });
         await page.keyboard.press('Enter');
       };
-      const snapshot = (): Promise<{ rows: RowSnap[]; reminderTexts: string[]; marks: number }> => page.evaluate(() => {
+      const snapshot = (): Promise<{ rows: RowSnap[]; reminders: { text: string; time: string }[]; marks: number }> => page.evaluate(() => {
         const q = (sel: string): Element[] => [...document.querySelectorAll(sel)];
         const text = (el: Element | null): string => (el?.textContent || '').replace(/\s+/g, ' ').trim();
         const rows = q('[data-chat-node-key]').map((el) => ({
@@ -289,7 +289,11 @@ async function main(): Promise<void> {
         }));
         return {
           rows,
-          reminderTexts: q('[data-ss-later-reminder] .ss-later-reminder-text').map((el) => text(el)),
+          // 正文与时刻分两个元素取（issue #20 的官方排布：时刻靠右、降字号）。
+          reminders: q('[data-ss-later-reminder]').map((el) => ({
+            text: text(el.querySelector('.ss-later-reminder-text')),
+            time: text(el.querySelector('.ss-later-reminder-time')),
+          })),
           marks: q('[data-ss-later-mark], .ss-later-mark').length,
         };
       });
@@ -330,19 +334,24 @@ async function main(): Promise<void> {
       report.checks.laterOfficialCopy = laterRow !== undefined && copyButton(laterRow);
       if (report.rewind.installed) report.checks.laterRewind = laterRow !== undefined && laterRow.rewind >= 1;
 
-      // 3) /schedule +4s：到点后出现「定时提醒 · HH:MM · 内容」行（不得是折叠的「自动化任务」）
+      // 3) /schedule +4s：到点后出现「定时提醒 · 内容」行 + 右侧 HH:MM
+      //    （不得是折叠的「自动化任务」；时刻从正文里挪到右侧是 issue #20 的对齐项）
       await send(`/schedule +4s ${remind}`);
-      let reminderText = '';
+      let reminder: { text: string; time: string } | undefined;
       for (let i = 0; i < 40; i += 1) {
         await sleep(500);
         snap = await snapshot();
-        reminderText = snap.reminderTexts.find((text) => text.includes(remind)) ?? '';
-        if (reminderText !== '') break;
+        reminder = snap.reminders.find((row) => row.text.includes(remind));
+        if (reminder !== undefined) break;
       }
       await page.screenshot({ path: join(OUT, `${VERSION}-3-reminder.png`) });
+      const reminderText = reminder?.text ?? '';
+      const reminderTime = reminder?.time ?? '';
       report.reminderText = reminderText;
+      report.reminderTime = reminderTime;
       report.checks.reminderRow = reminderText !== '';
-      report.checks.reminderText = new RegExp(`^定时提醒 · \\d{2}:\\d{2} · ${remind}$`).test(reminderText);
+      report.checks.reminderText = new RegExp(`^定时提醒 · ${remind}$`).test(reminderText);
+      report.checks.reminderTime = /^\d{1,2}:\d{2}$/.test(reminderTime);
       report.rows = snap.rows;
     } finally {
       await browser.close().catch(() => {});
@@ -370,6 +379,7 @@ async function main(): Promise<void> {
     credentials: report.credentials,
     checks,
     reminderText: report.reminderText ?? null,
+    reminderTime: report.reminderTime ?? null,
     consoleErrors: report.consoleErrors,
     consoleWarns: report.consoleWarns.length,
     pass,

@@ -263,7 +263,7 @@ Set reminders for yourself inside DSH: three entry points (composer button, pend
 | Action | When it takes effect | Who sends it | What you see |
 |---|---|---|---|
 | Enter in the input box | Immediately | You | Normal user bubble |
-| Schedule panel / `/schedule <time> <content>` | When due | The reminder | `Reminder · HH:MM · content` row |
+| Schedule panel / `/schedule <time> <content>` | When due | The reminder | A "Reminder · content" row, with the time right-aligned |
 | `/later <time> <content>` | When due | As yourself | Normal user bubble |
 
 > **`/schedule` is not "delayed send"**: pressing Enter on `/schedule …` sends it *immediately* (as a user message); only the **reminder itself** is deferred. If you want "send the text I'm typing now, later, as if I said it", use **`/later`**.

@@ -17,8 +17,11 @@ export declare function readLaterMarker(source: unknown): LaterUserMessageMarker
 export declare const LATER_REMINDER_VERSION = 1;
 export interface LaterReminderMarker {
     readonly v: number;
+    readonly prompt?: string;
 }
-export declare function withLaterReminderMarker<T extends Record<string, unknown>>(base: T): T & {
+export declare function withLaterReminderMarker<T extends Record<string, unknown>>(base: T, options?: {
+    readonly prompt?: string;
+}): T & {
     readonly laterReminder: LaterReminderMarker;
 };
 export declare function readLaterReminderMarker(source: unknown): LaterReminderMarker | undefined;

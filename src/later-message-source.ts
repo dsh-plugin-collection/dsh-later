@@ -99,7 +99,7 @@ export function readLaterMarker(source: unknown): LaterUserMessageMarker | undef
  * 形状（只加一个附加字段，不动 kind / form / summary）：
  *
  * ```ts
- * { kind: 'schedule', form: 'notice', summary: '05:50 · 你好', laterReminder: { v: 1 } }
+ * { kind: 'schedule', form: 'notice', summary: '05:50 · 你好', laterReminder: { v: 1, prompt: '你好' } }
  * ```
  *
  * 与 `source.later` 分开一个字段：后者语义是「/later 代发」（`kind:'user'`），
@@ -117,17 +117,31 @@ export const LATER_REMINDER_VERSION = 1;
 /** `source.laterReminder` 的 v1 形状。 */
 export interface LaterReminderMarker {
   readonly v: number;
+  /**
+   * 提醒正文原文（可选）。
+   *
+   * `summary` 是给模型看的摘要，`boundContextSummary` 把它截到 120 字符
+   * （`dsh-llm` 的 `CONTEXT_SUMMARY_MAX_CHARS`），而提醒正文上限是 1000 字符
+   * （`allowLongPrompts` 更高）。客户端要在行上给出全文出口（tooltip），
+   * 就得有一个不被摘要截断的字段。
+   */
+  readonly prompt?: string;
 }
 
 /**
  * 给提醒 source 挂上 dsh-later 标记；只增字段，不改调用方给的 base。
  * @param base - 已有的 `{form:'notice', summary}`（以及调用方随后叠的 `kind` 等）。
+ * @param options - `prompt` 为提醒正文原文；空白或省略时不写字段（省体积）。
  * @returns 带 `laterReminder` 字段的新对象。
  */
 export function withLaterReminderMarker<T extends Record<string, unknown>>(
   base: T,
+  options?: { readonly prompt?: string },
 ): T & { readonly laterReminder: LaterReminderMarker } {
-  return { ...base, [LATER_REMINDER_FIELD]: { v: LATER_REMINDER_VERSION } };
+  const prompt = typeof options?.prompt === 'string' ? options.prompt.trim() : '';
+  const marker: LaterReminderMarker =
+    prompt === '' ? { v: LATER_REMINDER_VERSION } : { v: LATER_REMINDER_VERSION, prompt };
+  return { ...base, [LATER_REMINDER_FIELD]: marker };
 }
 
 /**
@@ -139,7 +153,9 @@ export function readLaterReminderMarker(source: unknown): LaterReminderMarker | 
   if (source === null || typeof source !== 'object') return undefined;
   const raw = (source as Record<string, unknown>)[LATER_REMINDER_FIELD];
   if (raw === null || typeof raw !== 'object') return undefined;
-  const version = (raw as Record<string, unknown>)['v'];
+  const record = raw as Record<string, unknown>;
+  const version = record['v'];
   if (typeof version !== 'number' || !Number.isFinite(version) || version < 1) return undefined;
-  return { v: version };
+  const prompt = record['prompt'];
+  return typeof prompt === 'string' && prompt !== '' ? { v: version, prompt } : { v: version };
 }

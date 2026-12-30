@@ -1956,3 +1956,21 @@ npm `@deepseek-ai/dsh` 的通道已前进到 `latest`/`next` = `0.4.0-rc.1`、`a
 | 登记面 | `src/kernel-matrix.ts`、`package.json`、`scripts/lib/verified-on.ts`、README | 追加 `0.4.0-alpha.3` / `0.4.0-rc.1`（两代均带 `ceiling:'0.5.0-0'`，`alpha.2` 不入表：当时不是任何 dist-tag，源码与 alpha.3/rc.1 一致）；版本 1.22.0 → **1.23.0**（尚未发布）；11 枚 kernel-scoped devDependencies 升到 `0.4.0-rc.1`；`VERIFIED_ON['1.23.0']` 覆盖 23 代；README/README.en 支持矩阵与代次数 21 → 23，并修正上界说明（0.3.x/0.4.x 声明上界均为 `<0.5.0-0`） |
 
 发版前仍需：`npm publish`（1.23.0）、`node scripts/sync-generation-tags.ts --apply`、给 GitHub #19 回复并关闭；`alpha.2` 若以后有外部需要再补登记。
+
+## 到点提醒行与官方排布对齐（issue #20，未发布）
+
+issue #20 的报告人对照 README 截图，问「单行的 `定时提醒 · HH:MM · 内容` 是刻意设计还是回归」。核查结论：单行是 #19 问题二的刻意设计（`verify:interop` 钉着它），**但排布与官方 `TurnTriggerNodeView` 有四处没对齐**，README 那张截图确实过期。本轮只补对齐，不改「单行」这个决定。
+
+四处不齐（旧写法 → 现在）：常态色被写成官方的悬停档（`label-secondary` → `label-tertiary`）、图标单独定色与正文不同色（→ `color: inherit`）、完全没有悬停反馈（→ `turn-trigger-bg-hover` + 升档，包在 `@media (hover: hover)` 里，带 100ms 过渡与 `prefers-reduced-motion` 兜底）、时刻混在正文里跟正文字号走（→ 右对齐 + `--dsw-font-xxs-12`）。另有一处硬编 `line-height: calc(22px + delta)` 交回继承 —— 官方 `.title` 不设行高，那个写法官方只用在 secondary 档，用户在设置里调大字号时会挤行。`border-radius` 的 `20px` 兜底**保留**：#227 的口径，官方没带但老代次一个 radius token 都没有。
+
+顺带补回全文出口：`summary` 被 `boundContextSummary` 截到 120 字符，而提醒正文上限 1000（`allowLongPrompts` 更高），长提醒发出去后原文在 transcript 里没有落点。现在原文经 `laterReminder.prompt` 带到客户端、挂成该行的 `title`。没采用「展开官方 body」的做法：body 里是模型侧 framing 文本（`[SCHEDULE REMINDER]` / `schedule_id_json: …`），当 tooltip 只会更吵。
+
+| 面 | 命令 / 取证 | 结论 |
+|---|---|---|
+| 回归 | `npm test` | 146 个文件 **1330/1330**（新增 `tests/reminder-row-official-css.test.ts` 3 例、`tests/reminder-row-text.test.ts` 5 例；`tests/reminder-source-marker.test.ts` 补 2 例 prompt 透传） |
+| 类型 / 构建 | `npm run typecheck`、`npm run build` | 两个 tsconfig 通过；host + client 构建通过 |
+| 发布面 | `npm run check:lib-reach`、`npm run check:release` | 见提交说明；lib 可达性与发布自检均通过 |
+| 跨插件 / 提醒行真 GUI | `PLAYWRIGHT_MODULE=… npm run verify:interop -- --version 0.4.0-rc.1 --port 3741`（无模型凭据 + `dsh-rewind-plugin@0.30.0-alpha.4`） | **12 项全 true**（新增 `reminderTime`）：正文 `定时提醒 · REMIND-INTEROP-9J3O2H`、右侧时刻 `10:41`；console 错误 0、警告 0；产物 `.verify/interop/result.json` 与 `0.4.0-rc.1-3-reminder.png` |
+| 看守口径 | `tests/helpers/css-rules.ts` | CSS 提取与 `@media` 嵌套解析从 `dock-official-css.test.ts` 抽成共用模块；变异锚点改为**必须唯一命中**（第一版栽在 `.ss-select-chevron` 与本行同形：改错了地方判据照样绿） |
+
+未做的事：README 的 `screenshot-fired.png` / `docs-scheduler-fired.webp` 仍是 11 月的旧素材（旧「自动化任务」卡），重录要连 `scripts/capture/capture-all.cjs` 的到期检测词一起改（0.4 线里同类文案有「上下文注入」与「已注入上下文」两种），留作单独一轮。

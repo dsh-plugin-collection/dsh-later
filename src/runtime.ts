@@ -983,7 +983,7 @@ export class UserScheduleRuntime {
           } as never) }],
           source: scheduleMessageSource(
             boundContextSummary(`${formatHhmm(Date.now(), detectTimeZone())} · ${paused.prompt}`),
-            { reminder: true },
+            { reminder: true, prompt: paused.prompt },
           ) as never,
         });
 
@@ -1053,7 +1053,7 @@ export class UserScheduleRuntime {
         content: [{ type: 'text', text }],
         source: scheduleMessageSource(
           boundContextSummary(noticeSummary(records)),
-          { reminder: true },
+          { reminder: true, prompt: records.map((record) => record.prompt).join('\n') },
         ) as never,
       });
     }
@@ -1073,7 +1073,7 @@ export class UserScheduleRuntime {
       content: [{ type: 'text', text: renderEveryReminderBatchFraming(decision.reminders) }],
       source: scheduleMessageSource(
         boundContextSummary(noticeSummary(records)),
-        { reminder: true },
+        { reminder: true, prompt: records.map((record) => record.prompt).join('\n') },
       ) as never,
     });
   }

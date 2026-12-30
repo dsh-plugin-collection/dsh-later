@@ -4,6 +4,12 @@
 
 ## 未发布
 
+- **fix** **到点提醒行与官方 `TurnTriggerNodeView` 对齐，并给长提醒补回全文出口**（[issue #20](https://github.com/dsh-plugin-collection/dsh-later/issues/20)）。旧写法只抄对了卡片壳（边框 / 圆角 / 背景令牌），另外四处各写各的：常态色被写成官方的悬停档、图标与正文不同色、完全没有悬停反馈、时刻混在正文里跟正文字号走、行高硬编 22px（用户调大字号会挤行）。现在常态色回 `label-tertiary`、图标 `inherit`、悬停底色与升档补齐（包在 `@media (hover: hover)` 里，带 100ms 过渡与 `prefers-reduced-motion` 兜底）、时刻右对齐并降到 `--dsw-font-xxs-12`、行高交回继承。另外 `summary` 被截到 120 字符而提醒正文上限 1000，现在原文经 `laterReminder.prompt` 挂到该行的悬浮提示上。
+
+### English
+
+- **fix** **The reminder row now matches the official `TurnTriggerNodeView`, and long reminders get their full text back** ([#20](https://github.com/dsh-plugin-collection/dsh-later/issues/20)). Only the card shell was aligned before; the color tier, the icon color, the hover feedback, the clock placement and the hard-coded line height all diverged. Resting color is back to `label-tertiary`, the icon inherits, hover gets its background and tier (inside `@media (hover: hover)`, with a 100ms transition and a reduced-motion guard), the clock moves to the right edge at `--dsw-font-xxs-12`, and line height is inherited again. The reminder prompt (up to 1000 chars, while `summary` is clipped to 120) now rides on the row as a tooltip via `laterReminder.prompt`.
+
 ## 1.23.0 — 2026-12-28
 
 - **chore** **登记 `0.4.0-alpha.3` / `0.4.0-rc.1` 内核代次（当前 `alpha` 与 `latest`/`next` 通道），并把 GitHub `main` 的 PR #18 与 issue #19 修复合流到同一条 main**。两代逐包源码对照关键面未变（抽样 28 个包；`alpha.3 → rc.1` 源码零差异，仅 cordis/schemastery 依赖范围升级；chat 侧仅移除本插件未使用的 `batchStart`）。四面 `mount,function,type,gate` **绿 2 / 红 0 / 未判定 0**、`verify:ui` 两代全过、`verify:interop`（+ `dsh-rewind-plugin@0.30.0-alpha.4`）两代全过；`devDependencies` 11 枚 kernel-scoped 包升到 `0.4.0-rc.1`，`VERIFIED_ON['1.23.0']` 覆盖 23 代（1.23.0 尚未发布）。
