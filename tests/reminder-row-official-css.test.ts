@@ -50,14 +50,21 @@ function checkAligned(css: string): void {
     '圆角必须带 20px 兜底（#227）：官方没带，但老代次一个 radius token 都没有');
   assert.equal(declOf(root.body, 'background'),
     'var(--dsw-alias-turn-trigger-bg, var(--dsw-alias-markdown-code-block))');
-  assert.equal(declOf(root.body, 'gap'), '10px');
-  assert.equal(declOf(root.body, 'padding'), '12px 16px');
-
-  // 2) 颜色档位：常态是 label-tertiary（官方 `.header`），不是悬停档。
-  assert.equal(declOf(root.body, 'color'), 'var(--dsw-alias-label-tertiary)',
-    '常态色必须是 label-tertiary：写 label-secondary 等于把这行永久停在官方的悬停态');
+  // 结构与官方一致：壳上没有内距/间距/文字色，那些都在 `.header` 上。
+  assert.equal(declOf(root.body, 'padding'), undefined, '卡片壳不该有内距（官方 `.root` 也没有）');
   assert.match(declOf(root.body, 'transition') ?? '', /background-color\s+100ms/,
     '过渡与官方 `.root` 同为 100ms background-color');
+
+  // 2) 头部（`<button .header>`）：几何与颜色档位逐项对官方 `.header`。
+  const header = ruleOf(rules, '.ss-later-reminder-header', null);
+  assert.equal(declOf(header.body, 'gap'), '10px');
+  assert.equal(declOf(header.body, 'padding'), '12px 16px');
+  assert.equal(declOf(header.body, 'display'), 'flex');
+  assert.equal(declOf(header.body, 'align-items'), 'center');
+  assert.equal(declOf(header.body, 'color'), 'var(--dsw-alias-label-tertiary)',
+    '常态色必须是 label-tertiary：写 label-secondary 等于把这行永久停在官方的悬停态');
+  assert.equal(declOf(header.body, 'cursor'), 'pointer', '官方 header 是可点的 button');
+  assert.match(declOf(header.body, 'user-select') ?? '', /none/, '官方 header 禁选中');
 
   // 3) 行高交回继承：官方 `.title` 不设 line-height，硬编 22px 会在大字号下挤行。
   assert.equal(declOf(root.body, 'line-height'), undefined, '卡片壳不该设行高');
@@ -67,7 +74,9 @@ function checkAligned(css: string): void {
   assert.equal(declOf(text.body, 'font-size'), 'var(--dsh-content-font-size, 14px)');
   assert.equal(declOf(text.body, 'flex'), '1');
   assert.equal(declOf(text.body, 'min-width'), '0');
-  assert.equal(declOf(text.body, 'overflow-wrap'), 'anywhere');
+  assert.equal(declOf(text.body, 'white-space'), 'nowrap',
+    '标题必须单行：长提醒在行内换行会把图标挤到第二行、撑高整行（官方标题恒为单行）');
+  assert.equal(declOf(text.body, 'text-overflow'), 'ellipsis');
 
   // 4) 图标与文字同色（官方 `.icon { color: inherit }`）。
   const icon = ruleOf(rules, '.ss-later-reminder-icon', null);
@@ -85,12 +94,24 @@ function checkAligned(css: string): void {
   const hover = ruleOf(rules, '.ss-later-reminder:hover', 'hover: hover');
   assert.equal(declOf(hover.body, 'background'),
     'var(--dsw-alias-turn-trigger-bg-hover, var(--dsw-alias-interactive-bg-hover))');
-  assert.equal(declOf(hover.body, 'color'), 'var(--dsw-alias-label-secondary)');
-  assert.equal(
-    rules.filter((r) => r.selector === '.ss-later-reminder:hover' && r.media === null).length,
-    0,
-    'hover 规则不许同时存在顶层版本（否则触屏点按即命中、底色残留）',
-  );
+  const headerHover = ruleOf(rules, '.ss-later-reminder-header:hover', 'hover: hover');
+  assert.equal(declOf(headerHover.body, 'color'), 'var(--dsw-alias-label-secondary)',
+    '升档在 header 上（官方 `.header:hover`），不在壳上');
+  for (const sel of ['.ss-later-reminder:hover', '.ss-later-reminder-header:hover']) {
+    assert.equal(
+      rules.filter((r) => r.selector === sel && r.media === null).length,
+      0,
+      `${sel} 不许同时存在顶层版本（否则触屏点按即命中、底色残留）`,
+    );
+  }
+
+  // 8) 折叠体与官方 `.body` / `.content` 同值（长提醒靠它收纳，而不是在行内铺开）。
+  const body = ruleOf(rules, '.ss-later-reminder-body', null);
+  assert.equal(declOf(body.body, 'padding'), '0 16px 12px 40px', '官方 `.body` 左内距 40px 对齐图标列');
+  const content = ruleOf(rules, '.ss-later-reminder-content', null);
+  assert.equal(declOf(content.body, 'max-height'), '240px');
+  assert.equal(declOf(content.body, 'overflow'), 'auto');
+  assert.equal(declOf(content.body, 'white-space'), 'pre-wrap');
 
   // 7) reduced-motion：关掉过渡（官方同名媒体查询）。
   const reduced = ruleOf(rules, '.ss-later-reminder', 'prefers-reduced-motion: reduce');
@@ -117,11 +138,11 @@ test('变异自证：把四处对齐改回旧写法，对应判据必须变红',
     assert.throws(() => checkAligned(css), undefined, why);
   };
 
-  // 1) 常态色退回悬停档
+  // 1) 常态色退回悬停档（现在在 header 上）
   mustFail(
     mutate(
-      'code-block)); color: var(--dsw-alias-label-tertiary); transition:',
-      'code-block)); color: var(--dsw-alias-label-secondary); transition:',
+      'padding: 12px 16px; border: 0; background: none; color: var(--dsw-alias-label-tertiary);',
+      'padding: 12px 16px; border: 0; background: none; color: var(--dsw-alias-label-secondary);',
     ),
     '抓不到「常态色写回 label-secondary」',
   );
@@ -134,8 +155,8 @@ test('变异自证：把四处对齐改回旧写法，对应判据必须变红',
   // 3) hover 挪出媒体查询
   mustFail(
     mutate(
-      '@media (hover: hover) { .ss-later-reminder:hover { background: var(--dsw-alias-turn-trigger-bg-hover, var(--dsw-alias-interactive-bg-hover)); color: var(--dsw-alias-label-secondary); } }',
-      '.ss-later-reminder:hover { background: var(--dsw-alias-turn-trigger-bg-hover, var(--dsw-alias-interactive-bg-hover)); color: var(--dsw-alias-label-secondary); }',
+      '@media (hover: hover) { .ss-later-reminder:hover { background: var(--dsw-alias-turn-trigger-bg-hover, var(--dsw-alias-interactive-bg-hover)); } }',
+      '.ss-later-reminder:hover { background: var(--dsw-alias-turn-trigger-bg-hover, var(--dsw-alias-interactive-bg-hover)); }',
     ),
     '抓不到「hover 规则被挪出 @media (hover: hover)」',
   );
@@ -144,13 +165,13 @@ test('变异自证：把四处对齐改回旧写法，对应判据必须变红',
     mutate('margin-left: auto; color: inherit; font: var(--dsw-font-xxs-12);', 'color: inherit; font: var(--dsw-font-xxs-12);'),
     '抓不到「时刻丢掉 margin-left: auto」',
   );
-  // 5) 行高被硬编回去
+  // 5) 标题重新变回可换行 —— 这正是本轮修的 bug（长文本把图标挤到第二行）
   mustFail(
     mutate(
+      '.ss-later-reminder-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--dsh-content-font-size, 14px); }',
       '.ss-later-reminder-text { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: var(--dsh-content-font-size, 14px); }',
-      '.ss-later-reminder-text { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: var(--dsh-content-font-size, 14px); line-height: calc(22px + var(--dsh-content-font-delta, 0px)); }',
     ),
-    '抓不到「正文行高被硬编回 22px」',
+    '抓不到「标题回到可换行」',
   );
   // 6) 圆角兜底被「对齐官方」抹平
   mustFail(

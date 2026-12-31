@@ -25,9 +25,9 @@
  * source，其余原样交给官方。
  * @module dsh-later/client/components/ReminderRowView
  */
-import { createElement } from 'react';
+import { createElement, useId, useState } from 'react';
 import type { ComponentType, ReactNode } from 'react';
-import { IconClock } from '../primitives-compat.js';
+import { IconChevronDown, IconClock } from '../primitives-compat.js';
 import { readLaterReminderMarker } from '../../later-message-source.js';
 import { reminderRowLabel, splitReminderSummary } from '../reminder-row-text.js';
 import { useSchedT, type LocaleFaceLike, type SchedTranslate } from '../useSchedT.js';
@@ -49,41 +49,66 @@ function isoInstant(time: unknown): string | undefined {
   return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
 }
 
-/** 悬浮提示：只有标记带了比摘要更长的原文时才给（短提醒没有要补的话）。 */
-function rowTooltip(marker: { readonly prompt?: string }, summary: string): string | undefined {
-  const prompt = marker.prompt;
-  if (prompt === undefined || prompt.length <= summary.length) return undefined;
-  return prompt;
-}
-
-/** 本插件的提醒行本体。 */
+/**
+ * 本插件的提醒行本体，结构与官方 `TurnTriggerNodeView` 同构：
+ *
+ * ```
+ * <section .root>                     ← 卡片壳（边框 / 圆角 / 背景 / hover）
+ *   <button .header aria-expanded>       ← 单行：图标 + 标题 + 右侧时刻 + 箭头
+ *   {open && <div .body>…全文…</div>}    ← 展开体，max-height 240px 可滚
+ * </section>
+ * ```
+ *
+ * 为什么必须是这个结构（2026-12-31 实测）：早先写成 `<div>` + `align-items: center`
+ * + 无限换行的正文，长提醒会在行内**铺满多行**，把时钟图标挤到第二行开头、行高撑到
+ * 83px —— 官方永远不会出现这种形态，因为它的标题恒为单行，全文只进折叠体。
+ */
 function ReminderRow({ source, instant, tr }: {
   readonly source: Record<string, unknown>;
   /** `node.data.time`（毫秒），未校验 —— `isoInstant` 负责收敛。 */
   readonly instant?: unknown;
   readonly tr: SchedTranslate;
 }): ReactNode {
+  const [open, setOpen] = useState(false);
+  const bodyId = useId();
   const summary = typeof source['summary'] === 'string' ? (source['summary'] as string).trim() : '';
   const marker = readLaterReminderMarker(source);
   const { time, body } = splitReminderSummary(summary);
   const label = reminderRowLabel(tr('reminderRowTitle'), body);
-  const tooltip = marker === undefined ? undefined : rowTooltip(marker, summary);
+  /**
+   * 展开体里的全文：优先用标记带来的原文（`summary` 被截到 120 字符，长提醒只剩省略号），
+   * 没有原文时退回摘要里那一段正文。
+   */
+  const fullText = marker?.prompt ?? body;
   return (
-    <div
-      className="ss-later-reminder"
-      data-ss-later-reminder=""
-      title={tooltip}
-    >
-      <span className="ss-later-reminder-icon" aria-hidden="true">
-        <IconClock size={14} />
-      </span>
-      <span className="ss-later-reminder-text">{label}</span>
-      {time === undefined ? undefined : (
-        <time className="ss-later-reminder-time" dateTime={isoInstant(instant)}>
-          {time}
-        </time>
-      )}
-    </div>
+    <section className="ss-later-reminder" data-ss-later-reminder="">
+      <button
+        type="button"
+        className="ss-later-reminder-header"
+        aria-expanded={open}
+        aria-controls={bodyId}
+        onClick={() => setOpen((current) => !current)}
+      >
+        <span className="ss-later-reminder-icon" aria-hidden="true">
+          <IconClock size={14} />
+        </span>
+        <span className="ss-later-reminder-text">{label}</span>
+        {time === undefined ? undefined : (
+          <time className="ss-later-reminder-time" dateTime={isoInstant(instant)}>
+            {time}
+          </time>
+        )}
+        <IconChevronDown
+          size={12}
+          className={open ? 'ss-later-reminder-chevron ss-later-reminder-chevronOpen' : 'ss-later-reminder-chevron'}
+        />
+      </button>
+      {open && fullText.trim() !== '' ? (
+        <div id={bodyId} className="ss-later-reminder-body">
+          <div className="ss-later-reminder-content">{fullText}</div>
+        </div>
+      ) : null}
+    </section>
   );
 }
 
