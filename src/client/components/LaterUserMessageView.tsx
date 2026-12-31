@@ -32,7 +32,8 @@ import {
   useState,
 } from 'react';
 import type { ComponentType, ReactElement, ReactNode } from 'react';
-import { IconClock } from '../primitives-compat.js';
+import { Tooltip } from '@deepseek-ai/dsh-client-ui-primitives';
+import { IconClock, tooltipPortalProps } from '../primitives-compat.js';
 import { useSchedT, type LocaleFaceLike, type SchedTranslate } from '../useSchedT.js';
 import { readLaterMarker, type LaterUserMessageMarker } from '../../later-message-source.js';
 // `pad2` 与 `time-utils.ts` 共用一份（host/client 共享模块，只有纯函数）：
@@ -227,17 +228,31 @@ export function createLaterRowMarker(
 
     return (
       <div className="ss-later-main" ref={mainRef}>
-        <span
-          className="ss-later-mark"
-          role="img"
-          aria-label={text.aria}
-          data-tip={text.tip}
-          data-ss-later-mark=""
-          data-ss-hover={style === 'hover' ? '1' : undefined}
-          style={{ marginTop: `${markOffset}px` }}
+        {/* 说明走官方 `Tooltip`：portal 让它不受消息行层叠上下文限制，`openOnClick`
+            让触屏也能点开（触屏没有 hover）。`label` 除了全文之外还保留读屏文本，
+            故标记本身不再挂 `data-tip`。
+            **方向必须是 `left`**：时钟贴在用户气泡的左外侧，`right` 会把气泡放到时钟
+            右边 —— 那正是用户自己发出的消息所占的位置，直接压住正文。`left` 才是原来
+            手绘气泡的位置（也是本行唯一没有内容的一侧，视口不够时官方会自动翻面）。 */}
+        <Tooltip
+          label={text.tip}
+          side="left"
+          delayMs={200}
+          maxWidth={320}
+          openOnClick
+          {...tooltipPortalProps}
         >
-          <IconClock size={16} />
-        </span>
+          <span
+            className="ss-later-mark"
+            role="img"
+            aria-label={text.aria}
+            data-ss-later-mark=""
+            data-ss-hover={style === 'hover' ? '1' : undefined}
+            style={{ marginTop: `${markOffset}px` }}
+          >
+            <IconClock size={16} />
+          </span>
+        </Tooltip>
         {children}
       </div>
     );

@@ -365,9 +365,10 @@ interface BareLiteralExemption {
  * 裸值豁免清单。**每加一条都要在契约 §6 有对应登记** —— 这张表是 §6 的代码镜像。
  *
  * 分两类：
- *  - 插件自有语义色：宿主色板里没有表达它的 token，硬塞进某一档会与宿主语义撞色；
- *  - 自研投影：官方 elevation 三档的投影透明度都在 0.03–0.05 量级，直接换上去气泡会
- *    「浮不起来」，属于形状/材质层面的自研，不是 token 漏换。
+ *  - 插件自有语义色：宿主色板里没有表达它的 token，硬塞进某一档会与宿主语义撞色。
+ *
+ * 原第二类「自研气泡投影 `rgba(0, 0, 0, .22)`」随标记气泡换成官方 `Tooltip` 而消失
+ * （那条 `::after` 规则已删，`docs/ui/37` §6 的登记同时作废），所以清单里只剩一条。
  */
 const BARE_LITERAL_EXEMPTIONS: ReadonlyArray<BareLiteralExemption> = [
   {
@@ -376,13 +377,6 @@ const BARE_LITERAL_EXEMPTIONS: ReadonlyArray<BareLiteralExemption> = [
     reason: '插件自有语义色（紫=「这条会话排了定时任务」）。宿主四态里没有第五档，' +
       '契约 §6 已登记；src/client/schedule-facet.ts 的 FACET_TONE_COLOR.info 用同一个字面量，' +
       '两处必须保持一致。',
-  },
-  {
-    literal: 'rgba(0, 0, 0, .22)',
-    selector: '.ss-later-mark[data-tip]:hover::after',
-    reason: '气泡标记的自研投影（单层 6px/18px、透明度 .22）。官方 elevation 三档都带描边，' +
-      '投影透明度只有 .03–.05（相差一个数量级），换成官方 token 会让气泡贴在深色气泡底上' +
-      '几乎看不见；契约 §6 已登记保留。',
   },
 ];
 
@@ -442,8 +436,6 @@ function bareLiterals(cssText: string): string[] {
 const KNOWN_FALLBACK_LITERALS = [
   // 三级兜底：0.1.7-rc.2 之前的宿主缺 menu-surface-fill，缺了会让面板整块透明。
   'var(--dsw-menu-surface-fill, var(--dsw-alias-bg-layer-2, #fff))',
-  // #230 已核实与官方值等价（两主题下 tooltip-label 都是 #fff）。
-  'var(--dsw-alias-tooltip-label, #fff)',
   // #241：开关轨道 / 两态 thumb。
   'var(--dsw-alias-border-l3, rgba(0, 0, 0, .12))',
   'var(--dsw-alias-label-primary-foreground, #fff)',

@@ -537,9 +537,33 @@ const COMPONENTS = [
 '.ss-select-chevron { flex: none; color: var(--dsw-alias-label-tertiary); transition: transform var(--ds-transition-duration-fast) var(--ds-ease-in-out); }',
 '.ss-select-chevronOpen { transform: rotate(180deg); }',
 /* 不透明底：菜单紧贴表单字段，透出下面一行的文字会读不清（与 .ss-input 同款底）。 */
+/*
+ * 卡片材质与放置对齐官方 `Menu.module.css` 的 `.list`（issue #244 第二批，裁决为 B：
+ * 只对齐材质与放置，不动 listbox 语义、不牺牲示意图预览）：
+ *  - `--dsw-elevation-stroke-color: border-l1` —— 不提就继承 `:root` 的 `l4`，于是这张卡的
+ *    描边比 app 里任何菜单都浅，是这一处最明显的「不像同一族」；
+ *  - 底色**不跟随**官方的半透明材质（理由见规则里的注释：贴表单字段会透字）；
+ *  - 滚动条按官方口径重绑 l2（抬升面上用基面 thumb 会在菜单上显得突兀）；
+ *  - `max-height` + `overflow-y`：行数多或视口窄时不再溢出视口（原来完全没有）。
+ * 有意保留：`left/right: 0` 的贴触发器宽度（官方是 `min-width: 144px` 的固定下限），
+ * 以及 `gap: 2px` 的行距 —— 本卡的行是示意图 + 文字，与纯文字菜单行不同。
+ */
+/* 位置由组件按触发器矩形现算（portal 到 body + `position: fixed`），这几条规则里
+   不再写 absolute 的 top/left/right —— fixed 坐标会被 `right: 0` 拉回触发器右侧。 */
 '.ss-select-menu {',
-'  position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 20;',
+'  z-index: 1100;',
 '  display: flex; flex-direction: column; gap: 2px; padding: 4px;',
+'  box-sizing: border-box;',
+'  max-height: min(240px, calc(100dvh - 24px)); overflow-y: auto;',
+'  --dsw-elevation-stroke-color: var(--dsw-alias-border-l1);',
+'  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2, var(--dsw-alias-interactive-bg-hover));',
+'  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2, var(--dsw-alias-interactive-bg-hover));',
+/* **底色保持不透明**（有意与官方 `.list` 的半透明材质分开）：
+   官方菜单浮在被压暗的面上，半透明只是「透出那层暗底」；本卡紧贴表单字段，底下是密集
+   正文与开关，半透明底会把下一行文字透上来叠字（实测截图可见「未确认时」压在选项文字上）。
+   而且 `backdrop-filter` 不是哪里都渲染：headless shell 的渲染管线直接跳过它，那时半透明
+   剩余的就只有「透字」，`@supports` 判为真也救不回来。
+   对齐的是**描边、滚动条、max-height、放置**这几项 —— 它们没有这种副作用。 */
 '  background: var(--dsw-alias-bg-layer-3, var(--dsw-alias-bg-layer-2, #fff));',
 '  border-radius: var(--dsw-radius-md, 12px);',
 '  box-shadow: var(--dsw-elevation-prominent);',
@@ -1020,12 +1044,11 @@ const COMPONENTS = [
 '}',
 '@media (hover: none) { .ss-later-mark[data-ss-hover="1"] { opacity: 1; } }',
 '@media (prefers-reduced-motion: reduce) { .ss-later-mark[data-ss-hover="1"] { transition: none; } }',
-/* tooltip：标记左侧，带 6px 箭头。 */
-'.ss-later-mark[data-tip]:hover::after { content: attr(data-tip); position: absolute; right: calc(100% + 9px); top: 50%; transform: translateY(-50%); background: var(--dsw-alias-tooltip-bg); color: var(--dsw-alias-tooltip-label, #fff); font-size: 12px; line-height: 16px; white-space: nowrap; padding: 5px 9px; border-radius: 8px; box-shadow: 0 6px 18px rgba(0, 0, 0, .22); pointer-events: none; z-index: 3; }',
-/* 箭尾 = 8px 旋转正方形 + right:100%：底角沉进胶囊缘 0.66px（融合无缝）、尖端离图标
-   描边 0.34px。6px 菱形对角线只有 8.5px，跨不过胶囊缘到图标之间 11px 的缝，偏移怎么调
-   都必有一头悬空（+4px 时尾根埋进圆角、尖差 4.8px；+1px 时尾根反而露在外面 0.76px）。 */
-'.ss-later-mark[data-tip]:hover::before { content: ""; position: absolute; right: 100%; top: 50%; width: 8px; height: 8px; transform: translateY(-50%) rotate(45deg); background: var(--dsw-alias-tooltip-bg); pointer-events: none; z-index: 3; }',
+/* 悬浮说明交给官方 `Tooltip`（issue #244 的第二批）：
+   `.ss-later-mark[data-tip]:hover::after` / `::before` 那套自绘气泡已删 —— 它被关在消息行
+   的层叠上下文里（`z-index: 3`）、`nowrap` 无 max-width，长文案会跑出可视区；官方 `Tooltip`
+   带 portal、翻转、换行与延迟，且 dock 那边本来就在用它。代价是丢箭头与自研投影
+   （`docs/ui/37` §6 那条登记随之作废）。 */
 /* ==================== 到点提醒的唤醒行（issue #19 问题二） ==================== */
 /*
  * 规格对齐官方 `TurnTriggerNodeView` 的 `.root` / `.header` / `.title` / `.time`
