@@ -228,12 +228,15 @@ export function createLaterRowMarker(
 
     return (
       <div className="ss-later-main" ref={mainRef}>
-        {/* 说明走官方 `Tooltip`（`side='right'` 就是原来的左侧位置）：portal 让它不受
-            消息行层叠上下文限制，`openOnClick` 让触屏也能点开（触屏没有 hover）。
-            `label` 除了全文之外还保留读屏文本，故标记本身不再挂 `data-tip`。 */}
+        {/* 说明走官方 `Tooltip`：portal 让它不受消息行层叠上下文限制，`openOnClick`
+            让触屏也能点开（触屏没有 hover）。`label` 除了全文之外还保留读屏文本，
+            故标记本身不再挂 `data-tip`。
+            **方向必须是 `left`**：时钟贴在用户气泡的左外侧，`right` 会把气泡放到时钟
+            右边 —— 那正是用户自己发出的消息所占的位置，直接压住正文。`left` 才是原来
+            手绘气泡的位置（也是本行唯一没有内容的一侧，视口不够时官方会自动翻面）。 */}
         <Tooltip
           label={text.tip}
-          side="right"
+          side="left"
           delayMs={200}
           maxWidth={320}
           openOnClick
