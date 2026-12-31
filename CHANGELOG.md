@@ -4,6 +4,61 @@
 
 ## 未发布
 
+### 发布摘要
+
+- **fix** **`bubbleMarker: hover` 档下，点开气泡后时钟图标不再消失**。官方 `Tooltip` 的 `openOnClick` 把气泡固定住，而 hover 档的可见性规则把时钟藏在气泡底下；固定态下时钟保持可见。
+
+- **fix** **到点提醒行改用官方 `TurnTriggerNodeView` 的折叠结构**，长提醒不再在行内铺开；同时与官方排布对齐，并给长提醒补回全文出口。
+
+- **fix** **标记气泡换成官方 `Tooltip`**，自绘 `::after` 那套整条删掉；气泡方向改 `left` —— `right` 会压住用户自己发的消息。
+
+- **fix** **设置页 7 个枚举下拉的描边、滚动条与放置对齐官方 `Menu`**。裁决为「只对齐材质与放置」：保留自己的 `listbox` 语义与 5 处示意图预览。
+
+- **fix** **设置页输入框改定高后不再塌陷**。`min-height: 36px` 换官方 `height: 34px` 后，同块的 `flex: 1` 在纵向 flex 里把定高压没；改 `flex: none`，与官方 `.input` 同口径。
+
+- **fix** **控件与宿主对齐第二批**：hover 全部包进媒体查询、五处几何改抄官方、被覆盖徽标换官方 `Tag`。
+
+### 变更
+
+
+- **fix** **`bubbleMarker: hover` 档下，点开气泡后时钟图标不再消失**。官方 `Tooltip` 的 `openOnClick` 会把气泡固定住，而气泡是 portal 到 `body` 的独立节点——固定之后鼠标移开，行的 `:hover` / `:focus-within` 都不再成立，时钟按 hover 档的规则淡出到 `opacity: 0`，于是只剩一个孤零零的气泡（实测 `markOpacity: "0"` + `tipVisible: true`）。现在给时钟加 `tabIndex={-1}`：点它时拿到焦点、行的 `:focus-within` 成立，时钟保持可见；点到别处时官方 `useDismissOnOutsidePointer` 关气泡、焦点同时移走，两者同步收场。既然可变焦，补上契约 §4 的焦点环（`outline-offset: 1px`）。
+
+- **fix** **到点提醒行改成官方 `TurnTriggerNodeView` 的折叠结构，长提醒不再在行内铺开**（承接 #20 / #244 的对齐走查）。旧版是 `<div>` + `align-items: center` + 无限换行的正文：长提醒会在行里**铺满多行**，把时钟图标挤到第二行开头、行高撑到 83px —— 而官方永远不会出现这种形态，因为它的标题恒为单行、全文只进折叠体。现在同官方结构：`<section>` 卡片壳 + `<button aria-expanded>` 单行头（图标 + 标题 + 右侧时刻 + 箭头）+ 展开体（左内距 40px、`max-height: 240px` 可滚）。实测同一场景行高 83 → 45、文本高 57 → 19（单行），`aria-expanded` 与展开体均正常。正文不再靠悬浮提示兜底，而是点开即可读全文。
+
+- **fix** **标记气泡换成官方 `Tooltip`，自绘那套整条删掉**（承接 #20 走查的裁决）。原来 `.ss-later-mark` 用 `::after` / `::before` 手绘气泡 + 菱形箭尾，被关在消息行的层叠上下文里（`z-index: 3`）、`nowrap` 且无 `max-width`，长文案会跑出可视区。现在改用官方 `Tooltip`（`side='right'` 即原位、`portal`、`openOnClick` 让触屏也能点开、`maxWidth: 320` 会换行）。代价是丢箭头与自研投影，`docs/ui/37` §6 那条登记随之作废、§3.1 / §8 的清单同步收口。
+
+- **fix** **设置页 7 个枚举下拉的描边、滚动条与放置对齐官方 `Menu`**（裁决为「只对齐材质与放置」：保留自己的 `listbox` 语义与 5 处示意图预览）。① 补 `--dsw-elevation-stroke-color: border-l1`（不补就继承 `:root` 的 `l4`，描边比 app 里任何菜单都浅）；② 滚动条按官方口径重绑 l2；③ `max-height: 240px` + `overflow-y` —— 原来完全没有，行数多或视口窄时整卡溢出视口。放置这一面是实打实修缺陷：卡片被包在 `overflow: auto` 的 `.options` 与 `overflow: hidden` 的 `.panel` 两层里，小视口下最后一个下拉**实测 62px 被裁掉**；现在菜单 portal 到 `body`、用 `fixed` 坐标跟触发器，放不下时自动翻到上方 —— 修后同样场景裁剪 0px、菜单完整落在视口内。**底色没有跟随官方的半透明材质**：官方菜单浮在被压暗的面上，半透明只是透出那层暗底；本卡紧贴表单字段、底下是密集正文，半透明底会把下一行文字透上来叠字（截图可见「未确认时」压在选项上），且 `backdrop-filter` 在 headless 渲染管线里直接跳过、`@supports` 判为真也救不回来。
+
+- **fix** **标记气泡方向改 `left`**（对应提交 [`05856d7`](https://github.com/dsh-plugin-collection/dsh-later/commit/05856d7)）。换官方 Tooltip 时写了 `side="right"`，但官方 `placeTooltip` 的 `right` 指「气泡摆锚点右侧」，正好压住用户自己发的消息；`left` 把气泡放在时钟左外侧、留 10px 间距（0.4.0-rc.2 真 GUI 实测坐标核对）。
+
+- **fix** **设置页输入框改定高后不再塌陷**（对应提交 [`2f8592c`](https://github.com/dsh-plugin-collection/dsh-later/commit/2f8592c)）。`min-height: 36px` 换官方 `height: 34px` 后，同块的 `flex: 1` 在纵向 flex 里把定高压没；官方 `.input` 本无 flex，改 `flex: none` 并在规则上注明原因。
+
+- **fix** **控件与宿主对齐的第二批：hover 全部包进媒体查询、五处几何改抄官方、被覆盖徽标换官方 `Tag`**（承接 [issue #20](https://github.com/dsh-plugin-collection/dsh-later/issues/20) 的走查）。`#228` 当年只收了 dock 动作按钮一处，全仓 21 条 `:hover` 里还有 17 条裸写（官方是 351 : 311），触屏点完底色会残留；现在除消息行标记的 tooltip 两个伪元素（触屏靠点按展开，包起来就永远打不开）外全部进 `@media (hover: hover)`，并加了全仓看守 `tests/hover-media-coverage.test.ts`（含豁免表的反向过期检查）。几何五处：`.ss-confirm` 圆角改走 `radius-md` 并去掉字重（与同插件 `.ss-card-save` 统一）、`.ss-quick-chip` 按官方 `Button .sm + .outline` 改 28px / `radius-sm` / 0.5px 透明边框 + inset 描边、`.ss-task-del` 999px → 6px、`.ss-help-btn` 焦点环偏移 `-1px` → `1px`、`.ss-input` 36px → 34px；另删掉 `.ss-hover-status-dot` 那圈官方自 0.1.7-rc.1 就不存在的光晕、`.ss-sched-btn` 静止色回 `label-tertiary` 且悬停升档。设置卡的「被覆盖」徽标在 `Tag` 可用的代次改渲染官方 `Tag tone="neutral"`（与自绘规则逐字同值），0.1.2-rc.1 上回落自绘。
+
+- **fix** **到点提醒行与官方 `TurnTriggerNodeView` 对齐，并给长提醒补回全文出口**（[issue #20](https://github.com/dsh-plugin-collection/dsh-later/issues/20)）。旧写法只抄对了卡片壳（边框 / 圆角 / 背景令牌），另外四处各写各的：常态色被写成官方的悬停档、图标与正文不同色、完全没有悬停反馈、时刻混在正文里跟正文字号走、行高硬编 22px（用户调大字号会挤行）。现在常态色回 `label-tertiary`、图标 `inherit`、悬停底色与升档补齐（包在 `@media (hover: hover)` 里，带 100ms 过渡与 `prefers-reduced-motion` 兜底）、时刻右对齐并降到 `--dsw-font-xxs-12`、行高交回继承。另外 `summary` 被截到 120 字符而提醒正文上限 1000，现在原文经 `laterReminder.prompt` 挂到该行的悬浮提示上。
+
+- **test** **`SCHEDULE_TITLE_MAX` 加防漂移看守**。该常量必须自持（0.1.2 / 0.1.5 两代没有上游 `MAX_TITLE_LENGTH` 导出，直接 import 会让插件在那一代加载失败），自持的风险是悄悄跟上游分家；新增 `tests/schedule-title-max-drift.test.ts` 两头钉住：本地值是 120，且已装上游若导出该常量则必须同值。顺带核实两件「待办」：本插件只产生 `after`/`at`/`every` 三种记录、从不产生 daily/weekly/cron，所以「历法解析改用上游」无对象；`every` 的推算本来就走上游 `resolveEveryOccurrence`；`MIN_EVERY_INTERVAL_SECONDS` 是**有意不跟随**上游的（上游自己从 300 漂到 60，本仓取严一侧并有三条理由记录在案）。
+
+- **docs** **官方风格契约收口**：`docs/ui/37` 的 radius 计数 16 → 18、胶囊清单 13 → 12 块（并写明少掉的两条是对齐官方所致）、§7 验收表补「hover 包媒体查询」一行；§6 里快捷芯片那条的**对照物改判** —— 早先拿 `Pill`（24px 胶囊）比，实际该跟 `Button.sm + .outline` 比，真实差距只有 2px 高与描边粗细，两条都已对齐，保留自绘的只剩选中态语义；新增一条登记说明 Beta 徽标为什么不换 `Tag`（`Tag` 不转发 `aria-*`，而它的 `aria-label` 是解释性的）；§8 删掉「开关两态未修」那句过期记录（#241 / #244 已收口）。
+
+- **chore** **登记 `0.4.0-rc.2` / `0.4.1-alpha.1` 内核代次，dev 基线移到 `0.4.1-alpha.1`**。npm 通道已前进到 `latest`/`next` = `0.4.0-rc.2`、`alpha` = `0.4.1-alpha.1`（2026-12-29 发布）。rc.1 → rc.2 逐包对照：392 包里 376 包相同或只差版本号，16 包有实质变化且都不在插件导入面上 —— 升级指南唯一一条是「新文本文件默认 0644」，chat 只改 turn-tail 分支与注释，conversation/layout/sidebar 是 `--dsh-frame-leading-clearance` 的壳层 CSS，其余为 web-frontend 重建与 Windows DLL；插件导入的 12 包零差异。0.4.1-alpha.1 换线同样无断口：`dsh-agent` 新增 inbox 类型、`cordis` 4.3.0 → 4.3.1-alpha.1、primitives 新增 `DisclosureAccessory`、schedule 移除 cleanup-failure 类型，插件均未引用。两代四面 **绿 2 / 红 0 / 未判定 0**、`verify:ui` 通过 2 / 不通过 0、`verify:interop` 全过；11 枚 kernel-scoped devDependencies 升到 `0.4.1-alpha.1`，cordis / schemastery 钉到 `4.3.1-alpha.1` / `3.21.1-alpha.1`（0.4.1 线的 `dsh-schedule` 顶层 import `FiberError`，旧 cordis 喂不动；peer 声明面不动）；版本 1.23.0 → **1.24.0**（尚未发布），`VERIFIED_ON['1.24.0']` 覆盖 25 代，`engines.dsh` 与 8 枚 peer 各多一条 `>=0.4.1-alpha.1 <0.5.0-0`（0.4.1 是新 tuple，semver 不放行无同 tuple 比较子的预发布，这条是必要的而非冗余）。
+
+### English
+
+- **fix** **With `bubbleMarker: hover`, the clock no longer disappears once the bubble is pinned open.** The official Tooltip's `openOnClick` kept the bubble up while the hover-tier visibility rule hid the clock underneath; the clock now stays visible while pinned.
+
+- **fix** **Reminder rows use the official `TurnTriggerNodeView` disclosure structure**, so long reminders no longer spread inline, and long reminders get their full text back.
+
+- **fix** **The message marker's bubble is now the official `Tooltip`, opening on `left`.** The hand-drawn `::after` set is gone; `right` had placed the bubble over the user's own message.
+
+- **fix** **The settings dropdowns match the official `Menu` border, scrollbar and placement.** The listbox semantics and the five diagram previews stay — only material and placement align.
+
+- **fix** **The settings input no longer collapses after the fixed-height change.** A leftover `flex: 1` crushed the new `height: 34px`; it is now `flex: none`, as in the official field CSS.
+
+- **fix** **Second alignment batch: every `hover` now sits inside `@media (hover: hover)`, five geometries copy the official values, and the overridden badge becomes the official `Tag`.**
+
+## 跨插件兼容（dsh-rewind-plugin）
+
 ### 与第三方插件的关系（跨插件兼容）
 
 本插件与 **`dsh-rewind-plugin`**（第三方，提供消息行上的 `↶`「回退到此消息」按钮）
@@ -56,60 +111,6 @@ still passes.
 
 **If `↶` is missing**: first check whether `dsh-rewind-plugin` is installed. This plugin
 neither provides nor can substitute that button.
-
-
-- **fix** **`bubbleMarker: hover` 档下，点开气泡后时钟图标不再消失**。官方 `Tooltip` 的 `openOnClick` 会把气泡固定住，而气泡是 portal 到 `body` 的独立节点——固定之后鼠标移开，行的 `:hover` / `:focus-within` 都不再成立，时钟按 hover 档的规则淡出到 `opacity: 0`，于是只剩一个孤零零的气泡（实测 `markOpacity: "0"` + `tipVisible: true`）。现在给时钟加 `tabIndex={-1}`：点它时拿到焦点、行的 `:focus-within` 成立，时钟保持可见；点到别处时官方 `useDismissOnOutsidePointer` 关气泡、焦点同时移走，两者同步收场。既然可变焦，补上契约 §4 的焦点环（`outline-offset: 1px`）。
-
-### English
-
-- **fix** **With `bubbleMarker: hover`, the clock no longer disappears once the bubble is pinned.** The official `Tooltip`'s `openOnClick` pins the bubble, which is portaled to `body`; once the pointer leaves, neither `:hover` nor `:focus-within` holds on the row, so the hover-tier rule faded the clock to `opacity: 0` and left a bare bubble (measured `markOpacity: "0"` with `tipVisible: true`). The clock now carries `tabIndex={-1}`: clicking it takes focus, `:focus-within` holds, and the clock stays visible; an outside pointerdown dismisses the bubble and moves focus in the same stroke. Being focusable, it also gets the §4 focus ring (`outline-offset: 1px`).
-
-
-- **fix** **到点提醒行改成官方 `TurnTriggerNodeView` 的折叠结构，长提醒不再在行内铺开**（承接 #20 / #244 的对齐走查）。旧版是 `<div>` + `align-items: center` + 无限换行的正文：长提醒会在行里**铺满多行**，把时钟图标挤到第二行开头、行高撑到 83px —— 而官方永远不会出现这种形态，因为它的标题恒为单行、全文只进折叠体。现在同官方结构：`<section>` 卡片壳 + `<button aria-expanded>` 单行头（图标 + 标题 + 右侧时刻 + 箭头）+ 展开体（左内距 40px、`max-height: 240px` 可滚）。实测同一场景行高 83 → 45、文本高 57 → 19（单行），`aria-expanded` 与展开体均正常。正文不再靠悬浮提示兜底，而是点开即可读全文。
-
-### English
-
-- **fix** **The reminder row now uses the official `TurnTriggerNodeView` disclosure structure, so long reminders no longer sprawl inside the row** (continuing the #20 / #244 alignment walk). The old version was a `<div>` with `align-items: center` and unbounded wrapping: a long reminder wrapped across several lines, pushing the clock icon to the start of the second line and growing the row to 83px — a shape the official view never produces, because its title is always one line and the full text lives in the disclosure body. It now matches: a `<section>` shell plus a `<button aria-expanded>` header (icon, single-line title, right-aligned clock, chevron) and a body with 40px leading inset and a scrollable `max-height: 240px`. Measured on the same input: row height 83 → 45, text height 57 → 19 (one line), with `aria-expanded` and the body behaving correctly.
-
-
-- **fix** **标记气泡换成官方 `Tooltip`，自绘那套整条删掉**（承接 #20 走查的裁决）。原来 `.ss-later-mark` 用 `::after` / `::before` 手绘气泡 + 菱形箭尾，被关在消息行的层叠上下文里（`z-index: 3`）、`nowrap` 且无 `max-width`，长文案会跑出可视区。现在改用官方 `Tooltip`（`side='right'` 即原位、`portal`、`openOnClick` 让触屏也能点开、`maxWidth: 320` 会换行）。代价是丢箭头与自研投影，`docs/ui/37` §6 那条登记随之作废、§3.1 / §8 的清单同步收口。
-
-- **fix** **设置页 7 个枚举下拉的描边、滚动条与放置对齐官方 `Menu`**（裁决为「只对齐材质与放置」：保留自己的 `listbox` 语义与 5 处示意图预览）。① 补 `--dsw-elevation-stroke-color: border-l1`（不补就继承 `:root` 的 `l4`，描边比 app 里任何菜单都浅）；② 滚动条按官方口径重绑 l2；③ `max-height: 240px` + `overflow-y` —— 原来完全没有，行数多或视口窄时整卡溢出视口。放置这一面是实打实修缺陷：卡片被包在 `overflow: auto` 的 `.options` 与 `overflow: hidden` 的 `.panel` 两层里，小视口下最后一个下拉**实测 62px 被裁掉**；现在菜单 portal 到 `body`、用 `fixed` 坐标跟触发器，放不下时自动翻到上方 —— 修后同样场景裁剪 0px、菜单完整落在视口内。**底色没有跟随官方的半透明材质**：官方菜单浮在被压暗的面上，半透明只是透出那层暗底；本卡紧贴表单字段、底下是密集正文，半透明底会把下一行文字透上来叠字（截图可见「未确认时」压在选项上），且 `backdrop-filter` 在 headless 渲染管线里直接跳过、`@supports` 判为真也救不回来。
-
-- **test** **`SCHEDULE_TITLE_MAX` 加防漂移看守**。该常量必须自持（0.1.2 / 0.1.5 两代没有上游 `MAX_TITLE_LENGTH` 导出，直接 import 会让插件在那一代加载失败），自持的风险是悄悄跟上游分家；新增 `tests/schedule-title-max-drift.test.ts` 两头钉住：本地值是 120，且已装上游若导出该常量则必须同值。顺带核实两件「待办」：本插件只产生 `after`/`at`/`every` 三种记录、从不产生 daily/weekly/cron，所以「历法解析改用上游」无对象；`every` 的推算本来就走上游 `resolveEveryOccurrence`；`MIN_EVERY_INTERVAL_SECONDS` 是**有意不跟随**上游的（上游自己从 300 漂到 60，本仓取严一侧并有三条理由记录在案）。
-
-### English
-
-- **fix** **The message marker's bubble is now the official `Tooltip`.** The hand-drawn `::after`/`::before` bubble was confined to the message row's stacking context (`z-index: 3`), `nowrap`, and had no width cap, so long labels could run past the viewport. The official tooltip brings a body portal, viewport fitting and wrapping (`maxWidth: 320`), plus `openOnClick` so touch users can open it. The arrow and the self-authored shadow are gone with it, so the §6 exemption for that shadow is retired.
-
-- **fix** **The settings dropdown now matches the official `Menu` border, scrollbar and placement** (scope: material and placement only — the `listbox` semantics and five preview illustrations stay). Missing `--dsw-elevation-stroke-color` made its border lighter than every menu in the app; scrollbar thumbs rebind to the elevated l2 pair; `max-height`/`overflow-y` were absent entirely. The background deliberately stays opaque: the official translucency only filters a dimmed surface, whereas this card sits against dense form text — a translucent fill let the next line bleed through (visible in the captured screenshot), and headless render pipelines skip `backdrop-filter` outright, which `@supports` cannot detect. Placement was a real defect: the card sits inside an `overflow: auto` container and an `overflow: hidden` panel, and the last dropdown lost **62px** to that clipping at a small viewport. It now portals to `body`, tracks the trigger with `fixed` coordinates and flips above when the space below is short — same scenario, 0px clipped.
-
-- **test** **Drift guard for `SCHEDULE_TITLE_MAX`**, which has to stay local (0.1.2 / 0.1.5 have no upstream `MAX_TITLE_LENGTH`), so a drift test pins both the local value and the upstream one when the installed generation exports it. Also verified two long-standing follow-ups: this plugin never produces daily/weekly/cron records, so reusing upstream calendar resolvers has no subject, and `every` occurrences already go through upstream `resolveEveryOccurrence`; `MIN_EVERY_INTERVAL_SECONDS` is deliberately *not* followed (upstream drifted 300 → 60; we keep the strict side with three reasons on record).
-
-
-- **chore** **登记 `0.4.0-rc.2` / `0.4.1-alpha.1` 内核代次，dev 基线移到 `0.4.1-alpha.1`**。npm 通道已前进到 `latest`/`next` = `0.4.0-rc.2`、`alpha` = `0.4.1-alpha.1`（2026-12-29 发布）。rc.1 → rc.2 逐包对照：392 包里 376 包相同或只差版本号，16 包有实质变化且都不在插件导入面上 —— 升级指南唯一一条是「新文本文件默认 0644」，chat 只改 turn-tail 分支与注释，conversation/layout/sidebar 是 `--dsh-frame-leading-clearance` 的壳层 CSS，其余为 web-frontend 重建与 Windows DLL；插件导入的 12 包零差异。0.4.1-alpha.1 换线同样无断口：`dsh-agent` 新增 inbox 类型、`cordis` 4.3.0 → 4.3.1-alpha.1、primitives 新增 `DisclosureAccessory`、schedule 移除 cleanup-failure 类型，插件均未引用。两代四面 **绿 2 / 红 0 / 未判定 0**、`verify:ui` 通过 2 / 不通过 0、`verify:interop` 全过；11 枚 kernel-scoped devDependencies 升到 `0.4.1-alpha.1`，cordis / schemastery 钉到 `4.3.1-alpha.1` / `3.21.1-alpha.1`（0.4.1 线的 `dsh-schedule` 顶层 import `FiberError`，旧 cordis 喂不动；peer 声明面不动）；版本 1.23.0 → **1.24.0**（尚未发布），`VERIFIED_ON['1.24.0']` 覆盖 25 代，`engines.dsh` 与 8 枚 peer 各多一条 `>=0.4.1-alpha.1 <0.5.0-0`（0.4.1 是新 tuple，semver 不放行无同 tuple 比较子的预发布，这条是必要的而非冗余）。
-
-### English
-
-- **chore** **Registers kernel generations `0.4.0-rc.2` / `0.4.1-alpha.1` and moves the dev baseline to `0.4.1-alpha.1`.** The rc.1 → rc.2 diff touches 16 of 392 packages, none on the plugin's import surface (the only upgrade-guide item is 0644 for new text files; chat's turn-tail internals; shell-layer CSS); the 0.4.1-alpha.1 line switch is likewise gap-free (additive inbox types, cordis 4.3.1-alpha.1, a new Disclosure accessory, removed cleanup-failure types — none referenced). Four faces green on both generations; UI matrix and interop pass. devDependencies move to `0.4.1-alpha.1` (cordis / schemastery pinned to the same kernel line), `VERIFIED_ON['1.24.0']` now covers 25 generations, and peers/engines each gain a `>=0.4.1-alpha.1 <0.5.0-0` clause (a new tuple needs its own comparator for prerelease admission).
-
-- **fix** **控件与宿主对齐的第二批：hover 全部包进媒体查询、五处几何改抄官方、被覆盖徽标换官方 `Tag`**（承接 [issue #20](https://github.com/dsh-plugin-collection/dsh-later/issues/20) 的走查）。`#228` 当年只收了 dock 动作按钮一处，全仓 21 条 `:hover` 里还有 17 条裸写（官方是 351 : 311），触屏点完底色会残留；现在除消息行标记的 tooltip 两个伪元素（触屏靠点按展开，包起来就永远打不开）外全部进 `@media (hover: hover)`，并加了全仓看守 `tests/hover-media-coverage.test.ts`（含豁免表的反向过期检查）。几何五处：`.ss-confirm` 圆角改走 `radius-md` 并去掉字重（与同插件 `.ss-card-save` 统一）、`.ss-quick-chip` 按官方 `Button .sm + .outline` 改 28px / `radius-sm` / 0.5px 透明边框 + inset 描边、`.ss-task-del` 999px → 6px、`.ss-help-btn` 焦点环偏移 `-1px` → `1px`、`.ss-input` 36px → 34px；另删掉 `.ss-hover-status-dot` 那圈官方自 0.1.7-rc.1 就不存在的光晕、`.ss-sched-btn` 静止色回 `label-tertiary` 且悬停升档。设置卡的「被覆盖」徽标在 `Tag` 可用的代次改渲染官方 `Tag tone="neutral"`（与自绘规则逐字同值），0.1.2-rc.1 上回落自绘。
-
-- **docs** **官方风格契约收口**：`docs/ui/37` 的 radius 计数 16 → 18、胶囊清单 13 → 12 块（并写明少掉的两条是对齐官方所致）、§7 验收表补「hover 包媒体查询」一行；§6 里快捷芯片那条的**对照物改判** —— 早先拿 `Pill`（24px 胶囊）比，实际该跟 `Button.sm + .outline` 比，真实差距只有 2px 高与描边粗细，两条都已对齐，保留自绘的只剩选中态语义；新增一条登记说明 Beta 徽标为什么不换 `Tag`（`Tag` 不转发 `aria-*`，而它的 `aria-label` 是解释性的）；§8 删掉「开关两态未修」那句过期记录（#241 / #244 已收口）。
-
-### English
-
-- **fix** **Second alignment batch: every `:hover` now sits inside `@media (hover: hover)`, five geometry fixes copy the official values, and the overridden badge renders the official `Tag`.** `#228` had only fixed the dock action button; 17 of the repo's 21 `:hover` rules were still bare (the host's own ratio is 351 : 311), so a tap on touch left the highlight stuck. All are wrapped now except the two tooltip pseudo-elements on the message marker, which need bare `:hover` to be reachable at all on touch. A repo-wide guard (`tests/hover-media-coverage.test.ts`) keeps it that way, including a reverse check for stale exemptions. Geometry: `.ss-confirm` moves to `radius-md` and drops its font weight (matching `.ss-card-save`), `.ss-quick-chip` follows `Button .sm + .outline` (28px, `radius-sm`, 0.5px transparent border + inset stroke), `.ss-task-del` 999px → 6px, `.ss-help-btn` focus offset `-1px` → `1px`, `.ss-input` 36px → 34px; the halo the host dropped in 0.1.7-rc.1 is gone from `.ss-hover-status-dot`, and `.ss-sched-btn` rests at `label-tertiary` again with an ink lift on hover. The settings card's overridden badge renders `Tag tone="neutral"` where `Tag` exists and falls back to the hand-rolled rule on 0.1.2-rc.1.
-
-- **docs** **Style-contract clean-up**: radius count 16 → 18, capsule list 13 → 12 blocks (with the reason), a new acceptance row for hover coverage; the quick-chip row's **reference was wrong** — it compared against `Pill` (24px capsule) instead of `Button.sm + .outline`, and both real deltas are now aligned, leaving only the selected-state semantics as a deliberate deviation; a new row explains why the Beta badge keeps its own rule (`Tag` does not forward `aria-*`); §8's stale "switch still unaligned" sentence is removed.
-
-
-- **fix** **到点提醒行与官方 `TurnTriggerNodeView` 对齐，并给长提醒补回全文出口**（[issue #20](https://github.com/dsh-plugin-collection/dsh-later/issues/20)）。旧写法只抄对了卡片壳（边框 / 圆角 / 背景令牌），另外四处各写各的：常态色被写成官方的悬停档、图标与正文不同色、完全没有悬停反馈、时刻混在正文里跟正文字号走、行高硬编 22px（用户调大字号会挤行）。现在常态色回 `label-tertiary`、图标 `inherit`、悬停底色与升档补齐（包在 `@media (hover: hover)` 里，带 100ms 过渡与 `prefers-reduced-motion` 兜底）、时刻右对齐并降到 `--dsw-font-xxs-12`、行高交回继承。另外 `summary` 被截到 120 字符而提醒正文上限 1000，现在原文经 `laterReminder.prompt` 挂到该行的悬浮提示上。
-
-### English
-
-- **fix** **The reminder row now matches the official `TurnTriggerNodeView`, and long reminders get their full text back** ([#20](https://github.com/dsh-plugin-collection/dsh-later/issues/20)). Only the card shell was aligned before; the color tier, the icon color, the hover feedback, the clock placement and the hard-coded line height all diverged. Resting color is back to `label-tertiary`, the icon inherits, hover gets its background and tier (inside `@media (hover: hover)`, with a 100ms transition and a reduced-motion guard), the clock moves to the right edge at `--dsw-font-xxs-12`, and line height is inherited again. The reminder prompt (up to 1000 chars, while `summary` is clipped to 120) now rides on the row as a tooltip via `laterReminder.prompt`.
-
 ## 1.23.0 — 2026-12-28
 
 - **chore** **登记 `0.4.0-alpha.3` / `0.4.0-rc.1` 内核代次（当前 `alpha` 与 `latest`/`next` 通道），并把 GitHub `main` 的 PR #18 与 issue #19 修复合流到同一条 main**。两代逐包源码对照关键面未变（抽样 28 个包；`alpha.3 → rc.1` 源码零差异，仅 cordis/schemastery 依赖范围升级；chat 侧仅移除本插件未使用的 `batchStart`）。四面 `mount,function,type,gate` **绿 2 / 红 0 / 未判定 0**、`verify:ui` 两代全过、`verify:interop`（+ `dsh-rewind-plugin@0.30.0-alpha.4`）两代全过；`devDependencies` 11 枚 kernel-scoped 包升到 `0.4.0-rc.1`，`VERIFIED_ON['1.23.0']` 覆盖 23 代（1.23.0 尚未发布）。
