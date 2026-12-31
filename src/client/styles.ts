@@ -1043,6 +1043,9 @@ const COMPONENTS = [
 '  :is([data-chat-flow-kind="user"], [data-chat-flow-kind="steering"]):hover .ss-later-mark[data-ss-hover="1"], :is([data-chat-flow-kind="user"], [data-chat-flow-kind="steering"]):focus-within .ss-later-mark[data-ss-hover="1"] { opacity: 1; }',
 '}',
 '@media (hover: none) { .ss-later-mark[data-ss-hover="1"] { opacity: 1; } }',
+/* 时钟现在可聚焦（openOnClick 固定气泡要靠 `:focus-within` 维持可见性），
+   所以要有契约 §4 那种焦点环，否则点下去没有任何视觉反馈。 */
+'.ss-later-mark:focus-visible { outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 1px; border-radius: 4px; }',
 '@media (prefers-reduced-motion: reduce) { .ss-later-mark[data-ss-hover="1"] { transition: none; } }',
 /* 悬浮说明交给官方 `Tooltip`（issue #244 的第二批）：
    `.ss-later-mark[data-tip]:hover::after` / `::before` 那套自绘气泡已删 —— 它被关在消息行

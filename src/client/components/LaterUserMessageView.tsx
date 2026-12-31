@@ -248,6 +248,13 @@ export function createLaterRowMarker(
             aria-label={text.aria}
             data-ss-later-mark=""
             data-ss-hover={style === 'hover' ? '1' : undefined}
+            /**
+             * 可聚焦（但不进 Tab 序）：`openOnClick` 把气泡固定时，点击会让这里拿到焦点，
+             * 行的 `:focus-within` 因此成立 —— 时钟才不会在「气泡还开着」时淡出。
+             * 没有它就会出现「只有气泡、没有钟」的形态（实测 markOpacity 0 / tipVisible true）。
+             * 点到别处时官方 `useDismissOnOutsidePointer` 关气泡、焦点也移走，两者同步收场。
+             */
+            tabIndex={-1}
             style={{ marginTop: `${markOffset}px` }}
           >
             <IconClock size={16} />

@@ -4,6 +4,13 @@
 
 ## 未发布
 
+- **fix** **`bubbleMarker: hover` 档下，点开气泡后时钟图标不再消失**。官方 `Tooltip` 的 `openOnClick` 会把气泡固定住，而气泡是 portal 到 `body` 的独立节点——固定之后鼠标移开，行的 `:hover` / `:focus-within` 都不再成立，时钟按 hover 档的规则淡出到 `opacity: 0`，于是只剩一个孤零零的气泡（实测 `markOpacity: "0"` + `tipVisible: true`）。现在给时钟加 `tabIndex={-1}`：点它时拿到焦点、行的 `:focus-within` 成立，时钟保持可见；点到别处时官方 `useDismissOnOutsidePointer` 关气泡、焦点同时移走，两者同步收场。既然可变焦，补上契约 §4 的焦点环（`outline-offset: 1px`）。
+
+### English
+
+- **fix** **With `bubbleMarker: hover`, the clock no longer disappears once the bubble is pinned.** The official `Tooltip`'s `openOnClick` pins the bubble, which is portaled to `body`; once the pointer leaves, neither `:hover` nor `:focus-within` holds on the row, so the hover-tier rule faded the clock to `opacity: 0` and left a bare bubble (measured `markOpacity: "0"` with `tipVisible: true`). The clock now carries `tabIndex={-1}`: clicking it takes focus, `:focus-within` holds, and the clock stays visible; an outside pointerdown dismisses the bubble and moves focus in the same stroke. Being focusable, it also gets the §4 focus ring (`outline-offset: 1px`).
+
+
 - **fix** **到点提醒行改成官方 `TurnTriggerNodeView` 的折叠结构，长提醒不再在行内铺开**（承接 #20 / #244 的对齐走查）。旧版是 `<div>` + `align-items: center` + 无限换行的正文：长提醒会在行里**铺满多行**，把时钟图标挤到第二行开头、行高撑到 83px —— 而官方永远不会出现这种形态，因为它的标题恒为单行、全文只进折叠体。现在同官方结构：`<section>` 卡片壳 + `<button aria-expanded>` 单行头（图标 + 标题 + 右侧时刻 + 箭头）+ 展开体（左内距 40px、`max-height: 240px` 可滚）。实测同一场景行高 83 → 45、文本高 57 → 19（单行），`aria-expanded` 与展开体均正常。正文不再靠悬浮提示兜底，而是点开即可读全文。
 
 ### English
