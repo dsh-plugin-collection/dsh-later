@@ -4,6 +4,67 @@
 
 ## 未发布
 
+### 与第三方插件的关系（跨插件兼容）
+
+本插件与 **`dsh-rewind-plugin`**（第三方，提供消息行上的 `↶`「回退到此消息」按钮）
+共享同一个宿主出口：官方 `user` 条目声明的 `conversation.chat.user-actions` 子槽。
+两者是否互相遮挡只取决于**装饰方式**，所以这里把口径写死：
+
+- **不抢渲染位**：`bubbleMarker` 的标记只**包住**官方 priority-0 条目（`entry-overlay.ts`），
+  官方行仍是唯一渲染者，`user-actions` 出口原样存在 —— rewind 的 `↶` 不会静默消失。
+  这条由 `tests/host-slot-guard.test.ts` 静态扫描守着（负 priority 的影子注册、裸写
+  `entry.component =` 都会判红）。
+- **叠加而非覆盖**：两插件都包同一条目时，后包那层包住前一层；本插件被外层包住时
+  置 `inactive` 直通，卸载只还原自己那层，不打回外层引用的原始组件。
+- **真机互操作门禁**：`npm run verify:interop` 会真的装上
+  `dsh-rewind-plugin@0.30.0-alpha.4`，断言普通消息行与 `/later` 标记行上
+  `复制` 与 `↶` 同时存在（`normalRewind` / `laterRewind`）。当前 0.4.0-rc.2 上 12 项全过。
+
+**本版没有为兼容 rewind 改动任何代码**——上面那三条是 1.23.0（issue #19）留下的机制，
+本版只是继续沿用并复核。本版唯一碰消息行的改动是下方「`bubbleMarker: hover` 点开气泡后
+时钟不再消失」，它是 `openOnClick` 固定气泡与 hover 档可见性规则相撞造成的**自身缺陷**，
+与 rewind 无关；但它同属那一行的装饰层，改动后已重跑 `verify:interop` 复核互操作仍全过。
+
+**如果你看到 `↶` 不见了**：先确认 `dsh-rewind-plugin` 是否装了（本插件不会、也无法
+替它提供回退按钮）。
+
+### Relationship with third-party plugins (cross-plugin compatibility)
+
+This plugin shares one Host outlet with **`dsh-rewind-plugin`** (third-party; it puts the
+`↶` "revert to this message" button on message rows): the `conversation.chat.user-actions`
+child slot declared by the official `user` entry. Whether the two hide each other depends
+only on **how each decorates**, so the rules are fixed here:
+
+- **No shadowing.** The `bubbleMarker` decoration only wraps the official priority-0 entry
+  (`entry-overlay.ts`); the official row stays the sole renderer, so the `user-actions`
+  outlet survives and rewind's `↶` never silently disappears. `tests/host-slot-guard.test.ts`
+  scans for negative-priority shadow registrations and bare `entry.component =` writes.
+- **Stacking, not overwriting.** When both wrap the same entry, the later layer wraps the
+  earlier one; when an outer layer wraps this plugin, it goes `inactive` and passes through,
+  and unmounting restores only its own layer.
+- **Real-GUI interop gate.** `npm run verify:interop` installs
+  `dsh-rewind-plugin@0.30.0-alpha.4` for real and asserts that `copy` and `↶` coexist on both
+  a normal message row and a `/later` marked row (`normalRewind` / `laterRewind`). All 12
+  checks pass on 0.4.0-rc.2.
+
+**This release changes no code for rewind compatibility** — those three mechanisms date from
+1.23.0 (issue #19); this release keeps and re-verifies them. The only message-row change
+here is the `bubbleMarker: hover` clock fix below, which is a defect of its own (the pinned
+`openOnClick` bubble colliding with the hover-tier visibility rule), unrelated to rewind —
+though it touches the same decoration layer, so `verify:interop` was re-run afterwards and
+still passes.
+
+**If `↶` is missing**: first check whether `dsh-rewind-plugin` is installed. This plugin
+neither provides nor can substitute that button.
+
+
+- **fix** **`bubbleMarker: hover` 档下，点开气泡后时钟图标不再消失**。官方 `Tooltip` 的 `openOnClick` 会把气泡固定住，而气泡是 portal 到 `body` 的独立节点——固定之后鼠标移开，行的 `:hover` / `:focus-within` 都不再成立，时钟按 hover 档的规则淡出到 `opacity: 0`，于是只剩一个孤零零的气泡（实测 `markOpacity: "0"` + `tipVisible: true`）。现在给时钟加 `tabIndex={-1}`：点它时拿到焦点、行的 `:focus-within` 成立，时钟保持可见；点到别处时官方 `useDismissOnOutsidePointer` 关气泡、焦点同时移走，两者同步收场。既然可变焦，补上契约 §4 的焦点环（`outline-offset: 1px`）。
+
+### English
+
+- **fix** **With `bubbleMarker: hover`, the clock no longer disappears once the bubble is pinned.** The official `Tooltip`'s `openOnClick` pins the bubble, which is portaled to `body`; once the pointer leaves, neither `:hover` nor `:focus-within` holds on the row, so the hover-tier rule faded the clock to `opacity: 0` and left a bare bubble (measured `markOpacity: "0"` with `tipVisible: true`). The clock now carries `tabIndex={-1}`: clicking it takes focus, `:focus-within` holds, and the clock stays visible; an outside pointerdown dismisses the bubble and moves focus in the same stroke. Being focusable, it also gets the §4 focus ring (`outline-offset: 1px`).
+
+
 - **fix** **到点提醒行改成官方 `TurnTriggerNodeView` 的折叠结构，长提醒不再在行内铺开**（承接 #20 / #244 的对齐走查）。旧版是 `<div>` + `align-items: center` + 无限换行的正文：长提醒会在行里**铺满多行**，把时钟图标挤到第二行开头、行高撑到 83px —— 而官方永远不会出现这种形态，因为它的标题恒为单行、全文只进折叠体。现在同官方结构：`<section>` 卡片壳 + `<button aria-expanded>` 单行头（图标 + 标题 + 右侧时刻 + 箭头）+ 展开体（左内距 40px、`max-height: 240px` 可滚）。实测同一场景行高 83 → 45、文本高 57 → 19（单行），`aria-expanded` 与展开体均正常。正文不再靠悬浮提示兜底，而是点开即可读全文。
 
 ### English

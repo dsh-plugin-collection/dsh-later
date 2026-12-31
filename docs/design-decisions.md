@@ -528,3 +528,42 @@ sessionController`），插件整体消失，`/later` 与 `/schedule` 全体不�
 把用户提醒的投递委托给原生 store（`target: {kind:'session'}`），届时 runtime /
 expiry-sweeper 在那条线上退役。前两者是小 PR，北极星是 0.4 线题材。动它们之前先读本节，
 别重新审计一遍。
+
+## 15. 行内 badge 不迁官方 `sidebar.session.row.leading` 席位（issue #249，2026-12-31）
+
+**结论：维持 DOM 注入路径，不迁。** 代码已按迁移实现并通过单测，但真机验证推翻了 issue 的前提。
+
+### 实测推翻的那条前提
+
+issue #249 的前置调研只核了「席位在不在」：
+
+| 内核 | `sidebar.session.row.leading` |
+|---|---|
+| 0.1.2-rc.1 / 0.1.5-rc.3 / 0.1.7-rc.1 | 0 处（issue 说「前两代」，实际是**三代**） |
+| 0.1.7-rc.2 起 | 有（宿主源码里 `renderSlot('sidebar.session.row.leading', {sessionId})`） |
+
+**但「席位存在」不等于「席位会渲染」。** 官方 `SessionScheduleMark.tsx` 的模块注释写着：
+
+> The row offers that cell to this seat **only while its own primary state is idle**
+
+真机（0.4.0-rc.2）实测：建完提醒后，DOM 里 `data-slot="sidebar.session.row.leading"` 计数为 **0**，
+连官方自己的 `[data-session-schedule-mark]` 也是 **0**。切走会话让它 idle 再观察，仍然为 0。
+
+### 为什么不迁（收益为负）
+
+| | DOM 注入（现状） | 官方席位 |
+|---|---|---|
+| 行活跃时可见 | ✅ 任意状态都能画 | ❌ 只有 idle 才渲染 |
+| 重插机制 | 自己盯 `MutationObserver` | React 保证 |
+| 相对位置 | 手算 | 插槽自己管 |
+
+迁移的收益是「重插更稳」，代价是**活跃会话看不到定时标记** —— 而「这个会话排了定时任务」
+恰恰在会话活跃时最有用。issue #249 只讨论了位置与重插，没讨论**可见性条件**。
+
+### 回退面（下次别再试）
+
+- 代码：`src/client/schedule-badge.ts`（React 组件，`id: later-badge`、`order: 20`）
+  与 `session-presence.ts` 的 `createSlotProbe` 双路径，均已回滚，未进任何提交。
+- 可复现的验证脚本要抓住两个判据：`[data-slot="sidebar.session.row.leading"]` 计数、
+  `[data-session-schedule-mark]` 计数。两者同时为 0 就说明行不是 idle，不能据此判「席位不存在」。
+- 探测方式用 `slots.inject` 的回调有没有跑（不比较版本号），这点 issue 的要点 1 是对的，可沿用。
