@@ -65,12 +65,3 @@ export function resolveButtonPlacement(snapshot: {
   const raw = (value as Record<string, unknown>)['buttonPlacement'];
   return raw === 'left' ? 'left' : DEFAULT_BUTTON_PLACEMENT;
 }
-
-/**
- * 档位是否合法（供设置卡校验复用，避免两处各写一份字面量）。
- * @param raw - 待判定的取值。
- * @returns 是 `ButtonPlacement` 时为 true。
- */
-export function isButtonPlacement(raw: unknown): raw is ButtonPlacement {
-  return raw === 'left' || raw === 'right';
-}
