@@ -402,6 +402,26 @@ corner-shape: round;          /* 块外：匹配不到 .ss-dot，零作用 */
 （时钟样式、进度条、气泡标记、按钮位置、侧栏 presence）塞不进 `MenuRow` 的 16px icon 槽。
 这一条属于交互语义决策，不是样式对齐。
 
+## 5.2 提醒行必须是**折叠结构**，不是单行 div（#244 第三批）
+
+对齐的不是「一串 CSS 值」，而是官方 `TurnTriggerNodeView` 的**结构**：
+
+```
+<section .root>                     ← 卡片壳：边框 / 圆角 / 背景 / hover
+  <button .header aria-expanded>       ← 单行：图标 + 标题 + 右侧时刻 + 箭头
+  {open && <div .body>…全文…</div>}    ← 左内距 40px、max-height 240px 可滚
+</section>
+```
+
+**为什么结构比数值更要紧**：早先那版只对齐了颜色、hover、时刻与行高，骨架仍是
+`<div>` + `align-items: center` + 无限换行。结果长提醒在行内铺开多行，`align-items: center`
+把时钟垂直居中到多行文本块里 —— 图标被挤到**第二行开头**，行高从 45px 涨到 83px。
+官方不会出现这种形态，因为它的标题恒为单行（`nowrap` + 省略号），全文只进折叠体。
+
+判据落在 `tests/reminder-row-official-css.test.ts`：标题必须 `white-space: nowrap`、
+展开体必须 `padding: 0 16px 12px 40px`、内容区必须 `max-height: 240px` + `overflow: auto`；
+变异自证里有一条专门把标题改回 `overflow-wrap: anywhere`，判据须当场变红。
+
 ## 6. 可以且应该保留的偏离
 
 不是所有偏离都要追平。以下**五条**是**有理由的**，登记在此，走查时不要重复上报：

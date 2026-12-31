@@ -4,6 +4,13 @@
 
 ## 未发布
 
+- **fix** **到点提醒行改成官方 `TurnTriggerNodeView` 的折叠结构，长提醒不再在行内铺开**（承接 #20 / #244 的对齐走查）。旧版是 `<div>` + `align-items: center` + 无限换行的正文：长提醒会在行里**铺满多行**，把时钟图标挤到第二行开头、行高撑到 83px —— 而官方永远不会出现这种形态，因为它的标题恒为单行、全文只进折叠体。现在同官方结构：`<section>` 卡片壳 + `<button aria-expanded>` 单行头（图标 + 标题 + 右侧时刻 + 箭头）+ 展开体（左内距 40px、`max-height: 240px` 可滚）。实测同一场景行高 83 → 45、文本高 57 → 19（单行），`aria-expanded` 与展开体均正常。正文不再靠悬浮提示兜底，而是点开即可读全文。
+
+### English
+
+- **fix** **The reminder row now uses the official `TurnTriggerNodeView` disclosure structure, so long reminders no longer sprawl inside the row** (continuing the #20 / #244 alignment walk). The old version was a `<div>` with `align-items: center` and unbounded wrapping: a long reminder wrapped across several lines, pushing the clock icon to the start of the second line and growing the row to 83px — a shape the official view never produces, because its title is always one line and the full text lives in the disclosure body. It now matches: a `<section>` shell plus a `<button aria-expanded>` header (icon, single-line title, right-aligned clock, chevron) and a body with 40px leading inset and a scrollable `max-height: 240px`. Measured on the same input: row height 83 → 45, text height 57 → 19 (one line), with `aria-expanded` and the body behaving correctly.
+
+
 - **fix** **标记气泡换成官方 `Tooltip`，自绘那套整条删掉**（承接 #20 走查的裁决）。原来 `.ss-later-mark` 用 `::after` / `::before` 手绘气泡 + 菱形箭尾，被关在消息行的层叠上下文里（`z-index: 3`）、`nowrap` 且无 `max-width`，长文案会跑出可视区。现在改用官方 `Tooltip`（`side='right'` 即原位、`portal`、`openOnClick` 让触屏也能点开、`maxWidth: 320` 会换行）。代价是丢箭头与自研投影，`docs/ui/37` §6 那条登记随之作废、§3.1 / §8 的清单同步收口。
 
 - **fix** **设置页 7 个枚举下拉的描边、滚动条与放置对齐官方 `Menu`**（裁决为「只对齐材质与放置」：保留自己的 `listbox` 语义与 5 处示意图预览）。① 补 `--dsw-elevation-stroke-color: border-l1`（不补就继承 `:root` 的 `l4`，描边比 app 里任何菜单都浅）；② 滚动条按官方口径重绑 l2；③ `max-height: 240px` + `overflow-y` —— 原来完全没有，行数多或视口窄时整卡溢出视口。放置这一面是实打实修缺陷：卡片被包在 `overflow: auto` 的 `.options` 与 `overflow: hidden` 的 `.panel` 两层里，小视口下最后一个下拉**实测 62px 被裁掉**；现在菜单 portal 到 `body`、用 `fixed` 坐标跟触发器，放不下时自动翻到上方 —— 修后同样场景裁剪 0px、菜单完整落在视口内。**底色没有跟随官方的半透明材质**：官方菜单浮在被压暗的面上，半透明只是透出那层暗底；本卡紧贴表单字段、底下是密集正文，半透明底会把下一行文字透上来叠字（截图可见「未确认时」压在选项上），且 `backdrop-filter` 在 headless 渲染管线里直接跳过、`@supports` 判为真也救不回来。

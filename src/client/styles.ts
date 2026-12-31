@@ -1067,13 +1067,26 @@ const COMPONENTS = [
  * 有意保留的一处偏离：`radius-xl` 带 `20px` 兜底（官方没带）。#227 的口径一样 ——
  * 老代次一个 radius token 都没有，不带兜底就全变直角（见 dock-official-css 看守）。
  */
-'.ss-later-reminder { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 12px 16px; border: 0.5px solid var(--dsw-alias-border-l1); border-radius: var(--dsw-radius-xl, 20px); background: var(--dsw-alias-turn-trigger-bg, var(--dsw-alias-markdown-code-block)); color: var(--dsw-alias-label-tertiary); transition: background-color 100ms ease, color 100ms ease; }',
-/* hover 底与升档包在 `@media (hover: hover)` 里（#228：触屏点完底色残留）。 */
-'@media (hover: hover) { .ss-later-reminder:hover { background: var(--dsw-alias-turn-trigger-bg-hover, var(--dsw-alias-interactive-bg-hover)); color: var(--dsw-alias-label-secondary); } }',
-'@media (prefers-reduced-motion: reduce) { .ss-later-reminder { transition: none; } }',
+'.ss-later-reminder { min-width: 0; border: 0.5px solid var(--dsw-alias-border-l1); border-radius: var(--dsw-radius-xl, 20px); background: var(--dsw-alias-turn-trigger-bg, var(--dsw-alias-markdown-code-block)); transition: background-color 100ms ease; }',
+/* hover 底包在 `@media (hover: hover)` 里（#228：触屏点完底色残留）。 */
+'@media (hover: hover) { .ss-later-reminder:hover { background: var(--dsw-alias-turn-trigger-bg-hover, var(--dsw-alias-interactive-bg-hover)); } }',
+'@media (prefers-reduced-motion: reduce) { .ss-later-reminder, .ss-later-reminder-header { transition: none; } }',
+/**
+ * 头部是 `<button>`，与官方 `.header` 逐项同形：`gap: 10px`、`padding: 12px 16px`、
+ * 常态 `label-tertiary`、hover 升 `label-secondary`、`user-select: none`。
+ * **标题恒为单行**（`nowrap` + 省略号）是这一条的关键：官方的全文只进折叠体，
+ * 行内永远不会被长文本撑成多行（早先那版会把图标挤到第二行）。
+ */
+'.ss-later-reminder-header { display: flex; align-items: center; gap: 10px; width: 100%; padding: 12px 16px; border: 0; background: none; color: var(--dsw-alias-label-tertiary); transition: color 100ms ease; font: inherit; text-align: left; cursor: pointer; -webkit-user-select: none; user-select: none; }',
+'@media (hover: hover) { .ss-later-reminder-header:hover { color: var(--dsw-alias-label-secondary); } }',
 '.ss-later-reminder-icon { display: inline-flex; flex: none; color: inherit; }',
-'.ss-later-reminder-text { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: var(--dsh-content-font-size, 14px); }',
+'.ss-later-reminder-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--dsh-content-font-size, 14px); }',
 '.ss-later-reminder-time { flex: none; margin-left: auto; color: inherit; font: var(--dsw-font-xxs-12); }',
+'.ss-later-reminder-chevron, .ss-later-reminder-chevronOpen { flex: none; color: inherit; }',
+'.ss-later-reminder-chevronOpen { transform: rotate(180deg); }',
+/* 展开体与官方 `.body` / `.content` 同值：左内距 40px 对齐图标列，全文区 240px 可滚。 */
+'.ss-later-reminder-body { padding: 0 16px 12px 40px; }',
+'.ss-later-reminder-content { max-height: 240px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--dsw-alias-label-secondary); font: var(--dsw-font-xxs-12); }',
 ].join('\n');
 
 export function injectStyles(): () => void {
